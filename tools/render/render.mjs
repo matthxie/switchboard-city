@@ -13,6 +13,7 @@ import { writeIndexes } from '../plugins-index.mjs';
 
 export const DEFAULT_SIZE = { w: 1200, h: 800 };
 export const ZOOMS = [0.25, 0.5, 1, 2];
+const RENDER_TIMEOUT_MS = 180_000;
 
 /** "1200x800" -> { w, h }. */
 export function parseSize(text) {
@@ -50,7 +51,8 @@ export async function openRenderer({ size = DEFAULT_SIZE, root = PACKAGE_ROOT } 
           page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
           await page.goto(`${server.url}tools/render/page.html`);
           await page.waitForFunction(() => window.renderReady === true, null, { timeout: 30000 });
-          const summary = await page.evaluate(([s, o]) => window.renderVillage(s, o), [snapshot, { world, zoom, t, seed, night, focus }]);
+          const limit = new Promise((_, no) => setTimeout(() => no(new Error(`render: the page did not finish in ${RENDER_TIMEOUT_MS / 1000} s`)), RENDER_TIMEOUT_MS).unref());
+          const summary = await Promise.race([page.evaluate(([s, o]) => window.renderVillage(s, o), [snapshot, { world, zoom, t, seed, night, focus }]), limit]);
           if (problems.length) throw new Error(`render: the page reported ${problems.join('; ')}`);
           if (info) Object.assign(info, summary);
           return await page.locator('#cv').screenshot({ type: 'png', animations: 'disabled' });

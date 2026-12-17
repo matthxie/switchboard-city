@@ -13,8 +13,9 @@
 import { createVillage, memoryStore } from '/index.js';
 
 let current = null;
-const frame = () => new Promise(r => requestAnimationFrame(() => r()));
 const pause = ms => new Promise(r => setTimeout(r, ms));
+// A frame, or 250 ms: a busy machine can hold requestAnimationFrame back for a long time, and a wait must still end.
+const frame = () => Promise.race([new Promise(r => requestAnimationFrame(() => r())), pause(250)]);
 
 /** True when nothing is left to load or draw: art ready, no sprite queued or pending, no ground chunk flat. */
 function calm(v) {
@@ -23,7 +24,7 @@ function calm(v) {
 }
 
 /** Waits for `need` calm frames in a row (the sprite streaming of a new camera can start a frame late). */
-async function settle(v, { need = 6, timeoutMs = 90000 } = {}) {
+async function settle(v, { need = 6, timeoutMs = 120000 } = {}) {
   const t0 = performance.now();
   for (let calmN = 0; calmN < need;) {
     if (performance.now() - t0 > timeoutMs) throw new Error(`render: not settled after ${timeoutMs} ms: ${JSON.stringify({ sprites: v.debug().sprites && { pending: v.debug().sprites.pending, queued: v.debug().sprites.queued, groundPending: v.debug().sprites.groundPending }, art: v.debug().art, timing: v.debug().timing })}`);
