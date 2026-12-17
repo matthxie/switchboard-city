@@ -1,0 +1,18 @@
+{
+  "now": 1794500000000,
+  "sessions": [
+    { "engineerHandle": "eng-north", "handle": "api-refactor", "repo": "demo/api", "branch": "refactor/routes", "status": "working", "summary": "fake summary", "lastHeartbeat": "2026-12-17T11:58:00Z", "runtime": "claude", "model": "model-a" },
+    { "engineerHandle": "eng-north", "handle": "docs-pass", "repo": "demo/docs", "branch": "docs/pass", "status": "idle", "summary": "fake summary", "lastHeartbeat": "2026-12-17T11:40:00Z", "runtime": "claude", "model": "model-a" },
+    { "engineerHandle": "eng-north", "handle": "release-notes", "repo": "demo/api", "branch": "notes/next", "status": "needs_human", "summary": "fake summary", "lastHeartbeat": "2026-12-17T11:57:00Z", "runtime": "codex", "model": "model-b" },
+    { "engineerHandle": "eng-south", "handle": "web-polish", "repo": "demo/web", "branch": "polish/nav", "status": "working", "summary": "fake summary", "lastHeartbeat": 1794499900000, "runtime": "codex", "model": "model-b" },
+    { "engineerHandle": "eng-south", "handle": "test-sweep", "repo": "demo/web", "branch": "tests/sweep", "status": "working", "summary": "fake summary", "lastHeartbeat": "2026-12-17T11:59:00Z", "runtime": "claude", "model": "model-a" },
+    { "engineerHandle": "eng-south", "handle": "old-spike", "repo": "demo/web", "branch": "spike/old", "status": "sleeping", "summary": "fake summary", "lastHeartbeat": "2026-12-16T09:00:00Z", "runtime": "claude", "model": "model-a" },
+    { "engineerHandle": "eng-west", "handle": "data-check", "repo": "demo/data", "branch": "check/schema", "status": "needs_human", "summary": "fake summary", "lastHeartbeat": "2026-12-17T11:50:00Z", "runtime": "claude", "model": "model-a" },
+    { "engineerHandle": "eng-west", "handle": "infra-plan", "repo": "demo/infra", "branch": "plan/zones", "status": "idle", "summary": "fake summary", "lastHeartbeat": "2026-12-17T11:20:00Z", "runtime": "codex", "model": "model-b" },
+    { "engineerHandle": "eng-west", "handle": "cache-tune", "repo": "demo/data", "branch": "tune/cache", "status": "working", "summary": "fake summary", "lastHeartbeat": "2026-12-17T11:59:30Z", "runtime": "claude", "model": "model-a" }
+  ],
+  "exchanges": [
+    { "id": "x1", "from": "eng-south:test-sweep", "to": "api-refactor", "kind": "question" },
+    { "id": "x2", "from": "cache-tune", "to": "web-polish", "kind": "question" }
+  ]
+}
