@@ -1,49 +1,154 @@
 #!/usr/bin/env node
-// Ownership boundary for mods (docs/mod-boundary.md). Pure fs + regex, no engine imports.
-//   node tools/mod-lint.mjs            lint every mods/<id>/ and the engine imports (exit 1 on any error)
-//   node tools/mod-lint.mjs <id>...    lint only those mods
+// Boundary lint (tools/README.md). Pure fs + regex, no engine imports.
+//   node tools/mod-lint.mjs                lint the package: layer rules, the engine rule, every worlds/<id>/
+//   node tools/mod-lint.mjs <id>...        lint only those worlds (plus the layer and engine rules)
+//   node tools/mod-lint.mjs --host <dir>   lint <dir>/mods/<id>/ of a host app with the same M rules; '#agentville/mod'
+//                                          is this package's public barrel (engine/mod/public.js)
+//
+// Mod rules (a world or a host mod), the same as Agentville's:
+//   M1 only own files, the public barrel and grandfathered files   M2 no bare/node:/URL specifier, no import(<variable>)
+//   M3 no other mod                                                 M4 folder name equals mod.id, `agentville.` is reserved
+//   M5 no clock or random                                           M6 only first-party mods may declare `ambient`
+//   M7 no fetch/XMLHttpRequest/WebSocket/localStorage/sessionStorage/indexedDB/document/window/navigator
+// Package rules:
+//   E1 engine/** never imports worlds/**, except engine/mod/registry.js importing worlds/index.js
+//   L1 layers go one way: contract <- engine <- render <- host. A file never imports a layer above it.
+//   L2 an import across areas goes to the area's entry file (contract/index.js, engine/index.js, render/index.js, host/index.js)
+//   L3 adapters/<id>/ and overlays/<id>/ import only contract/index.js and their own files
+//   L4 plugins (worlds, adapters, overlays) never import each other
+//   L5 the layers never import plugins, demo/, fixtures/, tools/ or compat/
+//   L6 layer files import no package and no node: module (the engine has no runtime dependencies)
+// Comments never count. JSDoc `import('...')` types live in comments, so they are allowed. Test files are not linted
+// by the L and E rules: a test may reach inside the area it tests.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PUBLIC_SPEC = '#agentville/mod';
-export const PUBLIC_FILE = 'web/src/engine/mod/public.js';
+export const PUBLIC_FILE = 'engine/mod/public.js';
 export const FIRST_PARTY = ['agentville.base', 'agentville.fantasy'];
-/** Grandfathered: classic still uses these. Remove the entries when classic is deleted and the files move into the mod. */
-export const GRANDFATHERED = {
-  'agentville.fantasy': ['web/src/city-plan.js', 'web/src/styles-pool.js', 'web/src/ground-art.js'],
+/** Grandfathered files a first-party world may still import from outside its folder (paths from the package root).
+ *  Empty in the package: city-plan.js and styles-pool.js moved into worlds/agentville.fantasy/classic/. The mechanism stays. */
+export const GRANDFATHERED = {};
+/** Layer-rule exceptions: { 'path/of/importing/file.js': ['path/of/imported/file.js'] }. Each one is debt: remove it when fixed. */
+export const LAYER_GRANDFATHERED = {
+  // The dock debug overlay decodes a venue level with the fantasy world's decoder. Move decodeLevel to the contract or the mod kit.
+  'host/compat/dock-debug.js': ['worlds/agentville.fantasy/venues.js'],
 };
-/** Same as MOD_ID_RE in web/src/engine/mod/registry.js (copied: this tool imports no engine code; a test keeps them equal). */
+/** Same as MOD_ID_RE in engine/mod/registry.js (copied: this tool imports no engine code; a test keeps them equal). */
 export const MOD_ID_RE = /^[a-z0-9]+(\.[a-z0-9][a-z0-9-]*)+$/;
 export const WORLD_WORDS = /dock|harbou?r|ship|sloop|island|shore|sea_?deep|forest|porter|palace|villager|townsfolk/gi;
 export const NONDETERMINISTIC = /Math\.random|Date\.now|performance\.now|new\s+Date\s*\(/;
 
 /** M7: browser/network/storage globals. Ownership hygiene (a mod owns no I/O), not a sandbox: mods are trusted code. */
 export const HOST_GLOBALS = /(?<![\w$.])(fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|document|window|navigator)(?![\w$])/;
-/** Source with comments, string and template literals blanked, so only real identifiers are left. */
-export function stripLiterals(src) {
-  return src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/.*$/gm, '$1')
-    .replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g, '""');
+
+/** The layers, lowest first. */
+export const LAYERS = ['contract', 'engine', 'render', 'host'];
+export const ENTRY = { contract: 'contract/index.js', engine: 'engine/index.js', render: 'render/index.js', host: 'host/index.js' };
+export const PLUGIN_AREAS = ['worlds', 'adapters', 'overlays'];
+/** The ratchet looks at these (E2, tools/test/mod-ready-ratchet.test.mjs). render/art-classic and render/assets are
+ *  Agentville's classic art, copied as is, so they are out of scope. */
+export const RATCHET_DIRS = ['engine', 'render'];
+export const RATCHET_SKIP = ['render/art-classic', 'render/assets'];
+
+// ---- source scanning --------------------------------------------------------------------------------------------
+
+/**
+ * Walks a source text once and returns two strings of the same length as the input:
+ *  - `noComments`: comments replaced by spaces (newlines kept), strings and templates kept;
+ *  - `masked`: also every character inside a string or template text replaced by `_` (the quotes stay), so only real code is left.
+ * Template `${...}` parts are code. A regex literal is skipped, so a quote inside it does not open a string.
+ */
+export function scanSource(src) {
+  const n = src.length;
+  const a = src.split(''); // noComments
+  const b = src.split(''); // masked
+  const blank = (arr, from, to) => { for (let k = from; k < to; k++) if (arr[k] !== '\n') arr[k] = ' '; };
+  const hide = (from, to) => { for (let k = from; k < to; k++) if (b[k] !== '\n') b[k] = '_'; };
+  const stack = []; // template nesting: brace depth at each open `${`
+  let depth = 0;
+  let prev = ''; // last significant code char, to tell a regex from a division
+  let i = 0;
+  const regexOk = () => prev === '' || '(,=:[!&|?{};+-*%<>~^'.includes(prev) || prev === '\n';
+  let kw = '';
+  const readTemplate = (start) => { // start is just after the opening backtick or after a closing `}` of ${}
+    let k = start;
+    while (k < n) {
+      const c = src[k];
+      if (c === '\\') { k += 2; continue; }
+      if (c === '`') { hide(start, k); return k + 1; }
+      if (c === '$' && src[k + 1] === '{') { hide(start, k); stack.push(depth); depth = 0; return k + 2; }
+      k++;
+    }
+    hide(start, n);
+    return n;
+  };
+  while (i < n) {
+    const c = src[i], d = src[i + 1];
+    if (c === '/' && d === '/') { let j = i; while (j < n && src[j] !== '\n') j++; blank(a, i, j); blank(b, i, j); i = j; continue; }
+    if (c === '/' && d === '*') {
+      let j = src.indexOf('*/', i + 2); j = j < 0 ? n : j + 2;
+      blank(a, i, j); blank(b, i, j); i = j; continue;
+    }
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < n && src[j] !== c && src[j] !== '\n') j += src[j] === '\\' ? 2 : 1;
+      hide(i + 1, Math.min(j, n)); prev = 'a'; i = j + 1; continue;
+    }
+    if (c === '`') { i = readTemplate(i + 1); prev = 'a'; continue; }
+    if (c === '/' && regexOk() && !(/[\w$)\]]/.test(prev))) {
+      let j = i + 1, cls = false;
+      while (j < n && src[j] !== '\n') {
+        if (src[j] === '\\') { j += 2; continue; }
+        if (src[j] === '[') cls = true; else if (src[j] === ']') cls = false;
+        else if (src[j] === '/' && !cls) break;
+        j++;
+      }
+      if (j < n && src[j] === '/') { hide(i + 1, j); i = j + 1; prev = 'a'; continue; }
+    }
+    if (c === '{') depth++;
+    if (c === '}') {
+      if (stack.length && depth === 0) { depth = stack.pop(); i = readTemplate(i + 1); prev = 'a'; continue; }
+      depth--;
+    }
+    if (/[\w$]/.test(c)) { let j = i; while (j < n && /[\w$]/.test(src[j])) j++; kw = src.slice(i, j); prev = ['return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new'].includes(kw) ? '(' : 'a'; i = j; continue; }
+    if (!/\s/.test(c)) prev = c;
+    i++;
+  }
+  return { noComments: a.join(''), masked: b.join('') };
 }
 
-const SPEC_RE = /(?:^|\n)\s*(?:import|export)\b[^;'"]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|(?:^|\n)\s*import\s*['"]([^'"]+)['"]/g;
-const DYN_RE = /import\s*\(\s*(?!['"])/;
+/** Source with comments, string and template text blanked, so only real identifiers are left. */
+export function stripLiterals(src) {
+  return scanSource(src).masked.replace(/(['"])_*\1/g, '""');
+}
+
+const IMPORT_FROM = /(?:^|[;}\n])[ \t]*(?:import|export)\b[^;'"`]*?\bfrom\s*(['"])(_*)\1/gd;
+const IMPORT_DYN = /\bimport\s*\(\s*(['"])(_*)\1/gd;
+const IMPORT_SIDE = /(?:^|[;}\n])[ \t]*import\s*(['"])(_*)\1/gd;
+const DYN_RE = /\bimport\s*\(\s*(?!['"])/;
+
+/** Every import/export-from/dynamic-import specifier in a source text. Comments and string contents are ignored. */
+export function specifiers(src) {
+  const { masked } = scanSource(src);
+  const hits = [];
+  for (const re of [IMPORT_FROM, IMPORT_DYN, IMPORT_SIDE]) {
+    for (const m of masked.matchAll(re)) { const [s, e] = m.indices[2]; hits.push([s, src.slice(s, e)]); }
+  }
+  return hits.sort((x, y) => x[0] - y[0]).map(h => h[1]);
+}
 
 export function listFiles(dir, exts = ['.js', '.mjs']) {
   const out = [];
   if (!fs.existsSync(dir)) return out;
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) { if (e.name !== 'node_modules') out.push(...listFiles(p, exts)); }
+    if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== '.git') out.push(...listFiles(p, exts)); }
     else if (exts.includes(path.extname(e.name))) out.push(p);
   }
   return out.sort();
-}
-
-/** Every import/export-from/dynamic-import specifier in a source text. */
-export function specifiers(src) {
-  return [...src.matchAll(SPEC_RE)].map(m => m[1] || m[2] || m[3]);
 }
 
 function resolveFile(from, spec) {
@@ -55,92 +160,204 @@ function resolveFile(from, spec) {
 }
 const inside = (dir, file) => { const r = path.relative(dir, file); return r !== '' && !r.startsWith('..') && !path.isAbsolute(r); };
 const rel = (root, f) => path.relative(root, f).split(path.sep).join('/');
+const isTestFile = (r) => /(^|\/)(test|test-support)\//.test(r) || /\.test\.mjs$/.test(r);
+
+// ---- M rules: a world or a host mod -----------------------------------------------------------------------------
 
 /**
- * Lint one mod folder. Rules: M1 only own files, the public barrel, grandfathered files; M2 no bare/node:/URL specifier and
- * no non-literal import(); M3 no other mod; M4 folder name equals mod.id and `agentville.` is reserved; M5 no clock/random; M4 also needs the folder to match MOD_ID_RE; M7 no fetch/XMLHttpRequest/WebSocket/localStorage/sessionStorage/indexedDB/document/window/navigator identifiers (docs/mod-boundary.md); M6 a non-first-party mod must not declare `ambient`
- * (not part of the v1 public API).
- * @returns {{ errors: { file: string, spec: string, rule: string }[] }}
+ * Lint one mod folder (worlds/<id>/ or <host>/mods/<id>/). Rules M1-M7 as in the header. Plus L4 when a world imports an
+ * adapter or overlay.
+ * @param {string} modDir
+ * @param {{ root?: string, publicFile?: string, firstParty?: string[], grandfathered?: Record<string,string[]> }} [opts]
+ *   root: the folder that error paths are relative to (default: this package); publicFile: the file '#agentville/mod'
+ *   means (default: root/engine/mod/public.js); firstParty: ids that may use the `agentville.` prefix and `ambient`.
+ * @returns {{ errors: { file: string, spec: string, rule: string, fix?: string }[] }}
  */
-export function checkModImports(modDir, { root = ROOT } = {}) {
+export function checkModImports(modDir, { root = ROOT, publicFile = path.join(root, PUBLIC_FILE), firstParty = FIRST_PARTY, grandfathered = GRANDFATHERED } = {}) {
   const errors = [];
   const dir = path.resolve(modDir);
   const id = path.basename(dir);
-  const publicFile = path.join(root, PUBLIC_FILE);
-  const modsDir = path.join(root, 'mods');
-  const allowed = (GRANDFATHERED[id] || []).map(f => path.join(root, f));
-  const err = (file, spec, rule) => errors.push({ file: rel(root, file), spec, rule });
+  const siblings = path.dirname(dir); // worlds/ or <host>/mods/
+  const allowed = (grandfathered[id] || []).map(f => path.join(root, f));
+  const err = (file, spec, rule, fix) => errors.push({ file: rel(root, file), spec, rule, ...(fix ? { fix } : {}) });
 
   const indexFile = path.join(dir, 'index.js');
   if (!id.startsWith('_')) {
-    const m = fs.existsSync(indexFile) && fs.readFileSync(indexFile, 'utf8').match(/\bid\s*:\s*['"]([^'"]+)['"]/);
-    if (!m) err(indexFile, '', 'M4');
-    else if (m[1] !== id) err(indexFile, m[1], 'M4');
-    if (!MOD_ID_RE.test(id)) err(dir, id, 'M4');
-    if (!id.startsWith('agentville.') && fs.existsSync(indexFile)) {
-      const code0 = fs.readFileSync(indexFile, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
-      if (/(^|[\s,{])ambient\s*[:,(}]/.test(code0) || /\.ambient\s*=/.test(code0)) err(indexFile, 'ambient', 'M6');
+    const indexCode = fs.existsSync(indexFile) ? scanSource(fs.readFileSync(indexFile, 'utf8')) : null;
+    const m = indexCode && indexCode.noComments.match(/\bid\s*:\s*['"]([^'"]+)['"]/);
+    if (!m) err(indexFile, '', 'M4', `${id}/index.js must export a mod with id: '${id}'.`);
+    else if (m[1] !== id) err(indexFile, m[1], 'M4', `The folder name and mod.id must be equal: rename the folder to ${m[1]} or set id: '${id}'.`);
+    if (!MOD_ID_RE.test(id)) err(dir, id, 'M4', `A mod id is reverse-DNS, like acme.world: lowercase letters, digits and dots, ${MOD_ID_RE}.`);
+    if (!id.startsWith('agentville.') && indexCode) {
+      const code0 = indexCode.masked;
+      if (/(^|[\s,{])ambient\s*[:,(}]/.test(code0) || /\.ambient\s*=/.test(code0)) err(indexFile, 'ambient', 'M6', 'Only first-party mods may declare `ambient`: it is not part of the v1 mod API. Remove it.');
     }
-    if (id.startsWith('agentville.') && !FIRST_PARTY.includes(id)) err(dir, id, 'M4');
+    if (id.startsWith('agentville.') && !firstParty.includes(id)) err(dir, id, 'M4', 'The `agentville.` id prefix is reserved for first-party mods. Pick your own prefix, like acme.world.');
   }
 
   for (const f of listFiles(dir)) {
+    if (isTestFile(rel(dir, f))) continue; // a mod's own tests may use node:test and reach into the package
     const src = fs.readFileSync(f, 'utf8');
-    if (DYN_RE.test(src)) err(f, 'import(<non-literal>)', 'M2');
-    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
-    if (NONDETERMINISTIC.test(code)) err(f, code.match(NONDETERMINISTIC)[0], 'M5');
-    const hg = stripLiterals(src).match(HOST_GLOBALS);
-    if (hg) err(f, hg[1], 'M7');
+    const { masked } = scanSource(src);
+    if (DYN_RE.test(masked)) err(f, 'import(<non-literal>)', 'M2', 'import() needs a string literal: a mod loads no code by computed name.');
+    const nd = masked.match(NONDETERMINISTIC);
+    if (nd) err(f, nd[0], 'M5', 'A world must be deterministic. Use hash(), ctx.rng(stream) and ctx.time.now instead of clocks and random.');
+    // An object key like `{ window: 1 }` is a property name, not the global.
+    const hg = stripLiterals(src).replace(/([{,]\s*)([A-Za-z]+)(\s*:)/g, '$1_$3').match(HOST_GLOBALS);
+    if (hg) err(f, hg[1], 'M7', 'A mod owns no I/O or browser globals. It draws from its input; the host does the I/O.');
     for (const spec of specifiers(src)) {
       if (spec === PUBLIC_SPEC) continue;
-      if (!/^\.{1,2}\//.test(spec)) { err(f, spec, 'M2'); continue; }
+      if (!/^\.{1,2}\//.test(spec)) { err(f, spec, 'M2', `Import only '#agentville/mod' and your own files: ${spec} is a package, a node: module or a URL.`); continue; }
       const target = resolveFile(f, spec);
       if (target === publicFile) continue;
       if (allowed.includes(target)) continue;
-      if (inside(dir, target)) continue;
-      err(f, spec, inside(modsDir, target) ? 'M3' : 'M1');
+      if (inside(dir, target)) {
+        if (isTestFile(rel(dir, target))) err(f, spec, 'M1', 'Test files are not part of the mod: do not import them from mod code.');
+        continue;
+      }
+      const tr = rel(root, target);
+      if (PLUGIN_AREAS.some(a => a !== 'worlds' && tr.startsWith(a + '/'))) err(f, spec, 'L4', 'Plugins never import each other. Share data through the snapshot contract.');
+      else if (inside(siblings, target)) err(f, spec, 'M3', 'A mod never imports another mod. Share code with `extends` and ctx.parent.');
+      else err(f, spec, 'M1', "A mod imports only its own files and '#agentville/mod'. Move the code into your folder or use the public barrel.");
     }
   }
   return { errors };
 }
 
-/** E1: nothing under web/src/engine/** imports mods/**, except mod/registry.js -> mods/index.js. */
+/** Every worlds/<id> folder (including `_template`). */
+export function modDirs(root = ROOT, area = 'worlds') {
+  const dir = path.join(root, area);
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => path.join(dir, e.name)).sort();
+}
+
+/**
+ * Lint a host app's own mods: <hostDir>/mods/<id>/ with the M rules. '#agentville/mod' is this package's public barrel.
+ * No id is first-party, so `agentville.*` ids and `ambient` fail (M4, M6).
+ */
+export function checkHostMods(hostDir, { ids = null, package: pkgRoot = ROOT } = {}) {
+  const host = path.resolve(hostDir);
+  const errors = [];
+  const modsDir = path.join(host, 'mods');
+  if (!fs.existsSync(modsDir)) return { errors: [{ file: 'mods', spec: '', rule: 'M0', fix: `No ${modsDir} folder. A host keeps its mods in <dir>/mods/<id>/.` }] };
+  for (const d of modDirs(host, 'mods')) {
+    if (ids && !ids.includes(path.basename(d))) continue;
+    errors.push(...checkModImports(d, { root: host, publicFile: path.join(pkgRoot, PUBLIC_FILE), firstParty: [], grandfathered: {} }).errors);
+  }
+  return { errors };
+}
+
+// ---- E1 and L rules: the package -------------------------------------------------------------------------------
+
+/** Files of an area that the L and E rules look at: no tests, no test support. */
+function areaFiles(root, dir) {
+  return listFiles(path.join(root, dir)).filter(f => !isTestFile(rel(root, f)));
+}
+
+/** E1: nothing under engine/** imports worlds/**, except mod/registry.js -> worlds/index.js. */
 export function checkEngineImports(root = ROOT) {
   const errors = [];
-  const modsDir = path.join(root, 'mods');
-  const registry = path.join(root, 'web/src/engine/mod/registry.js');
-  const index = path.join(modsDir, 'index.js');
-  for (const f of listFiles(path.join(root, 'web/src/engine'))) {
+  const worldsDir = path.join(root, 'worlds');
+  const registry = path.join(root, 'engine/mod/registry.js');
+  const index = path.join(worldsDir, 'index.js');
+  for (const f of areaFiles(root, 'engine')) {
     for (const spec of specifiers(fs.readFileSync(f, 'utf8'))) {
       if (!/^\.{1,2}\//.test(spec)) continue;
       const target = resolveFile(f, spec);
-      if (!inside(modsDir, target)) continue;
+      if (!inside(worldsDir, target)) continue;
       if (f === registry && target === index) continue;
-      errors.push({ file: rel(root, f), spec, rule: 'E1' });
+      errors.push({ file: rel(root, f), spec, rule: 'E1', fix: 'The engine knows no world. Only engine/mod/registry.js may import worlds/index.js; pass anything else in through the mod API.' });
     }
   }
   return { errors };
 }
 
-/** E2 input: world-word count per file under web/src/engine/** (only files with at least one hit). */
+/** Where a package-relative path (like "engine/sim/actor.js") lives. */
+export function areaOf(r) {
+  const [top, second] = r.split('/');
+  if (LAYERS.includes(top)) return { kind: 'layer', name: top };
+  if (PLUGIN_AREAS.includes(top)) return second && r.split('/').length > 2 ? { kind: 'plugin', area: top, id: second, name: `${top}/${second}` } : { kind: 'plugin-index', area: top, name: top };
+  return { kind: 'other', name: top };
+}
+
+/** L1-L6. Returns { errors } like the others. */
+export function checkLayerImports(root = ROOT) {
+  const errors = [];
+  const files = [
+    ...LAYERS.flatMap(l => areaFiles(root, l)),
+    ...['adapters', 'overlays'].flatMap(a => areaFiles(root, a)),
+    ...areaFiles(root, 'worlds'),
+    ...areaFiles(root, 'demo'),
+    ...(fs.existsSync(path.join(root, 'index.js')) ? [path.join(root, 'index.js')] : []),
+  ];
+  for (const f of files) {
+    const fr = rel(root, f);
+    const from = areaOf(fr);
+    if (from.kind === 'plugin-index') continue; // generated
+    const grand = (LAYER_GRANDFATHERED[fr] || []).map(p => path.join(root, p));
+    const err = (spec, rule, fix) => errors.push({ file: fr, spec, rule, fix });
+    for (const spec of specifiers(fs.readFileSync(f, 'utf8'))) {
+      if (!/^\.{1,2}\//.test(spec)) {
+        if (from.kind === 'layer' && !(from.name === 'engine' && spec === PUBLIC_SPEC)) err(spec, 'L6', `${from.name}/ imports no package and no node: module (it runs in the browser with no dependencies). Remove ${spec}.`);
+        else if (from.kind === 'plugin' && from.area !== 'worlds') err(spec, 'L3', `${from.area}/${from.id}/ imports only contract/index.js and its own files. Remove ${spec}.`);
+        continue; // worlds: M2 owns bare specifiers
+      }
+      const target = resolveFile(f, spec);
+      if (grand.includes(target)) continue;
+      const tr = rel(root, target);
+      const to = areaOf(tr);
+      if (from.kind === 'plugin' && to.name === from.name) continue;
+      if (from.kind === 'plugin' && from.area === 'worlds') {
+        if (to.kind === 'plugin' && to.area !== 'worlds') err(spec, 'L4', 'Plugins never import each other. Share data through the snapshot contract.');
+        continue; // the rest is M1/M3
+      }
+      if (from.kind === 'plugin') { // adapters, overlays
+        if (to.kind === 'plugin' || to.kind === 'plugin-index') err(spec, 'L4', 'Plugins never import each other. Share data through the snapshot contract.');
+        else if (tr !== ENTRY.contract) err(spec, 'L3', `${from.area}/${from.id}/ imports only contract/index.js and its own files: import '${rel(path.dirname(f), path.join(root, ENTRY.contract))}'.`);
+        continue;
+      }
+      if (from.kind === 'layer') {
+        if (to.kind === 'plugin' || to.kind === 'plugin-index') {
+          if (from.name === 'engine') continue; // E1
+          err(spec, 'L5', `${from.name}/ never imports plugins. A host passes worlds, adapters and overlays in.`);
+        } else if (to.kind === 'other') {
+          if (to.name === 'index.js') continue;
+          err(spec, 'L5', `${from.name}/ never imports ${to.name}/. Keep it out of the layers.`);
+        } else if (to.name !== from.name) {
+          if (LAYERS.indexOf(to.name) > LAYERS.indexOf(from.name)) err(spec, 'L1', `Layers go one way: contract <- engine <- render <- host. ${from.name}/ cannot import ${to.name}/.`);
+          else if (tr !== ENTRY[to.name]) err(spec, 'L2', `Import ${to.name}/ through its entry file: use '${rel(path.dirname(f), path.join(root, ENTRY[to.name]))}'.`);
+        }
+        continue;
+      }
+      // demo/ and the root index.js: consumers of the layers
+      if (to.kind === 'layer' && to.name !== (from.kind === 'layer' ? from.name : '') && tr !== ENTRY[to.name]) {
+        err(spec, 'L2', `Import ${to.name}/ through its entry file: use '${rel(path.dirname(f), path.join(root, ENTRY[to.name]))}'.`);
+      }
+    }
+  }
+  return { errors };
+}
+
+// ---- ratchet input ---------------------------------------------------------------------------------------------
+
+/** Files the E2 ratchet counts: engine/** and render/**, without tests, render/art-classic and render/assets. */
+export function ratchetFiles(root = ROOT) {
+  return RATCHET_DIRS.flatMap(d => listFiles(path.join(root, d)))
+    .filter(f => { const r = rel(root, f); return !isTestFile(r) && !RATCHET_SKIP.some(s => r === s || r.startsWith(s + '/')); });
+}
+
+/** E2 input: world-word count per file in the ratchet scope (only files with at least one hit). Comments count, as before. */
 export function countWorldWords(root = ROOT) {
   const counts = {};
-  for (const f of listFiles(path.join(root, 'web/src/engine'))) {
+  for (const f of ratchetFiles(root)) {
     const n = (fs.readFileSync(f, 'utf8').match(WORLD_WORDS) || []).length;
     if (n) counts[rel(root, f)] = n;
   }
   return counts;
 }
 
-/** Every mods/<id> folder (including `_template`). */
-export function modDirs(root = ROOT) {
-  const dir = path.join(root, 'mods');
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => path.join(dir, e.name)).sort();
-}
-
 export function lintAll(root = ROOT, ids = null) {
-  const errors = [...checkEngineImports(root).errors];
+  const errors = [...checkEngineImports(root).errors, ...checkLayerImports(root).errors];
   for (const d of modDirs(root)) {
     if (ids && !ids.includes(path.basename(d))) continue;
     errors.push(...checkModImports(d, { root }).errors);
@@ -148,10 +365,25 @@ export function lintAll(root = ROOT, ids = null) {
   return { errors };
 }
 
+export function formatErrors(errors) {
+  return errors.map(e => `${e.rule}  ${e.file}  ${e.spec}${e.fix ? `\n      fix: ${e.fix}` : ''}`).join('\n');
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const ids = process.argv.slice(2);
-  const { errors } = lintAll(ROOT, ids.length ? ids : null);
-  for (const e of errors) console.error(`${e.rule}  ${e.file}  ${e.spec}${e.rule === 'M7' ? '  (mods own no I/O or browser globals: see docs/mod-boundary.md)' : ''}`);
-  console.log(errors.length ? `mod-lint: ${errors.length} error(s)` : 'mod-lint: ok');
+  const args = process.argv.slice(2);
+  const hostAt = args.indexOf('--host');
+  let result, label = 'mod-lint';
+  if (hostAt >= 0) {
+    const dir = args[hostAt + 1];
+    if (!dir) { console.error('usage: node tools/mod-lint.mjs --host <dir> [id...]'); process.exit(2); }
+    const ids = args.filter((_, i) => i !== hostAt && i !== hostAt + 1);
+    result = checkHostMods(dir, { ids: ids.length ? ids : null });
+    label = `mod-lint --host ${dir}`;
+  } else {
+    result = lintAll(ROOT, args.length ? args : null);
+  }
+  const { errors } = result;
+  if (errors.length) console.error(formatErrors(errors));
+  console.log(errors.length ? `${label}: ${errors.length} error(s)` : `${label}: ok`);
   process.exit(errors.length ? 1 : 0);
 }
