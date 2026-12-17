@@ -1,6 +1,8 @@
-// agentville.fantasy style coherence table (design §5.4): per family, which street/people/banner values are allowed, plus
-// the per-axis salts. Data only. Families are styles-pool's, in FAMILIES order:
+// agentville.fantasy style vocabulary (design §5.4): the per-axis salts and the names each look axis may take. Data only.
+// Which of them a family allows is look data in skin.js. Families are styles-pool's, in FAMILIES order:
 // 0 timber, 1 mediterranean, 2 stone, 3 alpine, 4 canal, 5 thatch.
+
+import { SKIN } from './skin.js';
 
 /** One salt per axis: an axis draws from rng(hash(key) ^ salt), so adding or re-rolling one never moves another. */
 export const AXIS_SALT = Object.freeze({
@@ -17,47 +19,12 @@ export const HEADWEAR = Object.freeze(['none', 'hood', 'cap', 'straw', 'kerchief
 export const BANNER_SHAPES = Object.freeze(['swallowtail', 'pennant', 'square']);
 export const BANNER_MOTIFS = Object.freeze(['plain', 'chevron', 'stripe', 'cross']);
 
-/** Weighted lists: [value, weight]. Picks are filtered by the family row. */
-const W = (...p) => p;
-export const FAMILY_RULES = Object.freeze([
-  { // timber
-    paving: [W('cobble', 3), W('sett', 2)], pattern: ['running', 'random', 'herringbone'], lamp: ['ironlantern'], tree: ['oak', 'birch', 'apple'],
-    headwear: ['cap', 'hood', 'kerchief', 'none'], kerb: 0.8, hedge: 0.6,
-    banner: { shape: [W('swallowtail', 3), W('pennant', 2), W('square', 1)], motif: [W('plain', 2), W('chevron', 2), W('stripe', 2), W('cross', 1)] },
-  },
-  { // mediterranean
-    paving: [W('flagstone', 3), W('sett', 2)], pattern: ['fan', 'running', 'random'], lamp: ['brassglobe'], tree: ['cypress', 'olive'],
-    headwear: ['straw', 'kerchief', 'none', 'feather'], kerb: 0.5, hedge: 0.3,
-    banner: { shape: [W('pennant', 3), W('square', 2), W('swallowtail', 1)], motif: [W('stripe', 3), W('plain', 2), W('chevron', 1), W('cross', 1)] },
-  },
-  { // stone
-    paving: [W('flagstone', 3), W('sett', 3)], pattern: ['running', 'random', 'herringbone'], lamp: ['stonepillar'], tree: ['pine', 'birch'],
-    headwear: ['hood', 'cap', 'none'], kerb: 0.9, hedge: 0.4,
-    banner: { shape: [W('swallowtail', 3), W('square', 2), W('pennant', 1)], motif: [W('cross', 3), W('chevron', 2), W('plain', 2), W('stripe', 1)] },
-  },
-  { // alpine
-    paving: [W('gravel', 3), W('cobble', 2)], pattern: ['random', 'running', 'fan'], lamp: ['woodpost'], tree: ['pine', 'larch'],
-    headwear: ['hood', 'cap', 'feather', 'none'], kerb: 0.3, hedge: 0.7,
-    banner: { shape: [W('pennant', 3), W('swallowtail', 2), W('square', 1)], motif: [W('chevron', 3), W('plain', 2), W('stripe', 1), W('cross', 2)] },
-  },
-  { // canal
-    paving: [W('brick', 1)], pattern: ['herringbone', 'running'], lamp: ['ironlantern'], tree: ['willow', 'birch'],
-    headwear: ['cap', 'kerchief', 'none', 'hood'], kerb: 0.9, hedge: 0.2,
-    banner: { shape: [W('square', 3), W('swallowtail', 2), W('pennant', 1)], motif: [W('stripe', 3), W('cross', 2), W('plain', 1), W('chevron', 1)] },
-  },
-  { // thatch
-    paving: [W('earth', 3), W('gravel', 2)], pattern: ['random', 'running'], lamp: ['woodpost'], tree: ['apple', 'oak'],
-    headwear: ['straw', 'kerchief', 'cap', 'none'], kerb: 0.1, hedge: 0.9,
-    banner: { shape: [W('pennant', 3), W('square', 2), W('swallowtail', 1)], motif: [W('plain', 3), W('chevron', 1), W('stripe', 2), W('cross', 1)] },
-  },
-]);
-
-/** Tier override (growth reads as materials): hamlet earth/gravel + woodposts, village gravel/cobble, town+ the family's own. */
-export const TIER_PAVING = Object.freeze({ 0: ['earth', 'gravel'], 1: ['gravel', 'cobble'] });
-export const TIER_LAMP = Object.freeze({ 0: 'woodpost' });
-
-/** Skin tones people can wear: a project draws 3 distinct ones. */
-export const SKIN_POOL = Object.freeze(['#f6d7bd', '#efc29f', '#e0a97d', '#c98f63', '#a9724b', '#8a5a3a', '#6b4430', '#fbe3cf']);
+// The per-family street, people and banner rows, the tier materials and the skin tones are look data: they live in the
+// skin (skin.js families[].streets, tiers, folk.skinTones). These are this world's own values, kept for readers.
+export const FAMILY_RULES = SKIN.families.map(f => f.streets);
+export const TIER_PAVING = SKIN.tiers.paving;
+export const TIER_LAMP = SKIN.tiers.lamp;
+export const SKIN_POOL = SKIN.folk.skinTones;
 
 /** styles-pool paving.kind the classic painter (ground-art.js) understands, by street material. */
 export const PAINTER_KIND = Object.freeze({ earth: 'earth', gravel: 'earth', cobble: 'cobble', sett: 'cobble', flagstone: 'flagstone', brick: 'brick' });

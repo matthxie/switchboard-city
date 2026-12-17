@@ -3,10 +3,14 @@
 // software buffer, then mapped onto the exact pixel diamond the engine ground uses (row r is 4r+2 px wide), so tiles
 // partition the plane with no seams. Only paved codes (street, lane, plaza, market) with a paving style are drawn; every
 // other tile returns null and the engine paints its flat colour as before.
+//   colours: the skin's `ground` (skin.js), from nb.skin (the engine gives the tile's skin: its island's or the world's),
+//   else this world's SKIN.
 //   style: the project's StyleTuple (style.js) as a plain object, taken from `nb.style` (per-settlement, set by the chunk baker)
 //   or from `style` itself when that is an object. A string style (the engine's 'default' | 'night' view style) draws nothing.
 import { paintGround, GROUND_CODES } from './classic/ground-art.js';
 import { PAINTER_KIND } from './style-rules.js';
+import { SKIN } from './skin.js';
+import { skinOr } from './style.js';
 
 const { STREET, LANE, PLAZA, MARKET } = GROUND_CODES;
 const PAVE_CODES = new Set([STREET, LANE, PLAZA, MARKET, 6, 13]);   // what ground-art counts as paved (yard, bridge too)
@@ -35,7 +39,6 @@ function painterKind(s) {
 // dither depends only on the pixel's place in its tile and on the four neighbours' terrain (nb.tn/te/ts/tw).
 const VENUE_GROUND = 201;                       // LAYOUT_GROUND.VENUE (engine-reserved): a venue site's deck/yard ground
 const T_DEEP = 0, T_SEA = 1, T_SHORE = 2, T_GRASS = 3;
-const SEA_DEEP = [0x1b, 0x4a, 0x7a], SEA_MID = [0x2a, 0x7f, 0xae], SEA_RIM = [0x4a, 0x9a, 0xc4];
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const bayer = (x, y) => (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
 const isWater = t => t === T_DEEP || t === T_SEA;
@@ -56,7 +59,8 @@ const put = (out, x, y, c) => { const i = (y * TW + x) * 4; out[i] = c[0]; out[i
 const sides = (a, b) => [b, 1 - a, 1 - b, a];
 
 /** Water tile: base tone by class, dithered toward the neighbour's tone near each side that differs, a pale rim where it meets land. */
-function waterPixels(nb) {
+function waterPixels(nb, T) {
+  const { SEA_DEEP, SEA_MID, SEA_RIM } = T;
   const t = nb.terrain, base = t === T_DEEP ? SEA_DEEP : SEA_MID, nt = [nb.tn, nb.te, nb.ts, nb.tw];
   const out = new Uint8ClampedArray(TW * TH * 4);
   eachPixel((x, y, a, b) => {
@@ -77,10 +81,8 @@ function waterPixels(nb) {
 
 // Quayside: cobbled shingle (warm stone with pale pebbles and dark joints) that dithers into a grass verge where it meets
 // grass and into plank where it meets water.
-const COB = [[0x9a, 0x8c, 0x74], [0xa8, 0x9a, 0x80], [0x88, 0x7a, 0x64], [0x74, 0x68, 0x54]];
-const GRASS_V = [[0x5f, 0x8a, 0x3c], [0x6c, 0x98, 0x44], [0x50, 0x7a, 0x34]];
-const PLANK = [[0x8a, 0x62, 0x3a], [0x7a, 0x54, 0x30], [0x5c, 0x3e, 0x24]];
-function quayPixels(nb) {
+function quayPixels(nb, T) {
+  const { COB, GRASS_V, PLANK } = T;
   const out = new Uint8ClampedArray(TW * TH * 4);
   const nt = [nb.tn, nb.te, nb.ts, nb.tw], ng = [nb.n, nb.e, nb.s, nb.w];
   const wet = isWater(nb.terrain);
@@ -109,21 +111,11 @@ function quayPixels(nb) {
 // rather than bare slabs. Terrain classes come from terrain.js (5 meadow, 6 bloom-meadow, 7 footpath). Only (tx & 7, ty & 7)
 // and the four neighbours' terrain matter, so a class has 64 looks per neighbourhood and the memo stays small. Deterministic.
 const T_FOREST = 4, T_MEADOW = 5, T_BLOOM = 6, T_PATH = 7, T_TALL = 8, T_GOLD = 9, T_ROSE = 10, T_VIOLET = 11;
-const DRIFT_SETS = { [T_GOLD]: [[0xf8, 0xd8, 0x3c], [0xff, 0xf0, 0x8a], [0xe8, 0xa8, 0x20]], [T_ROSE]: [[0xf0, 0x6a, 0x8c], [0xff, 0xb4, 0xc8], [0xd8, 0x44, 0x6c]], [T_VIOLET]: [[0xa0, 0x80, 0xf0], [0xd0, 0xc0, 0xff], [0x7a, 0x5a, 0xd0]] };
 const COUNTRY = new Set([T_GRASS, T_FOREST, T_MEADOW, T_BLOOM, T_PATH, T_TALL, T_GOLD, T_ROSE, T_VIOLET]);
-const TURF = {
-  [T_GRASS]: [[0x5f, 0x8a, 0x3c], [0x68, 0x93, 0x40], [0x56, 0x80, 0x36]],
-  [T_FOREST]: [[0x2f, 0x5a, 0x2a], [0x37, 0x63, 0x2d], [0x27, 0x4e, 0x24]],
-  [T_MEADOW]: [[0x6a, 0x9a, 0x44], [0x8a, 0xb8, 0x56], [0x4c, 0x7e, 0x34]],
-  [T_BLOOM]: [[0x70, 0xa0, 0x48], [0x8a, 0xb6, 0x58], [0x58, 0x8c, 0x3c]],
-  [T_PATH]: [[0xa0, 0x88, 0x58], [0xb4, 0x9c, 0x6a], [0x86, 0x70, 0x46]],
-  [T_TALL]: [[0x4c, 0x7e, 0x34], [0x62, 0x94, 0x3c], [0x3a, 0x6a, 0x2c]],
-  [T_GOLD]: [[0x5e, 0x8c, 0x3a], [0x72, 0x9c, 0x42], [0x4e, 0x7c, 0x32]],
-  [T_ROSE]: [[0x5e, 0x8c, 0x3a], [0x72, 0x9c, 0x42], [0x4e, 0x7c, 0x32]],
-  [T_VIOLET]: [[0x5e, 0x8c, 0x3a], [0x72, 0x9c, 0x42], [0x4e, 0x7c, 0x32]],
-};
-const WILD_PETALS = [[0xf5, 0xcf, 0x4f], [0xfb, 0xf6, 0xea], [0xef, 0x93, 0xcc], [0x9f, 0x7f, 0xf0], [0xec, 0x5f, 0x74]];
-function countryPixels(nb) {
+const CLASS_NAME = { [T_GRASS]: 'grass', [T_FOREST]: 'forest-floor', [T_MEADOW]: 'meadow', [T_BLOOM]: 'bloom-meadow', [T_PATH]: 'footpath',
+  [T_TALL]: 'tall-grass', [T_GOLD]: 'drift-gold', [T_ROSE]: 'drift-rose', [T_VIOLET]: 'drift-violet' };
+function countryPixels(nb, T) {
+  const { TURF, DRIFT_SETS, WILD_PETALS, TALL_TIP, TALL_SEED, PEBBLE } = T;
   const t = nb.terrain, hx = Number.isFinite(nb.tx) ? nb.tx & 7 : 0, hy = Number.isFinite(nb.ty) ? nb.ty & 7 : 0;
   const tones = TURF[t], nt = [nb.tn, nb.te, nb.ts, nb.tw];
   const out = new Uint8ClampedArray(TW * TH * 4);
@@ -147,8 +139,8 @@ function countryPixels(nb) {
     const h = fnv(`tl|${hx},${hy}`);
     for (let i = 0; i < 7; i++) {
       const r = fnv(`t${i}|${hx},${hy}`), y = 3 + (r % 9), half = (y < 8 ? 4 * y + 2 : 4 * (15 - y) + 2) / 2, x = Math.floor(16 - half) + 2 + ((r >>> 8) % Math.max(1, Math.floor(2 * half) - 5));
-      put(out, x, y, TURF[T_TALL][1]); put(out, x, y - 1, [0x8c, 0xc0, 0x58]); put(out, x, y + 1, TURF[T_TALL][2]);
-      if ((r >>> 20) % 5 === 0) put(out, x + 1, y - 1, [0xd8, 0xc8, 0x78]);
+      put(out, x, y, TURF[T_TALL][1]); put(out, x, y - 1, TALL_TIP); put(out, x, y + 1, TURF[T_TALL][2]);
+      if ((r >>> 20) % 5 === 0) put(out, x + 1, y - 1, TALL_SEED);
     }
     void h;
   }
@@ -171,7 +163,7 @@ function countryPixels(nb) {
   }
   if (t === T_PATH) {   // pale pebbles on the trodden earth
     const h = fnv(`pb|${hx},${hy}`);
-    for (let i = 0; i < 3; i++) { const r = (h >>> (i * 8)) & 255, y = 4 + (r % 8), x = 10 + ((r >>> 3) % 12); if (out[(y * TW + x) * 4 + 3]) put(out, x, y, [0xb4, 0xa4, 0x84]); }
+    for (let i = 0; i < 3; i++) { const r = (h >>> (i * 8)) & 255, y = 4 + (r % 8), x = 10 + ((r >>> 3) % 12); if (out[(y * TW + x) * 4 + 3]) put(out, x, y, PEBBLE); }
   }
   return out;
 }
@@ -179,9 +171,8 @@ function countryPixels(nb) {
 // Flower bed: a mown-grass base with a few dithered tufts, and 5 to 8 small blossoms (a 2px bloom, pale heart) scattered by a
 // hash of the tile's place. Petal tones follow classic iso.js FLOWERS. Only (tx & 7, ty & 7) matters, so a bed has 64 looks.
 const FLOWERS_CODE = GROUND_CODES.FLOWERS;
-const PETALS = [[0xec, 0x5f, 0x74], [0xf5, 0xcf, 0x4f], [0xef, 0x93, 0xcc], [0xfb, 0xf6, 0xea], [0x9f, 0x7f, 0xf0]];
-const BED = [[0x5f, 0x8a, 0x3c], [0x6c, 0x98, 0x44], [0x50, 0x7a, 0x34]], HEART = [0xf3, 0xc2, 0x4a];
-function flowerPixels(nb) {
+function flowerPixels(nb, T) {
+  const { PETALS, BED, HEART } = T;
   const out = new Uint8ClampedArray(TW * TH * 4);
   const hx = Number.isFinite(nb?.tx) ? nb.tx & 7 : 0, hy = Number.isFinite(nb?.ty) ? nb.ty & 7 : 0;
   eachPixel((x, y) => put(out, x, y, BED[(x * 5 + y * 3) % 7 === 0 ? 2 : (x + y * 2) % 5 === 0 ? 1 : 0]));
@@ -196,12 +187,35 @@ function flowerPixels(nb) {
   return out;
 }
 
+// ---- the skin's ground colours as RGB tables, worked out once per skin object
+const rgbOf = c => { const n = parseInt(c.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const TABLES = new WeakMap();
+function tablesOf(skin) {
+  let T = TABLES.get(skin);
+  if (T) return T;
+  const g = skin.ground, list = a => a.map(rgbOf), byCode = o => Object.fromEntries(Object.entries(CLASS_NAME).filter(([, n]) => o[n]).map(([c, n]) => [c, list(o[n])]));
+  T = {
+    SEA_DEEP: rgbOf(g.water.deep), SEA_MID: rgbOf(g.water.mid), SEA_RIM: rgbOf(g.water.rim),
+    COB: list(g.quay.cobble), GRASS_V: list(g.quay.verge), PLANK: list(g.quay.plank),
+    TURF: byCode(g.turf), DRIFT_SETS: byCode(g.drifts), WILD_PETALS: list(g.wildPetals),
+    TALL_TIP: rgbOf(g.tallGrass.tip), TALL_SEED: rgbOf(g.tallGrass.seed), PEBBLE: rgbOf(g.pebble),
+    PETALS: list(g.bed.petals), BED: list(g.bed.grass), HEART: rgbOf(g.bed.heart),
+  };
+  TABLES.set(skin, T);
+  return T;
+}
+// a short tag per skin for the tile memo ('' for this world's own SKIN, so its keys are unchanged)
+const SKIN_TAG = new WeakMap();
+let skinTags = 0;
+const tagOf = skin => (skin === SKIN ? '' : SKIN_TAG.get(skin) ?? (SKIN_TAG.set(skin, `s${++skinTags}|`), SKIN_TAG.get(skin)));
+
 /** The tile's pixels, { w: 32, h: 16, data: Uint8ClampedArray RGBA } or null when there is nothing to paint. Pure. */
 export function tilePixels(code, nb, style) {
-  if (code === VENUE_GROUND) return { w: TW, h: TH, data: quayPixels(nb || {}) };
-  if (code === FLOWERS_CODE) return { w: TW, h: TH, data: flowerPixels(nb || {}) };
-  if (code === 0 && isWater(nb?.terrain) && nb.tn !== undefined) return { w: TW, h: TH, data: waterPixels(nb) };
-  if (code === 0 && COUNTRY.has(nb?.terrain) && nb.tn !== undefined) return { w: TW, h: TH, data: countryPixels(nb) };
+  const T = tablesOf(skinOr(nb?.skin));
+  if (code === VENUE_GROUND) return { w: TW, h: TH, data: quayPixels(nb || {}, T) };
+  if (code === FLOWERS_CODE) return { w: TW, h: TH, data: flowerPixels(nb || {}, T) };
+  if (code === 0 && isWater(nb?.terrain) && nb.tn !== undefined) return { w: TW, h: TH, data: waterPixels(nb, T) };
+  if (code === 0 && COUNTRY.has(nb?.terrain) && nb.tn !== undefined) return { w: TW, h: TH, data: countryPixels(nb, T) };
   const s = nb?.style && typeof nb.style === 'object' ? nb.style : style && typeof style === 'object' ? style : null;
   const pv = s?.paving;
   if (!s || !pv || !PAVE_CODES.has(code) || code === 6 || code === 13 || !pv.base || !pv.joint) return null;
@@ -253,7 +267,7 @@ export function renderTile(code, nb, style) {
   const country = code === 0 && COUNTRY.has(nb?.terrain) && nb.tn !== undefined;
   const plain = bed || country || code === VENUE_GROUND || (code === 0 && isWater(nb?.terrain) && nb.tn !== undefined);
   if (!s?.paving && !plain) return null;
-  const k = bed ? `f|${(nb?.tx ?? 0) & 7},${(nb?.ty ?? 0) & 7}` : country ? `c|${nb.terrain}|${nb.tn},${nb.te},${nb.ts},${nb.tw}|${nb.tx & 7},${nb.ty & 7}` : plain ? `p${code}|${nb.terrain}|${nb.tn},${nb.te},${nb.ts},${nb.tw}|${nb.n},${nb.e},${nb.s},${nb.w}` : `${code}|${nb?.n},${nb?.e},${nb?.s},${nb?.w}|${nb?.tx ?? ''},${nb?.ty ?? ''}|${s.paving.kind},${s.paving.base},${s.paving.joint}|${s.street?.paving},${s.street?.pattern},${s.street?.kerb}`;
+  const k = tagOf(skinOr(nb?.skin)) + (bed ? `f|${(nb?.tx ?? 0) & 7},${(nb?.ty ?? 0) & 7}` : country ? `c|${nb.terrain}|${nb.tn},${nb.te},${nb.ts},${nb.tw}|${nb.tx & 7},${nb.ty & 7}` : plain ? `p${code}|${nb.terrain}|${nb.tn},${nb.te},${nb.ts},${nb.tw}|${nb.n},${nb.e},${nb.s},${nb.w}` : `${code}|${nb?.n},${nb?.e},${nb?.s},${nb?.w}|${nb?.tx ?? ''},${nb?.ty ?? ''}|${s.paving.kind},${s.paving.base},${s.paving.joint}|${s.street?.paving},${s.street?.pattern},${s.street?.kerb}`);
   if (memo.has(k)) { const v = memo.get(k); memo.delete(k); memo.set(k, v); return v; }
   const px = tilePixels(code, nb, style);
   let bmp = null;

@@ -6,17 +6,10 @@
 //   sub                hooded ninja-style garb whose colour comes from the parent agent
 //   anything else (critters, carts)  null: the engine draws the sheet fallback
 import { HAIR_STYLES } from './folk-parts.js';
+import { skinOfStyle } from '../style.js';
 
-const HAIR_COLOURS = Object.freeze(['#3a2a20', '#6b4428', '#a8743c', '#d6b062', '#8a3f2a', '#d8d4cc', '#1f1a24']);
-const NINJA = Object.freeze(['#3b5fa8', '#a8352f', '#c79a2e', '#3f7d4a', '#2c2a36', '#5f8a3a', '#6d7480', '#6a4a8a']);
-const DEFAULT_FOLK = Object.freeze({
-  clothes: Object.freeze(['#b75a42', '#4f7d4a', '#3f6f8f', '#d9a08e']),
-  palettes: Object.freeze([['#b75a42', '#5a4636', '#e9cc84'], ['#4f7d4a', '#6a5a46', '#f3e7cd'], ['#3f6f8f', '#4a4038', '#e9cc84'], ['#d9a08e', '#6b4a3a', '#fbf6ea']]),
-  skin: Object.freeze(['#f6d7bd', '#e0a97d', '#a9724b']),
-  headwear: Object.freeze(['none', 'cap', 'hood']),
-  apron: 1,
-});
-const DEFAULT_ACCENT = '#c7623e';
+// The colours come from the skin the settlement style was made with (style.js skinOfStyle; skin.js `folk`), else SKIN.
+const FALLBACK_HEADWEAR = Object.freeze(['none', 'cap', 'hood']), FALLBACK_APRON = 1;
 const HEADWEAR_OK = new Set(['hood', 'cap', 'straw', 'kerchief', 'feather']);
 const GARMENT_BAG = Object.freeze(['tunic', 'tunic', 'dress', 'robe', 'tunic+apron', 'coat', 'dress+apron', 'tunic']);
 
@@ -41,56 +34,56 @@ function mix(n, salt) {
 }
 const pick = (list, n) => list[n % list.length];
 
-function folkOf(style) {
-  const f = style && typeof style === 'object' ? style.folk : null;
+function folkOf(style, K) {
+  const D = K.fallback, f = style && typeof style === 'object' ? style.folk : null;
   const palettes = Array.isArray(f?.palettes) ? f.palettes.filter(p => Array.isArray(p) && p.length >= 3 && p.slice(0, 3).every(isHex)) : [];
   const clothes = Array.isArray(f?.clothes) ? f.clothes.filter(isHex) : [];
   const skin = Array.isArray(f?.skin) ? f.skin.filter(isHex) : [];
   const headwear = Array.isArray(f?.headwear) ? f.headwear.filter(h => typeof h === 'string') : [];
   return {
-    palettes: palettes.length ? palettes : DEFAULT_FOLK.palettes,
-    clothes: clothes.length ? clothes : (palettes.length ? palettes.map(p => p[0]) : DEFAULT_FOLK.clothes),
-    skin: skin.length ? skin : DEFAULT_FOLK.skin,
-    headwear: headwear.length ? headwear : DEFAULT_FOLK.headwear,
-    apron: Number.isInteger(f?.apron) ? Math.abs(f.apron) : DEFAULT_FOLK.apron,
+    palettes: palettes.length ? palettes : D.palettes,
+    clothes: clothes.length ? clothes : (palettes.length ? palettes.map(p => p[0]) : D.clothes),
+    skin: skin.length ? skin : D.skin,
+    headwear: headwear.length ? headwear : FALLBACK_HEADWEAR,
+    apron: Number.isInteger(f?.apron) ? Math.abs(f.apron) : FALLBACK_APRON,
   };
 }
 
 /** The palette slots art/folk-parts.js reads. */
-function palette(o) {
-  const { skin, hair, cloth, trim, pants, hat, apron, cape } = o;
+function palette(o, K) {
+  const { skin, hair, cloth, trim, pants, hat, apron, cape } = o, d = K.doll;
   return {
     skin, skinShade: shade(skin, 0.82), hair, hairShade: shade(hair, 0.72),
     cloth, clothShade: shade(cloth, 0.78), trim, pants, boots: shade(pants, 0.55),
-    apron: apron ?? '#f3e7cd', apronShade: shade(apron ?? '#f3e7cd', 0.8),
-    hat: hat ?? cloth, hatShade: shade(hat ?? cloth, 0.72), hatTrim: trim, plume: '#d6453d',
-    cape: cape ?? cloth, capeShade: shade(cape ?? cloth, 0.7), crown: '#e8c04a',
-    wood: '#b9854a', woodShade: '#7d5530', metal: '#aeb4bd', lamp: '#ffd86b', eye: '#1c1622',
+    apron: apron ?? d.apron, apronShade: shade(apron ?? d.apron, 0.8),
+    hat: hat ?? cloth, hatShade: shade(hat ?? cloth, 0.72), hatTrim: trim, plume: d.plume,
+    cape: cape ?? cloth, capeShade: shade(cape ?? cloth, 0.7), crown: d.crown,
+    wood: d.wood, woodShade: d.woodShade, metal: d.metal, lamp: d.lamp, eye: d.eye,
   };
 }
 
 // parity: vil.boss-look-and-crown
-function bossLook(n, style) {
-  const accent = hexOr(style?.accent, DEFAULT_ACCENT), fo = folkOf(style);
-  const skin = pick(fo.skin, mix(n, 1)), hair = pick(HAIR_COLOURS, mix(n, 2));
+function bossLook(n, style, K) {
+  const accent = hexOr(style?.accent, K.fallback.accent), fo = folkOf(style, K);
+  const skin = pick(fo.skin, mix(n, 1)), hair = pick(K.hair, mix(n, 2));
   return {
     parts: ['legs.1', 'robe.1', 'arms.1', 'head', 'face', `hair.${mix(n, 3) % HAIR_STYLES}`],
     extras: ['crown', 'cape.1'],
-    palette: palette({ skin, hair, cloth: '#f0e4c8', trim: '#d1a447', pants: '#5a4636', cape: accent }),
+    palette: palette({ skin, hair, cloth: K.boss.robe, trim: K.boss.trim, pants: K.boss.trousers, cape: accent }, K),
   };
 }
 
 // parity: vil.subs-ninja-looks
-function subLook(view, n, style) {
-  const base = NINJA[fnv(String(view.parent ?? view.id)) % NINJA.length];
-  const fo = folkOf(style), b = mix(n, 4) & 1;
-  const pal = palette({ skin: pick(fo.skin, mix(n, 1)), hair: '#2c2a36', cloth: shade(base, 0.9), trim: shade(base, 1.45), pants: shade(base, 0.5), hat: base });
+function subLook(view, n, style, K) {
+  const base = K.subs[fnv(String(view.parent ?? view.id)) % K.subs.length];
+  const fo = folkOf(style, K), b = mix(n, 4) & 1;
+  const pal = palette({ skin: pick(fo.skin, mix(n, 1)), hair: K.subHair, cloth: shade(base, 0.9), trim: shade(base, 1.45), pants: shade(base, 0.5), hat: base }, K);
   pal.boots = shade(base, 0.35);
   return { parts: [`legs.${b}`, `tunic.${b}`, `arms.${b}`, 'head'], extras: ['ninja', 'item.hammer'], palette: pal };
 }
 
-function folkLook(n, style) {
-  const fo = folkOf(style), b = mix(n, 4) & 1;
+function folkLook(n, style, K) {
+  const fo = folkOf(style, K), b = mix(n, 4) & 1;
   const cloth = pick(fo.clothes, n), set = pick(fo.palettes, Math.floor(n / fo.clothes.length));
   const trim = hexOr(style?.accent, set[2]);
   const garment = pick(GARMENT_BAG, mix(n, 5)).split('+');
@@ -102,14 +95,14 @@ function folkLook(n, style) {
   if (hw) extras.push(hw);
   extras.push('item.hammer', mix(n, 9) & 1 ? 'item.basket' : 'item.crate');
   if (mix(n, 10) % 4 === 0) extras.push('item.lantern');
-  const hat = hw === 'straw' ? '#d9b865' : hw === 'kerchief' ? pick(fo.clothes, n + 1) : set[2] !== cloth ? set[2] : shade(cloth, 0.7);
+  const hat = hw === 'straw' ? K.doll.straw : hw === 'kerchief' ? pick(fo.clothes, n + 1) : set[2] !== cloth ? set[2] : shade(cloth, 0.7);
   const apronIdx = fo.apron % fo.clothes.length;
   return {
     parts, extras,
     palette: palette({
-      skin: pick(fo.skin, mix(n, 1)), hair: pick(HAIR_COLOURS, mix(n, 2)), cloth, trim, pants: set[1], hat,
-      apron: garment[1] ? (fo.clothes[apronIdx] !== cloth ? fo.clothes[apronIdx] : '#f3e7cd') : null,
-    }),
+      skin: pick(fo.skin, mix(n, 1)), hair: pick(K.hair, mix(n, 2)), cloth, trim, pants: set[1], hat,
+      apron: garment[1] ? (fo.clothes[apronIdx] !== cloth ? fo.clothes[apronIdx] : K.doll.apron) : null,
+    }, K),
   };
 }
 
@@ -121,10 +114,10 @@ export function lookOf(view, style, ctx) {
   const id = String(view.id ?? '');
   let n = Number.isFinite(view.seen) ? Math.abs(Math.floor(view.seen)) : (typeof ctx?.hash === 'function' ? Math.abs(Number(ctx.hash(id)) | 0) : fnv(id));
   if (!Number.isSafeInteger(n)) n = fnv(id);
-  const st = style && typeof style === 'object' ? style : null;
+  const st = style && typeof style === 'object' ? style : null, K = skinOfStyle(st).folk;
   try {
-    if (view.kind === 'agent' && (view.role === 'boss' || view.crown)) return bossLook(n, st);
-    if (view.kind === 'agent' && view.role === 'sub') return subLook({ ...view, id }, n, st);
-    return folkLook(n, st);
-  } catch { return folkLook(n, null); }
+    if (view.kind === 'agent' && (view.role === 'boss' || view.crown)) return bossLook(n, st, K);
+    if (view.kind === 'agent' && view.role === 'sub') return subLook({ ...view, id }, n, st, K);
+    return folkLook(n, st, K);
+  } catch { return folkLook(n, null, skinOfStyle(null).folk); }
 }

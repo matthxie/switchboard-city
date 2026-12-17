@@ -4,13 +4,15 @@
 //   found  -> the new village's banner is raised (scaffolds for 3 s) and a ring of dust rolls out of the plaza
 //   tierUp -> scaffolds on what the village grew for 8 s, and its agents cheer
 //   retire -> (city cap) a long-idle agent's home is retired: a puff of petals and a ring of dust where it stood, then a green
-const DUST = '#d8c8a8', GOLD = '#ffd23f', CREAM = '#f4efe4', PETALS = ['#f6a5c0', '#fff3b0', '#ffffff', '#b5e48c'];
+import { skinOr } from './style.js';
 export const RETIRE_SECONDS = 2.2;
 export const SITE_SECONDS = 8, BANNER_SECONDS = 3, CHEER_SECONDS = 4, MAX_SITES = 12, MAX_CHEERS = 12;
 
 const sitesOf = (ctx, project, pred) => (ctx?.newObjects || []).filter(o => o.project === project && pred(o)).map(o => o.id).sort();
 
 export function events(diff, ctx) {
+  // effect colours: the world's skin (ctx.skin, skin.js `events`)
+  const { dust: DUST, gold: GOLD, cream: CREAM, petals: PETALS } = skinOr(ctx?.skin).events;
   const out = [];
   for (const e of diff || []) {
     if (!e || !e.project) continue;

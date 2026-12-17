@@ -14,6 +14,7 @@ import { layout } from './layout/index.js';
 import { scatter } from './scatter.js';
 import { VENUES } from './venues.js';
 import { PERSIST } from './persist.js';
+import { SKIN } from './skin.js';
 import { ACTORS as ACTORS_FALLBACK_DECL } from './actors-fallback.js';
 import { FOLK_PARTS, FOLK_ANIMS } from './art/folk-parts.js';
 import { lookOf as folkLookOf } from './art/looks.js';
@@ -43,6 +44,7 @@ export default {
   rules: RULES, terrain: TERRAIN_TABLE, objects: OBJECT_TYPES, hooks: { ...HOOKS, layout, scatter, freeLot },
   behaviour: BEHAVIOUR, represent: { ...REPRESENT, poses: POSES, cues: CUES }, venues: VENUES, persist: PERSIST, ambient: AMBIENT, ground,
   actors: ACTORS,
+  skin: SKIN,   // the look: colours and look choices (skin.js, docs/skins.md); the layout hooks never read it
   events,   // M6 P4: world events (merge confetti, found banner + dust, tier-up scaffolds + cheers)
   siteWork: siteWorkAnchors,   // builders-cap-4-per-site: work anchors round a PR site (world/site-work.js); extras wait at the yard
   lightsFor, extraLights,   // night pools (lights.js): per-object seam for createLighting({ lightsFor }) + plaza/square/villager pools

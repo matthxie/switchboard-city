@@ -1,11 +1,23 @@
 // agentville.fantasy per-project style (design §5.4, M6 P3): city4's styleFor() plus the street, people and banner axes.
 // Imports styles-pool (never forks it). Every axis draws from its own salted stream, so axes vary independently and a new
-// axis never moves an old one. Pure and deterministic in (key, family, tier).
-import { styleFor, FAMILIES } from './classic/styles-pool.js';
+// axis never moves an old one. Pure and deterministic in (key, family, tier, skin).
+// The colours and the allowed looks come from a skin (skin.js shape): ctx.skin when the engine gives one (the resolved
+// world's skin, or a project's own skin for a per-island world), else this world's SKIN. The skin changes only the look:
+// every hash draw below is the same for every skin with the same list lengths.
+import { styleFor } from './classic/styles-pool.js';
+import { SKIN } from './skin.js';
 import {
-  AXIS_SALT, FAMILY_RULES, TIER_PAVING, TIER_LAMP, SKIN_POOL, PAINTER_KIND, PAVINGS, PATTERNS, LAMPS, TREES, HEADWEAR,
+  AXIS_SALT, PAINTER_KIND, PAVINGS, PATTERNS, LAMPS, TREES, HEADWEAR,
   BANNER_SHAPES, BANNER_MOTIFS, RESERVED_HUES, RESERVED_HUE_DIST, ROOF_SAT_MAX,
 } from './style-rules.js';
+
+/** The skin to draw with: `s` when it has this world's skin shape (a non-empty `families` list), else SKIN. */
+export const skinOr = s => (s && typeof s === 'object' && Array.isArray(s.families) && s.families.length && s.tiers && s.folk ? s : SKIN);
+// style object -> the skin it was made with, so later look code (neighbour rule, folk looks) draws from the same skin.
+const STYLE_SKIN = new WeakMap();
+/** The skin a style was made with (projectStyle / applyNeighbourRule), else SKIN. */
+export const skinOfStyle = style => (style && typeof style === 'object' && STYLE_SKIN.get(style)) || SKIN;
+const remember = (style, skin) => { STYLE_SKIN.set(style, skin); return style; };
 
 export { AXIS_SALT };
 
@@ -55,10 +67,12 @@ const tierOf = (ctx, preset) => { const t = preset?.tier ?? ctx?.tier ?? ctx?.fo
  * `paving` (classic) is kept coherent with street.paving, so ground-art.js keeps painting it.
  */
 export function projectStyle(key, ctx, preset) {
+  const sk = skinOr(ctx?.skin), nf = sk.families.length;
   const forced = ctx?.forcedStyle;
-  const f = forced == null || !Number.isFinite(forced) ? preset?.family : ((Math.round(forced) % 6) + 6) % 6;
-  const base = styleFor(key, f != null ? { family: f } : {});
-  const R = FAMILY_RULES[base.family], tier = tierOf(ctx, preset);
+  const f = forced == null || !Number.isFinite(forced) ? preset?.family : ((Math.round(forced) % nf) + nf) % nf;
+  const base = styleFor(key, f != null ? { family: f, skin: sk } : { skin: sk });
+  const R = sk.families[base.family].streets, tier = tierOf(ctx, preset);
+  const TIER_PAVING = sk.tiers.paving, TIER_LAMP = sk.tiers.lamp;
 
   let paving = weighted(axisRng(key, 'paving'), R.paving);
   if (tier != null && TIER_PAVING[tier]) paving = pickOf(axisRng(key, 'paving'), TIER_PAVING[tier]);
@@ -68,7 +82,7 @@ export function projectStyle(key, ctx, preset) {
   const lamp = tier != null && TIER_LAMP[tier] ? TIER_LAMP[tier] : pickOf(axisRng(key, 'lamp'), R.lamp);
   const tree = pickOf(axisRng(key, 'tree'), R.tree);
 
-  const sr = axisRng(key, 'skin'), pool = [...SKIN_POOL], skin = [];
+  const sr = axisRng(key, 'skin'), pool = [...sk.folk.skinTones], skin = [];
   for (let i = 0; i < 3; i++) skin.push(pool.splice(Math.floor(sr() * pool.length), 1)[0]);
   const apron = Math.floor(axisRng(key, 'apron')() * 4);
   const hr = axisRng(key, 'headwear'), hw = [base.folk.hat], rest = R.headwear.filter(h => h !== base.folk.hat);
@@ -83,48 +97,49 @@ export function projectStyle(key, ctx, preset) {
     folk: { ...base.folk, clothes: base.folk.palettes.map(p => p[0]), skin, apron, headwear: hw },
     banner: { shape: weighted(axisRng(key, 'bannerShape'), R.banner.shape), motif: weighted(axisRng(key, 'bannerMotif'), R.banner.motif) },
   };
-  out.houses = housePalette(key, base.family, out.roof, base.wall);
-  return deepFreeze(out);
+  out.houses = housePalette(key, base.family, out.roof, base.wall, sk);
+  return remember(deepFreeze(out), sk);
 }
 
 // ---- district palette (city-variety): the houses of one project share its family, not one colour ----
 /** A storybook accent roof a few houses of each family wear (verdigris copper, blue slate, plum shingle), muted below the
  *  badge-hue cap like every roof. */
-export const ACCENT_ROOFS = Object.freeze([
-  Object.freeze({ base: '#4f8f74', ridge: '#386a55' }), Object.freeze({ base: '#4a6a96', ridge: '#344c6e' }), Object.freeze({ base: '#86496a', ridge: '#62344e' }),
-]);
-const wallMemo = new Map();
+export const ACCENT_ROOFS = SKIN.accentRoofs;
+// per-skin memo of the roof and wall choices of each family
+const choiceMemo = new WeakMap();
+const memoOf = (sk, kind) => { let m = choiceMemo.get(sk); if (!m) choiceMemo.set(sk, m = { roof: new Map(), wall: new Map() }); return m[kind]; };
 /** The wall pairs a family offers (derived from styles-pool, like roofChoices). */
-export function wallChoices(family) {
-  let r = wallMemo.get(family);
+export function wallChoices(family, skin = SKIN) {
+  const memo = memoOf(skin, 'wall');
+  let r = memo.get(family);
   if (!r) {
     const seen = new Map();
-    for (let i = 0; i < 96; i++) { const s = styleFor(`probe${i}`, { family }); seen.set(s.wall.base + s.wall.alt, s.wall); }
-    r = [...seen.values()]; wallMemo.set(family, r);
+    for (let i = 0; i < 96; i++) { const s = styleFor(`probe${i}`, { family, skin }); seen.set(s.wall.base + s.wall.alt, s.wall); }
+    r = [...seen.values()]; memo.set(family, r);
   }
   return r;
 }
 /** style.houses: the roofs and walls a project's HOUSES pick from by variant (iso.js), own colours first. Civic buildings and
  *  the palace keep style.roof / style.wall. Pure in (key, family, roof). */
-export function housePalette(key, family, roof, wall) {
-  const own = roofChoices(family), first = own.find(r => r.base === roof.base) || roof;
+export function housePalette(key, family, roof, wall, skin = SKIN) {
+  const own = roofChoices(family, skin), first = own.find(r => r.base === roof.base) || roof, AR = skin.accentRoofs;
   // two of the three storybook accents (a third of the houses), the rest the family's own roofs
-  const skip = Math.floor(axisRng(key, 'accentRoof')() * ACCENT_ROOFS.length), accents = ACCENT_ROOFS.filter((_, i) => i !== skip).map(muteRoof);
+  const skip = Math.floor(axisRng(key, 'accentRoof')() * AR.length), accents = AR.filter((_, i) => i !== skip).map(muteRoof);
   const rest = own.filter(r => r.base !== first.base);
   const roofs = [first, accents[0], ...rest.slice(0, 2), accents[1], ...rest.slice(2)];
-  const ws = wallChoices(family), w0 = ws.find(w => w.base === wall.base && w.alt === wall.alt) || wall;
+  const ws = wallChoices(family, skin), w0 = ws.find(w => w.base === wall.base && w.alt === wall.alt) || wall;
   return { roofs: roofs.map(r => ({ base: r.base, ridge: r.ridge })), walls: [w0, ...ws.filter(w => w !== w0)].map(w => ({ base: w.base, alt: w.alt })) };
 }
 
 // ---- neighbour rule ----
-const roofMemo = new Map();
 /** The roof colours a family offers (derived from styles-pool itself, not copied). */
-export function roofChoices(family) {
-  let r = roofMemo.get(family);
+export function roofChoices(family, skin = SKIN) {
+  const memo = memoOf(skin, 'roof');
+  let r = memo.get(family);
   if (!r) {
     const seen = new Map();
-    for (let i = 0; i < 96; i++) { const s = styleFor(`probe${i}`, { family }); seen.set(s.roof.base, s.roof); }
-    r = [...seen.values()].map(muteRoof); roofMemo.set(family, r);
+    for (let i = 0; i < 96; i++) { const s = styleFor(`probe${i}`, { family, skin }); seen.set(s.roof.base, s.roof); }
+    r = [...seen.values()].map(muteRoof); memo.set(family, r);
   }
   return r;
 }
@@ -140,7 +155,7 @@ export function applyNeighbourRule(styles, blocks, distinctPicks, near = 6) {
   const has = k => !!get(k);
   const bs = blocks.filter(b => b && has(String(b.project ?? b.name)));
   const roofs = distinctPicks(bs, k => {
-    const s = get(k), all = roofChoices(s.family), own = all.find(r => r.base === s.roof.base) || s.roof;
+    const s = get(k), all = roofChoices(s.family, skinOfStyle(s)), own = all.find(r => r.base === s.roof.base) || s.roof;
     return [own, ...all.filter(r => r.base !== own.base)].map(r => r.base);
   }, near);
   const pats = distinctPicks(bs, k => { const p = get(k).street.pattern; return [p, ...PATTERNS.filter(x => x !== p)]; }, near);
@@ -148,22 +163,22 @@ export function applyNeighbourRule(styles, blocks, distinctPicks, near = 6) {
   for (const b of bs) {
     const k = String(b.project ?? b.name), s = get(k), rb = roofs.get(k), pt = pats.get(k);
     if (rb === s.roof.base && pt === s.street.pattern) { out.set(k, s); continue; }
-    const ridge = roofChoices(s.family).find(r => r.base === rb)?.ridge ?? s.roof.ridge;
+    const sk = skinOfStyle(s), ridge = roofChoices(s.family, sk).find(r => r.base === rb)?.ridge ?? s.roof.ridge;
     const roof = { base: rb, ridge };
-    out.set(k, deepFreeze({ ...s, roof, street: { ...s.street, pattern: pt }, houses: housePalette(k, s.family, roof, s.wall) }));
+    out.set(k, remember(deepFreeze({ ...s, roof, street: { ...s.street, pattern: pt }, houses: housePalette(k, s.family, roof, s.wall, sk) }), sk));
   }
   return out;
 }
 
 // ---- validation ----
 /** [] when the style is a valid StyleTuple; else human-readable problems. Tested over seeds 0..9999 (invariant 7). */
-export function validateStyle(style) {
-  const e = [];
+export function validateStyle(style, skin = skinOfStyle(style)) {
+  const e = [], NF = skin.families.length;
   if (!style || typeof style !== 'object') return ['style is not an object'];
   const hex = (v, n) => { if (typeof v !== 'string' || !HEX.test(v)) e.push(`${n} is not #rrggbb: ${v}`); };
   const oneOf = (v, set, n) => { if (!set.includes(v)) e.push(`${n} not in [${set.join(',')}]: ${v}`); };
   if (typeof style.key !== 'string' || !style.key) e.push('key missing');
-  if (!Number.isInteger(style.family) || style.family < 0 || style.family >= FAMILIES.length) e.push(`family out of range: ${style.family}`);
+  if (!Number.isInteger(style.family) || style.family < 0 || style.family >= NF) e.push(`family out of range: ${style.family}`);
   hex(style.roof?.base, 'roof.base'); hex(style.roof?.ridge, 'roof.ridge'); hex(style.wall?.base, 'wall.base'); hex(style.trim, 'trim'); hex(style.accent, 'accent');
   const st = style.street, fo = style.folk, bn = style.banner;
   if (!st) e.push('street missing');
@@ -176,8 +191,8 @@ export function validateStyle(style) {
     if (t === 0 && !['earth', 'gravel'].includes(st.paving)) e.push(`hamlet paving must be earth or gravel: ${st.paving}`);
     if (t === 0 && st.lamp !== 'woodpost') e.push(`hamlet lamp must be woodpost: ${st.lamp}`);
     if (t === 1 && !['gravel', 'cobble'].includes(st.paving)) e.push(`village paving must be gravel or cobble: ${st.paving}`);
-    if (Number.isInteger(style.family) && t != null && t >= 2 && style.family >= 0 && style.family < FAMILIES.length) {
-      if (!FAMILY_RULES[style.family].paving.some(([v]) => v === st.paving)) e.push(`paving ${st.paving} not allowed for family ${style.family}`);
+    if (Number.isInteger(style.family) && t != null && t >= 2 && style.family >= 0 && style.family < NF) {
+      if (!skin.families[style.family].streets.paving.some(([v]) => v === st.paving)) e.push(`paving ${st.paving} not allowed for family ${style.family}`);
     }
   }
   if (!fo) e.push('folk missing');
