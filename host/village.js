@@ -18,6 +18,7 @@ import { drawGridDebug, createRenderer, runEvents, createEventFx, pick as pickHi
 import { createCameraCtl } from './camera-ctl.js';
 import { attachInput, bindZoomButtons, villageAtTile } from './input-ctl.js';
 import { memoryStore } from './store.js';
+import { createIdleWork } from './idle-work.js';
 
 const BG = '#1b4a7a';   // behind the grid when the mod's terrain class 0 has no colour
 const MODES = new Set(['town', 'ground', 'walk', 'cover', 'lot']);   // 'town' = the M2/M3 renderer; the rest are M1 debug grids
@@ -305,38 +306,8 @@ export function createVillage(host, options = {}) {
     else if (next != null) timer = setTimeout(() => { timer = 0; if (!raf) raf = win.requestAnimationFrame(frame); }, next);
   }
   function frame() { raf = 0; draw(); schedule(); rasterSoon(); prefetchSoon(); }
-  // Sprites still queued after a frame are built between frames, a slice at a time (renderer.rasterIdle), never inside
-  // one; a slice that built anything asks for a frame to show it.
-  const RASTER_SLICE_MS = 8;
-  let rasterTimer = 0;
-  function rasterSoon() {
-    if (rasterTimer || !renderer?.rasterIdle) return;
-    const st = renderer.stats?.();
-    if (!(st?.queued > 0 || st?.groundPending > 0)) return;
-    rasterTimer = setTimeout(() => {
-      rasterTimer = 0;
-      if (!active() || mode !== 'town') return;
-      const n = renderer.rasterIdle(RASTER_SLICE_MS);
-      if (n > 0) invalidate();
-      // queued sprites keep the slices going; flat ground only while a slice still bakes (frames ask again anyway)
-      if (n > 0 || renderer.stats?.().queued > 0) rasterSoon();
-    }, 0);
-  }
-  // Once the view shows everything (nothing queued, pending or flat), idle time pre-rasters the next zoom step and the pan
-  // margin (renderer.prefetchIdle), a few ms per idle callback. It draws nothing, so it never asks for a frame.
-  const PREFETCH_SLICE_MS = 6;
-  let prefetchId = 0;
-  const idle = typeof requestIdleCallback === 'function'
-    ? cb => requestIdleCallback(d => cb(Math.min(PREFETCH_SLICE_MS, Math.max(1, d.timeRemaining()))), { timeout: 1000 })
-    : cb => setTimeout(() => cb(PREFETCH_SLICE_MS), 16);
-  function prefetchSoon() {
-    if (prefetchId || rasterTimer || !renderer?.wantsPrefetch?.()) return;
-    prefetchId = idle(ms => {
-      prefetchId = 0;
-      if (!active() || mode !== 'town' || !renderer?.wantsPrefetch?.()) return;
-      if (renderer.prefetchIdle(ms).more) prefetchSoon();
-    });
-  }
+  // Sprites still queued after a frame and the idle prefetch run between frames (idle-work.js).
+  const { rasterSoon, prefetchSoon } = createIdleWork({ renderer: () => renderer, canRun: () => active() && mode === 'town', invalidate });
   /** Drains the sim's events into the mod's events hook (10 ms deadline, throw-safe) and stamps the specs at the sim clock. */
   function pumpEvents() {
     if (!sim?.events?.drain) return;
