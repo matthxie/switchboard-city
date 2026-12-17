@@ -5,3 +5,4 @@ test-results/
 /worlds/index.js
 /adapters/index.js
 /overlays/index.js
+out/

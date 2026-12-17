@@ -40,6 +40,8 @@
     "test:visual": "node tools/visual/run.mjs",
     "goldens:update": "node tools/visual/run.mjs --update",
     "render": "node tools/render/cli.mjs",
+    "skin": "node tools/skin/cli.mjs",
+    "gallery": "node tools/gallery/cli.mjs",
     "lint:boundary": "node tools/mod-lint.mjs",
     "check": "node tools/check.mjs",
     "demo": "node demo/serve.mjs",
