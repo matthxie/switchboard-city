@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>village render harness</title>
+<!-- Headless render page (tools/render/render.mjs drives it). Not a demo: no controls, no labels. -->
+<script type="importmap">{ "imports": { "#agentville/mod": "/engine/mod/public.js" } }</script>
+<style>
+  html, body { margin: 0; background: #1b4a7a; overflow: hidden; }
+  #village { position: fixed; inset: 0; }
+  #cv { display: block; width: 100%; height: 100%; }
+</style>
+<div id="village"><canvas id="cv"></canvas></div>
+<script type="module">
+import { createVillage, memoryStore } from '/index.js';
+
+let current = null;
+const pause = ms => new Promise(r => setTimeout(r, ms));
+// A frame, or 250 ms: a busy machine can hold requestAnimationFrame back for a long time, and a wait must still end.
+const frame = () => Promise.race([new Promise(r => requestAnimationFrame(() => r())), pause(250)]);
+
+/** True when nothing is left to load or draw: art ready, no sprite queued or pending, no ground chunk flat. */
+function calm(v) {
+  const d = v.debug(), s = d.sprites;
+  return !!s && d.art === 'ready' && d.timing.settledMs != null && s.artReady && !s.pending && !s.queued && !s.groundPending && !d.error;
+}
+
+/** Waits for `need` calm frames in a row (the sprite streaming of a new camera can start a frame late). */
+async function settle(v, { need = 6, timeoutMs = 120000 } = {}) {
+  const t0 = performance.now();
+  for (let calmN = 0; calmN < need;) {
+    if (performance.now() - t0 > timeoutMs) throw new Error(`render: not settled after ${timeoutMs} ms: ${JSON.stringify({ sprites: v.debug().sprites && { pending: v.debug().sprites.pending, queued: v.debug().sprites.queued, groundPending: v.debug().sprites.groundPending }, art: v.debug().art, timing: v.debug().timing })}`);
+    await frame();
+    calmN = calm(v) ? calmN + 1 : 0;
+    if (!calmN) await pause(20);
+  }
+}
+
+/**
+ * Mounts a village on a SnapshotSource and draws it once. opts: { world, zoom, t, seed, night, focus }. focus 'dock' centres the
+ * camera on the harbour (when the town has one); the default centres the town.
+ * Returns { zoom, cam, world, villages, timing } once the canvas is settled.
+ */
+window.renderVillage = async (snapshot, opts = {}) => {
+  current?.destroy();
+  // The install salt and seed are random in a fresh store and change opaque ids and draws, so both are fixed here.
+  const seed = opts.seed ?? 1;
+  const q = new URLSearchParams({ t: String(opts.t ?? 20), night: String(opts.night ?? 0), seed: String(seed) });
+  const village = createVillage({ select() {}, activate() {} }, {
+    world: opts.world,
+    store: memoryStore({ 'va.engine2.salt': '0123456789abcdef0123456789abcdef', 'va.engine2.seed': seed }),
+    elements: { labels: null, quietNote: null },
+    clock: { now: () => snapshot.now, perf: () => performance.now() },
+    dev: { search: `?${q}` },
+  });
+  current = village;
+  village.update(snapshot);
+  const cv = document.getElementById('cv');
+  const ready = async () => { while (cv.dataset.engine !== 'ready') { if (cv.dataset.engine === 'failed') throw new Error('render: engine failed'); await pause(25); } };
+  await ready();
+  await settle(village);
+  if (opts.zoom != null) {
+    const dbg = village.debug();
+    const f = dbg.focus ?? dbg.grid;
+    const r = opts.focus === 'dock' && dbg.dock ? { ox: dbg.dock.rect.x, oy: dbg.dock.rect.y, w: dbg.dock.rect.w, h: dbg.dock.rect.h } : f;
+    village.setCamera({ v: 2, x: r.ox + r.w / 2, y: r.oy + r.h / 2, z: opts.zoom });
+    await settle(village);
+  }
+  const d = village.debug();
+  if (d.error) throw new Error(`render: ${d.error}`);
+  return { zoom: d.zoom, cam: d.cam, world: d.world, villages: d.villages.map(v => v.name), timing: d.timing };
+};
+window.renderReady = true;
+</script>

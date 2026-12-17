@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const NOW = Date.UTC(2026, 10, 13, 12, 0, 0);
-export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
 export const CANARIES = ['CANARY-ASK', 'CANARY-REASON', 'CANARY-RESUME', 'CANARY-CWD', '/Users/canary-home', 'CANARY-HREF',
   'https://canary.example', 'CANARY-ACCOUNT', 'CANARY-MODEL', 'CANARY-SPEND', 'CANARY-TEXT', 'CANARY-TRANSCRIPT', 'CANARY-COLOR'];

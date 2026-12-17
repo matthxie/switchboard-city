@@ -22,7 +22,7 @@ const LABEL = arg('--label', 'current'), FIXTURES = arg('--fixtures', 'busy,stre
 const STAGES = Number(arg('--stages', 14)), OUT = arg('--out', path.join(os.tmpdir(), 'enginev2', 'm7-shift-rate.json'));
 
 const { writeModsIndex } = await imp('tools/mods-index.mjs');
-writeModsIndex(ROOT);   // mods/index.js is generated (gitignored); the registry imports it
+writeModsIndex(ROOT);   // worlds/index.js is generated (gitignored); the registry imports it
 const { runRules } = await imp('engine/world/rules-phase.js');
 const { planSettlements, placeBlocks } = await imp('engine/world/sites.js');
 const { makeView } = await imp('contract/snapshot.js');
@@ -114,6 +114,7 @@ export function engineRate(fx, stages = STAGES) {
 }
 
 async function classicRate(fx, stages = STAGES) {
+  if (!fs.existsSync(`${ROOT}web/src/world.js`)) throw new Error('--classic needs Agentville\'s classic web/src/world.js, which is not in this package');
   globalThis.matchMedia ||= () => ({ matches: false, addEventListener() {}, addListener() {} });
   globalThis.location ||= { search: '', href: 'http://x/' };
   globalThis.window ||= globalThis;
