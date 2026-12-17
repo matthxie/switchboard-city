@@ -34,16 +34,18 @@ async function settle(v, { need = 6, timeoutMs = 90000 } = {}) {
 }
 
 /**
- * Mounts a village on a SnapshotSource and draws it once. opts: { world, zoom, t, seed, night }.
+ * Mounts a village on a SnapshotSource and draws it once. opts: { world, zoom, t, seed, night, focus }. focus 'dock' centres the
+ * camera on the harbour (when the town has one); the default centres the town.
  * Returns { zoom, cam, world, villages, timing } once the canvas is settled.
  */
 window.renderVillage = async (snapshot, opts = {}) => {
   current?.destroy();
-  const q = new URLSearchParams({ t: String(opts.t ?? 20), night: String(opts.night ?? 0) });
-  if (opts.seed != null) q.set('seed', String(opts.seed));
+  // The install salt and seed are random in a fresh store and change opaque ids and draws, so both are fixed here.
+  const seed = opts.seed ?? 1;
+  const q = new URLSearchParams({ t: String(opts.t ?? 20), night: String(opts.night ?? 0), seed: String(seed) });
   const village = createVillage({ select() {}, activate() {} }, {
     world: opts.world,
-    store: memoryStore(),
+    store: memoryStore({ 'va.engine2.salt': '0123456789abcdef0123456789abcdef', 'va.engine2.seed': seed }),
     elements: { labels: null, quietNote: null },
     clock: { now: () => snapshot.now, perf: () => performance.now() },
     dev: { search: `?${q}` },
@@ -55,8 +57,10 @@ window.renderVillage = async (snapshot, opts = {}) => {
   await ready();
   await settle(village);
   if (opts.zoom != null) {
-    const f = village.debug().focus ?? village.debug().grid;
-    village.setCamera({ v: 2, x: f.ox + f.w / 2, y: f.oy + f.h / 2, z: opts.zoom });
+    const dbg = village.debug();
+    const f = dbg.focus ?? dbg.grid;
+    const r = opts.focus === 'dock' && dbg.dock ? { ox: dbg.dock.rect.x, oy: dbg.dock.rect.y, w: dbg.dock.rect.w, h: dbg.dock.rect.h } : f;
+    village.setCamera({ v: 2, x: r.ox + r.w / 2, y: r.oy + r.h / 2, z: opts.zoom });
     await settle(village);
   }
   const d = village.debug();

@@ -3,7 +3,8 @@
 //   const png = await r.render(snapshot, { world, zoom, t, seed });   // Buffer
 //   await r.close();
 // The same input gives the same bytes: the clock is pinned to snapshot.now, the sim to ?t, night is off, the store is
-// in memory, the viewport is a fixed size at device scale 1. close() stops the server and the browser.
+// in memory, the viewport is a fixed size at device scale 1, and every render gets a fresh page. close() stops the server
+// and the browser.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -37,22 +38,23 @@ export async function openRenderer({ size = DEFAULT_SIZE, root = PACKAGE_ROOT } 
   let browser;
   try {
     browser = await chromium.launch({ headless: true });
-    const context = await browser.newContext({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
-    const page = await context.newPage();
-    const problems = [];
-    page.on('pageerror', e => problems.push(`pageerror: ${e.message}`));
-    page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
-    await page.goto(`${server.url}tools/render/page.html`);
-    await page.waitForFunction(() => window.renderReady === true, null, { timeout: 30000 });
     return {
-      page,
-      /** Renders one snapshot; returns the PNG bytes of the canvas. opts.info receives the page's summary. */
-      async render(snapshot, { world, zoom, t, seed, night, info } = {}) {
-        problems.length = 0;
-        const summary = await page.evaluate(([s, o]) => window.renderVillage(s, o), [snapshot, { world, zoom, t, seed, night }]);
-        if (problems.length) throw new Error(`render: the page reported ${problems.join('; ')}`);
-        if (info) Object.assign(info, summary);
-        return page.locator('#cv').screenshot({ type: 'png', animations: 'disabled' });
+      /** Renders one snapshot in a fresh page (sprite and tile caches live in the page, so no render depends on an earlier one);
+       *  returns the PNG bytes of the canvas. opts.info receives the page's summary. */
+      async render(snapshot, { world, zoom, t, seed, night, focus, info } = {}) {
+        const context = await browser.newContext({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+        try {
+          const page = await context.newPage();
+          const problems = [];
+          page.on('pageerror', e => problems.push(`pageerror: ${e.message}`));
+          page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+          await page.goto(`${server.url}tools/render/page.html`);
+          await page.waitForFunction(() => window.renderReady === true, null, { timeout: 30000 });
+          const summary = await page.evaluate(([s, o]) => window.renderVillage(s, o), [snapshot, { world, zoom, t, seed, night, focus }]);
+          if (problems.length) throw new Error(`render: the page reported ${problems.join('; ')}`);
+          if (info) Object.assign(info, summary);
+          return await page.locator('#cv').screenshot({ type: 'png', animations: 'disabled' });
+        } finally { await context.close(); }
       },
       async close() { await browser.close().catch(() => {}); await server.close(); },
     };
