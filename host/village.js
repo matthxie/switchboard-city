@@ -60,6 +60,24 @@ const ONSCREEN_MARGIN = 4;   // tiles round the view the sim still counts as on 
  * @property {Overlay[]} [overlays]
  * @property {Overlay|false} [traffic]      the message-traffic overlay (overlays/message-traffic); default off
  * @property {string} [assetsBase]          URL of the sprite-sheet folder (default: this package's render/assets/ninja-adventure/)
+ *
+ * @typedef {object} Village   what createVillage returns
+ * @property {(snapshot?: import('../contract/types.js').SnapshotSource | import('../contract/types.js').SnapshotView) => void} update
+ *   a new snapshot (a source is validated and throws SnapshotError); no argument: rebuild from the last one
+ * @property {(id: string|null, opts?: { pan?: boolean }) => void} setSelected
+ * @property {(on?: boolean) => void} setActive   start (true, default) or stop (false) the draw loop
+ * @property {() => void} refit
+ * @property {(k: '+'|'='|'-'|'0') => void} key
+ * @property {(on: boolean) => void} showAllTags
+ * @property {(on: boolean) => void} setBubbles
+ * @property {() => { v: 2, x: number, y: number, z: number }} camera
+ * @property {(c: { v?: number, x?: number, y?: number, z: number }) => void} setCamera
+ * @property {() => void} saveLayout
+ * @property {(mode: 'town'|'ground'|'walk'|'cover'|'lot') => void} setGridMode
+ * @property {(overlay: Overlay) => () => void} addOverlay   returns the remove function
+ * @property {() => void} destroy
+ * @property {() => object} debug   layout and perf facts for tests (shape kept from Agentville's villageDebug())
+ * @property {{ perf: object, step: (seconds: number) => object }} [dev]   only with ?debug in options.dev.search
  */
 
 /**

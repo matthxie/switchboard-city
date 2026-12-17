@@ -1,0 +1,21 @@
+# The last matching pattern wins.
+# Core areas and tooling: maintainers.
+*                    @qin2500 @matthxie
+/contract/           @qin2500 @matthxie
+/engine/             @qin2500 @matthxie
+/render/             @qin2500 @matthxie
+/host/               @qin2500 @matthxie
+/tools/              @qin2500 @matthxie
+/compat/             @qin2500 @matthxie
+/.github/            @qin2500 @matthxie
+
+# First-party plugins.
+/worlds/agentville.*/        @qin2500 @matthxie
+/adapters/agentville/        @qin2500 @matthxie
+/adapters/switchboard/       @matthxie
+/overlays/message-traffic/   @matthxie
+
+# Contributed plugins: add your own line in your first PR.
+# /worlds/<your-id>/ @your-handle
+# /adapters/<your-id>/ @your-handle
+# /overlays/<your-id>/ @your-handle
