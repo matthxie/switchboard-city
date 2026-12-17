@@ -16,6 +16,7 @@ Chromium for the render), `pngjs` and `pixelmatch` (the visual goldens).
 | `npm run goldens:update` | Renders the scenes again and rewrites the goldens of this platform. |
 | `npm run plugins` | Regenerates `worlds/index.js`, `adapters/index.js` and `overlays/index.js` (`tools/plugins-index.mjs`). They are generated and gitignored; `npm test`, `npm run check` and `npm run render` do it for you. |
 | `node tools/mod.mjs new <id>` | Copies `worlds/_template` to `worlds/<id>` (id like `acme.autumn`, never `agentville.*`). |
+| `npm run mod new <id> --skin-only --extends <world>` | A skin-only world in `worlds/<id>`: `index.js` (`extends`, the parent's `features`, `skin`) and `skin.js`. The parent must have a skin. See `docs/skins.md`. |
 | `node tools/mod.mjs check <id\|all\|_template>` | Boundary check, registry lint and a determinism run on every fixture for one world. |
 | `node tools/mod.mjs shots <id> [--fixture busy] [--zoom 0.25\|0.5\|1\|2] [--night] [--dry-run]` | Headless screenshots of a world into `out/mod-shots/<id>/`. `--dry-run` prints the plan only. |
 | `node tools/static-server.mjs [port]` | Serves the package root read-only on 127.0.0.1. |

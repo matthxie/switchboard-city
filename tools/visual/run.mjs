@@ -29,7 +29,7 @@ const RESULTS = path.join(ROOT, 'test-results/visual');
 
 /** The fixed scenes. The Switchboard roster scene exists only when adapters/switchboard/fixtures/fake-roster.json does. */
 export function scenes(root = ROOT) {
-  const list = ['busy', 'citydemo', 'harbour-6', 'six-styles'].map(name => ({ name, file: path.join(root, 'fixtures/engine', `${name}.json`), ...(name.startsWith('harbour') ? { focus: 'dock' } : {}) }));
+  const list = ['busy', 'citydemo', 'harbour-6', 'six-styles', 'two-skins'].map(name => ({ name, file: path.join(root, 'fixtures/engine', `${name}.json`), ...(name.startsWith('harbour') ? { focus: 'dock' } : {}) }));
   const roster = path.join(root, 'adapters/switchboard/fixtures/fake-roster.json');
   if (fs.existsSync(roster)) list.push({ name: 'switchboard-roster', file: roster, adapter: 'switchboard' });
   return list;

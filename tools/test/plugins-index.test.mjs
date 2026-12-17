@@ -29,7 +29,9 @@ test('the real worlds index is valid, deterministic and ordered', async () => {
   writeIndexes(REPO);
   assert.equal(readFileSync(join(REPO, 'worlds/index.js'), 'utf8'), text);
   const worlds = (await import('../../worlds/index.js')).default;
-  assert.deepEqual(worlds.slice(0, 2).map(m => m.id), ['agentville.base', 'agentville.fantasy']);
+  const ids = worlds.map(m => m.id);
+  assert.deepEqual(ids, [...ids].sort());
+  for (const id of ['agentville.base', 'agentville.fantasy', 'agentville.dusk']) assert.ok(ids.includes(id), id);
 });
 
 test('the indexes are gitignored and not tracked', () => {

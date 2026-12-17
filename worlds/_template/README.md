@@ -5,6 +5,10 @@ This folder is yours. Everything under `mods/<id>/` belongs to you; the engine u
 - `index.js` is the whole mod: an id, a name, optional data (`rules`, `terrain`, `objects`, ...) and hooks.
 - Import engine helpers only from `#agentville/mod`. Never import engine internals or another mod.
 - Every hook starts as a call to the mod you extend, so the template runs as is.
+- `skin.js` is the look: colours and look choices as plain data, laid over your parent's skin. The layout hooks never
+  read it, so a skin cannot move anything. To change only the look of a world, make a skin-only world instead:
+  `npm run mod new <id> --skin-only --extends agentville.fantasy` (an `index.js` with `extends` and `skin`, and a
+  `skin.js`). Guide: `docs/skins.md`.
 
 ```
 node tools/mod.mjs check <id>     # validators, boundary check, determinism on the fixtures

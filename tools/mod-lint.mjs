@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PUBLIC_SPEC = '#agentville/mod';
 export const PUBLIC_FILE = 'engine/mod/public.js';
-export const FIRST_PARTY = ['agentville.base', 'agentville.fantasy'];
+export const FIRST_PARTY = ['agentville.base', 'agentville.fantasy', 'agentville.dusk'];
 /** Grandfathered files a first-party world may still import from outside its folder (paths from the package root).
  *  Empty in the package: city-plan.js and styles-pool.js moved into worlds/agentville.fantasy/classic/. The mechanism stays. */
 export const GRANDFATHERED = {};

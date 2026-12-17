@@ -47,6 +47,8 @@ export function validateSnapshot(src) {
     else src.projects.forEach((p, i) => {
       if (!isObj(p) || typeof p.name !== 'string') errs.push(`projects[${i}].name: expected a string project name. Every project needs a name.`);
       else if (p.prs !== undefined && p.prs !== null && !Array.isArray(p.prs)) errs.push(`projects[${i}].prs: expected an array of { id, live }, got ${typeof p.prs}.`);
+      if (isObj(p) && p.world !== undefined && p.world !== null && (typeof p.world !== 'string' || !p.world))
+        errs.push(`projects[${i}].world: expected a world id string like 'agentville.dusk', got ${JSON.stringify(p.world)?.slice(0, 40)}. Leave it out to draw this project with the village's world.`);
     });
   }
   if (src.dock !== undefined && src.dock !== null) {

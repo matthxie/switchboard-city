@@ -23,9 +23,9 @@ test('comparePng: equal images differ by 0 pixels, a changed block by its pixel 
   assert.equal(comparePng(bytes(solid(5, 5, [0, 0, 0, 255])), bytes(a)).pixels, Infinity);
 });
 
-test('scenes: the four fixtures, and the Switchboard roster only when its file exists', () => {
+test('scenes: the five fixtures, and the Switchboard roster only when its file exists', () => {
   const names = scenes().map(s => s.name);
-  assert.deepEqual(names.slice(0, 4), ['busy', 'citydemo', 'harbour-6', 'six-styles']);
+  assert.deepEqual(names.slice(0, 5), ['busy', 'citydemo', 'harbour-6', 'six-styles', 'two-skins']);
   assert.equal(names.includes('switchboard-roster'), fs.existsSync(path.join(ROOT, 'adapters/switchboard/fixtures/fake-roster.json')));
   for (const s of scenes()) assert.ok(fs.existsSync(s.file), s.file);
   assert.deepEqual(ZOOMS.map(z => z.zoom), [0.25, 1]);

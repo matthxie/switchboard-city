@@ -4,6 +4,7 @@
 //   - keep hooks pure: no Math.random, no Date.now, no DOM. Use ctx.rng(stream), ctx.hash(s) and ctx.time.now.
 //   - you own everything in mods/<your-id>/**.
 // import { hash, noise, ROAD } from '#agentville/mod';   // the whole kit: docs/make-your-own-world.md "The kit"
+import { SKIN } from './skin.js';   // the look (docs/skins.md): colours only, never the layout
 
 // Data keys (rules, terrain, objects, behaviour, represent, venues) merge deeply over the mod you extend.
 // Arrays replace. Leave a key out to inherit it.
@@ -45,4 +46,5 @@ export default {
   extends: 'agentville.base',      // or 'agentville.fantasy' to start from the full village
   rules,
   hooks,
+  skin: SKIN,
 };

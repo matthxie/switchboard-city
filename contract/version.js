@@ -1,3 +1,7 @@
 // The snapshot contract version. Bump it only for a breaking change (a renamed or removed field), and add the upgrade
 // step for the old shape to contract/upgrade.js in the same change (CONTRIBUTING.md, "Contract changes").
 export const SNAPSHOT_VERSION = 1;
+// Additive changes inside a major bump the minor. 1.1: projects[].world (the world whose skin draws that project).
+// A 1.0 snapshot is a valid 1.1 snapshot; a host never has to send the new fields.
+export const SNAPSHOT_MINOR = 1;
+export const CONTRACT_VERSION = `${SNAPSHOT_VERSION}.${SNAPSHOT_MINOR}.0`;

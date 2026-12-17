@@ -47,6 +47,9 @@
  * @property {number} [transcriptBytes]  grows the settlement
  * @property {number} [agentsEver]
  * @property {*} [style]
+ * @property {string} [world]  contract 1.1: the id of the world whose skin draws this project (e.g. 'agentville.dusk').
+ *   Looks only: the layout stays the village's world. An unknown id, or a world whose skin does not fit the village's
+ *   world, draws with the village's own skin.
  */
 
 /**

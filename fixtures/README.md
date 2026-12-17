@@ -18,6 +18,7 @@ Every fixture has a fixed `now` (2026-11-12 12:00 UTC, `1794484800000`) so a sna
 | `harbour-few.json` | 4 PRs loading, 3 sailed in all: the smallest harbour (tier 1). |
 | `harbour-mix.json` | 36 PRs loading, 3 sailed: the harbour full, every ship class. |
 | `six-styles.json` | 6 projects that draw six different building styles. 42 agents, no dock. |
+| `two-skins.json` | 2 projects of the same building family; `birch` names `world: 'agentville.dusk'` (contract 1.1), so it draws with the dusk skin and `amber` with the village's. Made from `six-styles.json` by hand. 14 agents, no dock. |
 | `city-cap.json` | 4 projects (abbey, citadel, harbour, mill) with 108 agents, mostly waiting or resting: large towns for city-cap work. No test reads it yet. |
 
 `factories.js` builds small snapshots for tests (`agent`, `project`, `crew`, `snapshot`); use it for a new test, not a new fixture.
@@ -27,7 +28,7 @@ Every fixture has a fixed `now` (2026-11-12 12:00 UTC, `1794484800000`) so a sna
 `node tools/engine/make-fixtures.mjs` writes `citydemo`, `busy`, `stress`, `harbour`, `harbour-3`, `harbour-6`, `harbour-10`
 and `sequence-50` into `fixtures/engine/`. It is deterministic (seeded generator, fixed `now`). Two things to know:
 
-- Only those eight come from the script. `harbour-few`, `harbour-mix`, `six-styles`, `city-cap` and
+- Only those eight come from the script. `harbour-few`, `harbour-mix`, `six-styles`, `two-skins`, `city-cap` and
   `stress-nested.layout.json` were made by hand or by another tool and are not rewritten.
 - `citydemo.json` no longer matches the script: `host/city-demo.js` now builds 49 agents, the frozen file has 48. Do not
   copy the new output over it. `node tools/engine/make-nested-history.mjs` rewrites `stress-nested.layout.json`.

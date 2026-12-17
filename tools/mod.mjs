@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Author kit for Agentville worlds (worlds/_template/README.md).
 //   node tools/mod.mjs new <id> [--extends <bundled mod id, default agentville.base>]
+//   node tools/mod.mjs new <id> --skin-only --extends <a world with a skin>   (index.js with extends + skin, and skin.js)
 //   node tools/mod.mjs check <id|all|_template>
 //   node tools/mod.mjs shots <id> [--fixture busy] [--zoom 1] [--night] [--dry-run]   (zoom: 0.25 0.5 1 2)
 // `check` and `new` are pure node: no browser, no server, no network. `shots` is the only command that opens a
@@ -45,6 +46,49 @@ export async function newMod(id, { root = REPO, extendsId = 'agentville.base' } 
     .replace(`name: '${TEMPLATE_NAME}'`, `name: '${titleOf(id)}'`)
     .replace(/extends: 'agentville\.base'/, `extends: '${extendsId}'`);
   fs.writeFileSync(file, src);
+  return dest;
+}
+
+/** A skin-only world: index.js (extends + skin, and the parent's features so the town behaves the same) and skin.js.
+ *  The parent must have a skin. Returns the folder. */
+export async function newSkinMod(id, { root = REPO, extendsId } = {}) {
+  await validateNewId(id);
+  const reg = await lazy('engine/mod/registry.js');
+  const ids = reg.listMods().map(m => m.id);
+  if (!extendsId || !ids.includes(extendsId)) throw new Error(`--skin-only needs --extends <a bundled world with a skin>: ${ids.join(', ')}`);
+  const parent = reg.resolveMod(extendsId);
+  if (!parent.skin) {
+    const withSkin = ids.filter(m => { try { return Object.keys(reg.resolveMod(m).skin ?? {}).length > 0; } catch { return false; } });
+    throw new Error(`--extends ${extendsId}: that world has no skin, so a skin-only world would change nothing. Extend one of: ${withSkin.join(', ')}`);
+  }
+  const dest = path.join(root, 'worlds', id);
+  if (fs.existsSync(dest)) throw new Error(`worlds/${id} already exists`);
+  fs.mkdirSync(dest, { recursive: true });
+  const name = titleOf(id), features = JSON.stringify([...parent.features]).replace(/"/g, "'");
+  fs.writeFileSync(path.join(dest, 'index.js'), `// ${name}: a skin-only world. It keeps every rule, hook and the whole layout of ${extendsId} and changes only
+// the look (docs/skins.md). Edit skin.js. Add no rules or hooks here: a skin-only world lays out exactly like its parent.
+import { SKIN } from './skin.js';
+
+export default {
+  id: '${id}', name: '${name}', version: '0.1.0', apiVersion: 1,
+  extends: '${extendsId}',
+  features: ${features},   // features are not inherited: these are ${extendsId}'s, so open PRs behave the same
+  skin: SKIN,
+};
+`);
+  const keys = Object.keys(parent.skin);
+  fs.writeFileSync(path.join(dest, 'skin.js'), `// ${name} skin: laid over the skin of ${extendsId} key by key (objects merge, arrays replace whole lists).
+// Every key and what it means: worlds/${parent.skinRoot}/skin.js. Keys of the parent's skin: ${keys.join(', ')}.
+// The engine reads terrain, classes, sea and light; the rest is read by ${parent.skinRoot}'s look code.
+// Plain data only. Colours are '#rrggbb'. Keep each list as long as the parent's: then only colours change.
+// See it beside its parent: npm run skin -- ${id}
+export const SKIN = {
+  // tint: { toward: '#2b2d5e', amount: 0.25 },   // mix every colour you inherit this far toward one colour (0 none, 1 all)
+  // sea: '#14365c',                                // the open sea behind the map
+  // terrain: { grass: '#5a8a4a', yard: '#8a7a5a' }, // flat ground colour per terrain type name
+};
+export default SKIN;
+`);
   return dest;
 }
 
@@ -168,6 +212,7 @@ async function runShots(plan) {
 
 const USAGE = `usage:
   node tools/mod.mjs new <id> [--extends <bundled mod id, default agentville.base>]
+  node tools/mod.mjs new <id> --skin-only --extends <a world with a skin, e.g. agentville.fantasy>
   node tools/mod.mjs check <id|all|_template>
   node tools/mod.mjs shots <id> [--fixture busy] [--zoom 1] [--night] [--dry-run]   (zoom: 0.25 0.5 1 2)`;
 
@@ -177,9 +222,11 @@ async function main(argv) {
   const flag = k => rest.includes(`--${k}`);
   await refreshIndex();   // a fresh clone has no worlds/index.js yet (it is generated); the registry imports it
   if (cmd === 'new' && arg) {
-    const dest = await newMod(arg, { extendsId: opt('extends', 'agentville.base') });
+    const dest = flag('skin-only') ? await newSkinMod(arg, { extendsId: opt('extends', null) })
+      : await newMod(arg, { extendsId: opt('extends', 'agentville.base') });
     await refreshIndex();
     console.log(`created ${path.relative(REPO, dest)}/`);
+    if (flag('skin-only')) console.log(`edit ${path.relative(REPO, dest)}/skin.js (docs/skins.md); see it: npm run skin -- ${arg}`);
     console.log(`see it: npm run render -- fixtures/engine/busy.json out/${arg}.png --world ${arg}\nnext: node tools/mod.mjs check ${arg}`);
     return 0;
   }

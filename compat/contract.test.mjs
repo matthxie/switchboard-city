@@ -13,6 +13,8 @@ const readFixture = n => JSON.parse(fs.readFileSync(path.join(DIR, `${n}.json`),
 const canon = v => JSON.stringify(v, (k, x) => (x instanceof Map ? { __map: [...x.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)) } : x));
 const digest = v => crypto.createHash('sha256').update(canon(v)).digest('hex').slice(0, 16);
 const withoutV = ({ v, ...rest }) => rest;
+// contract 1.1 adds projects[].world; the old makeView dropped it, so it is left out of the comparison
+const withoutWorld = view => ({ ...view, projects: (view.projects || []).map(({ world, ...p }) => p) });
 
 // sha256 (first 16 hex) of the canonical JSON of the OLD makeView(fixture, { now: fixture.now, demo }) output at 6e6919c
 // (web/src/engine/snapshot.js), with byId as sorted entries. The new view must equal it apart from the added `v` field.
@@ -21,6 +23,9 @@ const OLD_VIEW_DIGEST = {
   'harbour-3': '9d90e09cababa994', 'harbour-6': 'acdfdcee4c696c89', 'harbour-10': '81f56c8ea4467dc1', 'harbour-few': '13fed63c6ac4523b',
   'harbour-mix': 'f69d440b8a7483ed', 'sequence-50#0': '7e1f06f56aa3c80c', 'sequence-50#49': '5145e2904a7cb649', 'six-styles': '6e9398bc39cb1baa',
   stress: '346b6778cf38a1f3',
+  // two-skins (contract 1.1, added after the extraction): this package's makeView before 1.1, which gives the 6e6919c
+  // digest for every fixture above (six-styles, its source, included); `world` is the 1.1 field it dropped
+  'two-skins': 'eaefc30dd925db75',
 };
 
 /** Every frozen snapshot: a plain fixture, or frame 0 and frame 49 of a sequence. */
@@ -44,7 +49,7 @@ test('toSnapshotView(fixture) equals the old makeView output, apart from the add
     const view = toSnapshotView(fx);
     assert.equal(view.v, SNAPSHOT_VERSION, `${name}: v`);
     assert.equal(SNAPSHOT_VERSION, 1);
-    assert.equal(digest(withoutV(view)), OLD_VIEW_DIGEST[name], `${name}: the view differs from the 6e6919c makeView output`);
+    assert.equal(digest(withoutWorld(withoutV(view))), OLD_VIEW_DIGEST[name], `${name}: the view differs from the 6e6919c makeView output`);
   }
 });
 

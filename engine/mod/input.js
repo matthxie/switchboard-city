@@ -179,7 +179,8 @@ export function toWorldInput(view, { seed = 0, salt = '', env = {}, features = [
     return { key: name, name, accent: '',
       stats: { prsEver: ids.length, prsLive: liveOf.get(name) || 0,
         agentsEver: num(m.agentsEver), agentsNow: nowOf.get(name) || 0, transcriptMB: num(m.transcriptBytes) / 1e6 },
-      ...(m.style != null ? { preset: { family: m.style.family ?? m.style } } : {}) };
+      ...(m.style != null ? { preset: { family: m.style.family ?? m.style } } : {}),
+      ...(typeof m.world === 'string' ? { world: m.world } : {}) };   // contract 1.1: the world whose skin draws it
   });
 
   // API v1: open PRs are 'building' unless the world opted in to 'prs.loading' (the resolved mod's `features`)

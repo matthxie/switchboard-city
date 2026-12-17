@@ -60,7 +60,8 @@ const pickAgent = a => {
   return o;
 };
 const pickProject = p => ({ name: p.name, prs: (p.prs || []).map(r => ({ id: String(r.id), live: !!r.live, ...(typeof r.title === 'string' ? { title: r.title } : {}) })),
-  transcriptBytes: p.transcriptBytes || 0, agentsEver: p.agentsEver || 0, ...(p.style != null ? { style: p.style } : {}) });
+  transcriptBytes: p.transcriptBytes || 0, agentsEver: p.agentsEver || 0, ...(p.style != null ? { style: p.style } : {}),
+  ...(typeof p.world === 'string' ? { world: p.world } : {}) });
 
 /**
  * @param {{ agents: object[], byId?: Map, projects?: object[], dock?: object, hideQuiet?: boolean, reduceMotion?: boolean }} src
