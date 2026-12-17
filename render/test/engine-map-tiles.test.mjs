@@ -285,3 +285,29 @@ test('baked tiles persist: a new renderer on the same store reads them back and 
   const cb = C.tileOps.filter(o => o === 'begin').length;
   assert.ok(cb >= 1 && cb < baked, `only the changed tiles bake (${cb} of ${baked})`);
 });
+
+test('Map zoom draws the windmill sails from the sprite geometry even after the cache evicted the sprite', () => {
+  // Map zoom touches no sprite (the tiles hold the town), so the cache drops them as others are built; what is drawn
+  // over the tiles from a sprite's anchors must not depend on that
+  let cache = null;
+  class GeoCache {
+    constructor() { this.map = new Map(); this.queue = new Map(); cache = this; }
+    get(key, make) {
+      if (!this.map.has(key)) { make(); this.map.set(key, { img: { tag: key, width: 32, height: 32 }, bounds: { x: 0, y: 0, w: 32, h: 32 }, pivot: { x: 16, y: 32 }, anchors: { hub: { x: 16, y: 8 } }, slices: [] }); }
+      return this.map.get(key);
+    }
+    pump() { return 0; }
+    cancel() { return 0; }
+    stats() { return { queued: 0 }; }
+  }
+  const { r, ops } = mk({ objects: [...town(), bld('m', 1, 1, 'windmill')], extra: { SpriteCache: GeoCache } });
+  const f = frame();
+  r.draw(f); for (let i = 0; i < 200 && r.stats().groundPending; i++) { r.rasterIdle(50); r.draw(f); }
+  const polys = () => ops.filter(o => o === 'poly').length;
+  ops.length = 0; r.draw(f);
+  const sails = polys();
+  assert.ok(sails > 0, 'the sails are drawn');
+  cache.map.clear();   // every sprite evicted
+  ops.length = 0; r.draw(f);
+  assert.equal(polys(), sails, 'the same sails with the sprite evicted');
+});

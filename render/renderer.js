@@ -274,8 +274,23 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   let lastCamKey = null, lastCheck = -Infinity, staticSeq = 0, stat = null, layerKey = null, lastWay = 'full';
   // the last town frame's phases in ms (stats().phase; the perf harness's --trace reads them)
   const phase = { pump: 0, chunks: 0, rebuilt: 0, stat: 0, ground: 0, world: 0, rest: 0 };
-  /** The ready sprite entry of a static object, or null: a cache lookup only, never a raster. */
-  function entryOf(o) { const e = cache.map?.get?.(keyFor(o)) ?? cache.map?.get?.(keyFor(o, false)) ?? null; return e && !e.failed && !e.empty ? e : null; }
+  // The geometry (pivot, anchors) of every real sprite seen, by sprite key: it outlives the sprite's eviction. Map zoom
+  // draws from baked tiles and touches no sprite, so the cache drops the view's sprites as other ones are built; the
+  // windmill sails, forge glow, smoke, flags and lit windows (entryOf) then still sit where the sprite puts them, the same
+  // in every frame, rather than on the footprint or not at all depending on what the cache holds at that moment.
+  const GEO_MAX = 50000;
+  const geo = new Map();
+  function noteGeo(k, e) {
+    if (!e || e.failed || e.empty || e.placeholder || !e.pivot || geo.has(k)) return;
+    if (geo.size >= GEO_MAX) geo.clear();
+    geo.set(k, { pivot: e.pivot, anchors: e.anchors });
+  }
+  /** The sprite geometry ({ pivot, anchors }) of a static object, or null: a cache lookup only, never a raster. */
+  function entryOf(o) {
+    const k = keyFor(o), k1 = cache.map?.has?.(k) ? k : keyFor(o, false), e = cache.map?.get?.(k1);
+    if (e) { if (e.failed || e.empty) return null; noteGeo(k1, e); return e; }
+    return geo.get(k) ?? geo.get(keyFor(o, false)) ?? null;
+  }
   // parity: bld.lit-windows-agent-home
   const agentStatus = new Map();   // home object id -> its agent's status, refilled per lit frame
   function setWorld(w) {
@@ -812,6 +827,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       if (!e && s && s.key === k && usable(s.entry) && cache.adopt?.(k, s.entry)) e = s.entry;
       if (!e) e = lookup(o, frameBudget, k);
       if (!e) { ready = false; continue; }
+      noteGeo(k, e);
       if (!ready || e.empty) continue;
       // the sprite's own rect (its pivot on the footprint's north corner, its true bounds): most objects the reach test
       // let in miss the tile, and need no slicing
