@@ -65,7 +65,7 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  */
 
 /** @typedef {{
- *  rng: (stream: string) => () => number,   // rng.js streamFor(world seed, mod id, project key, stream)
+ *  rng: (stream: string) => () => number,   // rng.js streamFor(world seed, mod layoutId, project key, stream)
  *  hash: (s: string) => number,
  *  time: { now: number },
  *  forcedTier: number|null, forcedStyle: number|null,   // dev params (?citytier, ?citystyle)
@@ -108,7 +108,7 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *  dist: 0..8 tiles from anything built, 9 = farther. canPlace: lattice tile, 2x2 cell free, not covered.
  * @typedef {{ terrain?: number, model?: string, variant?: number }} ScatterPick
  *  hooks.scatter(tile: ScatterTile, draw: (k: number) => number, ctx: ModCtx) => ScatterPick|null, called for every
- *  unbuilt tile whose class `grows`; draw(k) = rand(seed, mod.id, 'scatter', x, y, k).
+ *  unbuilt tile whose class `grows`; draw(k) = rand(seed, mod.layoutId, 'scatter', x, y, k).
  *
  * @typedef {{ as: 'lot'|'venue'|'none', model?: string, venue?: string, tint?: string, flag?: string, load?: number }} PrSpec
  *  venue: a VenueDef kind. Additive v1: flag (#rrggbb) and load (0..1, clamped) say how a venue PR is doing; its token
@@ -175,6 +175,8 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *  behaviour?: object, represent?: object,  // data keys, deep-merged and frozen (represent.pr per state)
  *  persist: PersistDecl|null,                // the top mod's own; never inherited
  *  skin: SkinDecl|null, skinRoot: string|null,   // additive (skins): the merged, frozen look data; the world whose look code reads it
+ *  layoutId: string,                         // additive (skins): the id random layout draws are keyed on; a world that adds
+ *                                            // only a skin (and its parent's features) has its parent's, so it lays out the same
  *  parentHooks: ModHooks,                    // the extended mod's resolved hooks (ctx.parent)
  *  lint: Array<{ kind: string, mod: string, reason: string }>,   // problems in the top mod's own data (terrain classes)
  * }} ResolvedMod

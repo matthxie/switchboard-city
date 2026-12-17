@@ -22,7 +22,7 @@ const RANK_KEYS = ['L', 'M', 'S'];
 
 /** A ModCtx for a project when the caller (the registry) gives none: tests and headless tools. */
 export function localCtx(mod, projectKey, { seed = 0, now = 0, forcedTier = null, forcedStyle = null } = {}) {
-  return { rng: s => streamFor(seed, mod?.id ?? '', projectKey, s), hash, time: { now }, forcedTier, forcedStyle, skin: mod?.skin ?? null, parent: null };
+  return { rng: s => streamFor(seed, mod?.layoutId ?? mod?.id ?? '', projectKey, s), hash, time: { now }, forcedTier, forcedStyle, skin: mod?.skin ?? null, parent: null };
 }
 
 // classic: planFor — plans are pure in (tier, seed, capacity, crowns, style, ranks). Memoised per mod id (LRU).

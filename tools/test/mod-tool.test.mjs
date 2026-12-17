@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-const { newMod, checkMod, shotsPlan, validateNewId } = await import('../mod.mjs');
+const { newMod, newSkinMod, checkMod, shotsPlan, validateNewId } = await import('../mod.mjs');
+const { pathToFileURL } = await import('node:url');
 
 const TOOL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'mod.mjs');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mod-tool-'));
@@ -95,4 +96,37 @@ test('the tool never opens a visible browser', () => {
   const src = fs.readFileSync(TOOL, 'utf8');
   assert.match(src, /headless: true/);
   assert.ok(!/headless:\s*false|headed|channel:/.test(src));
+});
+
+test('new --skin-only writes index.js (extends, the parent features, skin) and skin.js; it lays out like its parent', async () => {
+  const { resolveWith, resolveMod } = await import('../../engine/mod/registry.js');
+  const { checkModImports } = await import('../mod-lint.mjs');
+  const { buildFixture, layoutOf } = await import('../test-support/skin-sig.mjs');
+  const root = tmp();
+  try {
+    const dest = await newSkinMod('anna.night-market', { root, extendsId: 'agentville.fantasy' });
+    assert.deepEqual(fs.readdirSync(dest).sort(), ['index.js', 'skin.js']);
+    const src = fs.readFileSync(path.join(dest, 'index.js'), 'utf8');
+    assert.match(src, /extends: 'agentville\.fantasy'/);
+    assert.match(src, /features: \['prs\.loading'\]/);
+    assert.match(src, /skin: SKIN/);
+    assert.match(fs.readFileSync(path.join(dest, 'skin.js'), 'utf8'), /npm run skin -- anna\.night-market/);
+    assert.deepEqual(checkModImports(dest, { root }).errors, [], 'boundary lint');
+    const mod = (await import(pathToFileURL(path.join(dest, 'index.js')).href)).default;
+    const r = resolveWith([{ ...mod, skin: { tint: { toward: '#000000', amount: 0.5 } } }], mod.id);
+    assert.deepEqual(r.lint, []);
+    assert.equal(r.layoutId, 'agentville.fantasy');
+    assert.deepEqual(layoutOf(buildFixture('citydemo', { mod: r })), layoutOf(buildFixture('citydemo', { mod: resolveMod('agentville.fantasy') })));
+    await assert.rejects(newSkinMod('anna.night-market', { root, extendsId: 'agentville.fantasy' }), /already exists/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('new --skin-only needs a parent with a skin, and says which ones have one', async () => {
+  const root = tmp();
+  try {
+    await assert.rejects(newSkinMod('anna.plain', { root, extendsId: 'agentville.base' }), /agentville\.base: that world has no skin.*agentville\.fantasy/);
+    await assert.rejects(newSkinMod('anna.plain', { root }), /--skin-only needs --extends/);
+    await assert.rejects(newSkinMod('agentville.mine', { root, extendsId: 'agentville.fantasy' }), /reserved/);
+    assert.ok(!fs.existsSync(path.join(root, 'worlds', 'anna.plain')));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

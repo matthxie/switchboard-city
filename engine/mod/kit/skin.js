@@ -66,6 +66,7 @@ export function lintSkin(skin, parent, modId) {
   };
   for (const [k, v] of Object.entries(skin)) {
     if (k === 'tint') continue;
+    if (typeof v === 'function') { walk(v, undefined, k); continue; }
     if (parent && isPlain(parent) && !(k in parent)) add(`skin.${k} is not in the parent's skin: nothing reads it (a typo? keys: ${Object.keys(parent).join(', ')})`);
     else walk(v, parent?.[k], k);
   }

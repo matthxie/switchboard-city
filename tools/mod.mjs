@@ -218,8 +218,14 @@ const USAGE = `usage:
 
 async function main(argv) {
   const [cmd, arg, ...rest] = argv;
-  const opt = (k, d) => { const i = rest.indexOf(`--${k}`); return i < 0 ? d : rest[i + 1]; };
-  const flag = k => rest.includes(`--${k}`);
+  // `npm run mod new <id> --skin-only --extends <w>` without `--`: npm keeps those flags for itself and hands them over
+  // as npm_config_* variables, so they are read from there too (only these two: --dry-run is npm's own flag)
+  // (npm takes `--extends` as a bare switch and leaves its value as a loose word: that word is the parent)
+  const loose = rest.filter((w, i) => !w.startsWith('--') && !(i > 0 && rest[i - 1].startsWith('--')));
+  const NPM = { 'skin-only': process.env.npm_config_skin_only,
+    extends: process.env.npm_config_extends === 'true' ? loose[0] : process.env.npm_config_extends };
+  const opt = (k, d) => { const i = rest.indexOf(`--${k}`); return i >= 0 ? rest[i + 1] : NPM[k] && NPM[k] !== 'true' ? NPM[k] : d; };
+  const flag = k => rest.includes(`--${k}`) || NPM[k] === 'true';
   await refreshIndex();   // a fresh clone has no worlds/index.js yet (it is generated); the registry imports it
   if (cmd === 'new' && arg) {
     const dest = flag('skin-only') ? await newSkinMod(arg, { extendsId: opt('extends', null) })

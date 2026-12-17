@@ -54,7 +54,7 @@ export function* scatterWildSteps(grid, objects, sites, seed, mod, ctx) {
   const parks = sites?.parks || [];
   const inPark = (x, y) => { for (let k = 0; k < parks.length; k++) { const r = parks[k]; if (x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h) return true; } return false; };
   let added = 0;
-  const terr = grid.terrain, modId = mod.id, x1 = ox + w, y1 = oy + h;
+  const terr = grid.terrain, modId = mod.layoutId ?? mod.id, x1 = ox + w, y1 = oy + h;
   // the rows, in bands between yields; each band is a plain function (a hot loop runs slower in a generator's body)
   const rows = (ya, yb) => {
     for (let y = ya; y < yb; y++) {

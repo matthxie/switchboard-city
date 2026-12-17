@@ -167,6 +167,19 @@ export function resolveWith(mods, id) {
 // The engine supports the current and the previous API major (village-mods.md §3: versioning).
 export const SUPPORTED_API = [API_VERSION - 1, API_VERSION].filter(v => v >= 1);
 
+// The keys a world may declare and still lay out exactly like its parent (a skin-only world, docs/skins.md).
+const LOOK_ONLY_KEYS = new Set(['id', 'name', 'version', 'apiVersion', 'extends', 'skin', 'features']);
+const featureSet = m => JSON.stringify([...new Set((Array.isArray(m?.features) ? m.features : []).filter(f => FEATURES.includes(f)))].sort());
+/** The nearest world in the chain that can change the layout: a world that adds only a skin (with its parent's features)
+ *  is skipped, so it draws the same random numbers (ctx.rng, scatter) as its parent and lays out exactly like it. */
+function layoutIdOf(mods) {
+  for (let i = 0; i < mods.length - 1; i++) {
+    const m = mods[i];
+    if (!Object.keys(m).every(k => LOOK_ONLY_KEYS.has(k)) || featureSet(m) !== featureSet(mods[i + 1])) return m.id;
+  }
+  return mods[mods.length - 1].id;
+}
+
 function resolveIn(byId, id) {
   const chain = chainOf(id, byId), mods = chain.map(c => byId.get(c));
   const top = mods[0];
@@ -215,6 +228,7 @@ function resolveIn(byId, id) {
     siteWork: mods.find(m => typeof m.siteWork === 'function' && FIRST_PARTY(m.id))?.siteWork ?? null,
     features: Object.freeze(features),
     skin, skinRoot,   // the look (null: the world has no skin); skinRoot: the world whose look code reads it
+    layoutId: layoutIdOf(mods),   // the id the layout's random draws are keyed on (a skin-only world: its parent's)
     hooks: levels[0], parentHooks: levels[1],
     // persist is top-only: a child of fantasy never inherits its legacy keys (PersistDecl, api.js).
     persist: top.persist ?? null,
@@ -241,11 +255,11 @@ export function worldSkin(worldId) {
   try { return resolveMod(worldId).skin ?? null; } catch { return null; }
 }
 
-/** ModCtx for one project: rng(stream) is streamFor(world seed, mod id, project key, stream). `skin` is the world's
+/** ModCtx for one project: rng(stream) is streamFor(world seed, mod layoutId, project key, stream). `skin` is the world's
  *  resolved skin (null without one): look hooks read it, layout hooks must not. */
 export function modCtx(mod, { seed = 0, now = 0, projectKey = '', forcedTier = null, forcedStyle = null } = {}) {
   return {
-    rng: stream => streamFor(seed, mod.id, projectKey, stream),
+    rng: stream => streamFor(seed, mod.layoutId ?? mod.id, projectKey, stream),
     hash, time: { now }, forcedTier, forcedStyle, skin: mod.skin ?? null,
     parent: mod.parentHooks || null,
     api: { version: API_VERSION, has: f => FEATURES.includes(f) },
