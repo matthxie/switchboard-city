@@ -1,10 +1,9 @@
 {
-  "_note": "Max world-word count per file under web/src/engine/**. May only go down; the real gate: engine files a mod author touches are at 0; the listed render/nav/snapshot/art leftovers are tracked for MOD-4f and the nav venue diff. See docs/mod-boundary.md.",
+  "_note": "Max world-word count per file under engine/** and render/**. May only go down. Out of scope: tests, render/art-classic and render/assets (Agentville's classic art and CC0 sprite sheets, copied as is) and contract/ (its world words are the dock data model). Pins are the Agentville pins for the same files: engine/nav/roadgraph.js, render/art/props/pine.js and render/renderer.js moved from web/src/engine/ with their pin; web/src/engine/snapshot.js (9) is contract/snapshot.js, out of scope. See tools/README.md.",
   "words": "dock|harbou?r|ship|sloop|island|shore|sea_?deep|forest|porter|palace|villager|townsfolk",
   "files": {
-    "web/src/engine/art/props/pine.js": 1,
-    "web/src/engine/nav/roadgraph.js": 1,
-    "web/src/engine/render/renderer.js": 3,
-    "web/src/engine/snapshot.js": 9
+    "engine/nav/roadgraph.js": 1,
+    "render/art/props/pine.js": 1,
+    "render/renderer.js": 3
   }
 }
