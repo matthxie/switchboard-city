@@ -12,6 +12,8 @@ Chromium for the render), `pngjs` and `pixelmatch` (the visual goldens).
 | `npm run lint:boundary` | The boundary lint on this package (below). |
 | `node tools/mod-lint.mjs --host <dir>` | Lints a host app's own worlds in `<dir>/mods/<id>/` with the mod rules M1-M7. `#agentville/mod` is this package's public barrel. Agentville runs it from `node_modules/@matthxie/village`. |
 | `npm run render -- <snapshot.json> <out.png> [options]` | Renders a snapshot to a PNG with headless Chromium (below). |
+| `npm run skin -- <world-id> [--fixtures a,b] [--zoom 0.25\|0.5\|1\|2] [--base <world-id>]` | Renders a world on every fixture (default all of `fixtures/engine/*.json` plus the Switchboard fake roster) beside its base world (its `extends` parent; else `agentville.fantasy`; `agentville.fantasy` is compared with `agentville.base`). Writes `out/skins/<id>/<fixture>-<zoom>.png`, `.base.png`, `.diff.png`, `.side.png` (base \| world \| diff) and `index.html` with the pixel counts. An unknown world id lists the known ids. |
+| `npm run gallery [-- --zoom 0.5]` | Renders every registered world on every fixture into `out/gallery/index.html` (rows are worlds, columns are fixtures) and `out/gallery/img/`. Both commands use `tools/skin/lib.mjs`; `out/` is gitignored. |
 | `npm run test:visual` | Renders a fixed set of scenes and compares them with the goldens (below). |
 | `npm run goldens:update` | Renders the scenes again and rewrites the goldens of this platform. |
 | `npm run plugins` | Regenerates `worlds/index.js`, `adapters/index.js` and `overlays/index.js` (`tools/plugins-index.mjs`). They are generated and gitignored; `npm test`, `npm run check` and `npm run render` do it for you. |
