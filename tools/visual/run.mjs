@@ -41,9 +41,10 @@ export async function loadScene(scene) {
   if (!scene.adapter || Array.isArray(data.agents)) return pickFrame(data);
   const index = (await import(path.join(ROOT, 'adapters/index.js') + '?v=' + Date.now())).default;
   const a = index[scene.adapter];
-  const convert = typeof a === 'function' ? a : a?.toSnapshot ?? a?.snapshot ?? a?.fromRoster ?? a?.default;
-  if (typeof convert !== 'function') throw new Error(`adapters/${scene.adapter} has no toSnapshot(roster) function for ${path.relative(ROOT, scene.file)}`);
-  return convert(data, { now: data.now ?? 1794484800000 });
+  if (typeof a?.toSnapshot !== 'function') throw new Error(`adapters/${scene.adapter}: no toSnapshot(input, opts) export (see adapters/README.md) for ${path.relative(ROOT, scene.file)}`);
+  // a SnapshotView holds a Map (byId); the page gets plain JSON, so send it back as a SnapshotSource
+  const { byId, quiet, v, ...view } = a.toSnapshot(data, { now: data.now ?? 1794484800000 });
+  return { ...view, everyone: [...byId.values()] };
 }
 
 /** { pixels, diff } between two PNG buffers; pixels is Infinity when the sizes differ. */
