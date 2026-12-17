@@ -12,14 +12,17 @@ Chromium for the render), `pngjs` and `pixelmatch` (the visual goldens).
 | `npm run lint:boundary` | The boundary lint on this package (below). |
 | `node tools/mod-lint.mjs --host <dir>` | Lints a host app's own worlds in `<dir>/mods/<id>/` with the mod rules M1-M7. `#agentville/mod` is this package's public barrel. Agentville runs it from `node_modules/@matthxie/village`. |
 | `npm run render -- <snapshot.json> <out.png> [options]` | Renders a snapshot to a PNG with headless Chromium (below). |
-| `npm run skin -- <world-id> [--fixtures a,b] [--zoom 0.25\|0.5\|1\|2] [--base <world-id>]` | Renders a world on every fixture (default all of `fixtures/engine/*.json` plus the Switchboard fake roster) beside its base world (its `extends` parent; else `agentville.fantasy`; `agentville.fantasy` is compared with `agentville.base`). Writes `out/skins/<id>/<fixture>-<zoom>.png`, `.base.png`, `.diff.png`, `.side.png` (base \| world \| diff) and `index.html` with the pixel counts. An unknown world id lists the known ids. |
-| `npm run gallery [-- --zoom 0.5]` | Renders every registered world on every fixture into `out/gallery/index.html` (rows are worlds, columns are fixtures) and `out/gallery/img/`. Both commands use `tools/skin/lib.mjs`; `out/` is gitignored. |
+| `npm run new -- <world\|adapter\|overlay> <id> [--extends <id>] [--skin-only]` | Makes a plugin from its kind's template (`docs/plugins.md`). |
+| `npm run plugin -- check <kind> <id\|all>` | A plugin's validator, the boundary lint of its folder and its own tests. `npm run plugin -- list [kind]` lists the plugins. |
+| `npm run preview -- <kind> <id> [--fixtures a,b] [--zoom 0.25\|0.5\|1\|2] [--base <world-id>]` | Renders a plugin on the fixtures beside its base (a world: its `extends` parent, else `agentville.fantasy`; an overlay: the render without it; an adapter: none, it renders its own samples). Writes `out/preview/<kind>/<id>/<fixture>-<zoom>.png`, `.base.png`, `.diff.png`, `.side.png` (base \| plugin \| diff) and `index.html` with the pixel counts. |
+| `npm run preview -- gallery [--zoom 0.5]` | Every world and overlay on every fixture into `out/preview/gallery/index.html`. `out/` is gitignored. |
+| `npm run skin -- <world-id> [options]`, `npm run gallery`, `npm run new-adapter -- <id>` | Presets: `preview world <id>`, `preview gallery`, `new adapter <id>`. |
 | `npm run test:visual` | Renders a fixed set of scenes and compares them with the goldens (below). |
 | `npm run goldens:update` | Renders the scenes again and rewrites the goldens of this platform. |
 | `npm run plugins` | Regenerates `worlds/index.js`, `adapters/index.js` and `overlays/index.js` (`tools/plugins-index.mjs`). They are generated and gitignored; `npm test`, `npm run check` and `npm run render` do it for you. |
-| `node tools/mod.mjs new <id>` | Copies `worlds/_template` to `worlds/<id>` (id like `acme.autumn`, never `agentville.*`). |
+| `node tools/mod.mjs new <id>` | Alias of `npm run new -- world <id>`: copies `worlds/_template` to `worlds/<id>` (id like `acme.autumn`, never `agentville.*`). |
 | `npm run mod new <id> --skin-only --extends <world>` | A skin-only world in `worlds/<id>`: `index.js` (`extends`, the parent's `features`, `skin`) and `skin.js`. The parent must have a skin. See `docs/skins.md`. |
-| `node tools/mod.mjs check <id\|all\|_template>` | Boundary check, registry lint and a determinism run on every fixture for one world. |
+| `node tools/mod.mjs check <id\|all\|_template>` | Alias of `npm run plugin -- check world`: boundary check, registry lint, a determinism run on every fixture, and the world's tests. |
 | `node tools/mod.mjs shots <id> [--fixture busy] [--zoom 0.25\|0.5\|1\|2] [--night] [--dry-run]` | Headless screenshots of a world into `out/mod-shots/<id>/`. `--dry-run` prints the plan only. |
 | `node tools/static-server.mjs [port]` | Serves the package root read-only on 127.0.0.1. |
 | `node tools/engine/make-fixtures.mjs` | Regenerates the frozen fixtures it owns (see `fixtures/README.md`). |
@@ -46,11 +49,14 @@ Mod rules, the same as Agentville's. They judge `worlds/<id>/` and a host's `mod
 `GRANDFATHERED` (in `mod-lint.mjs`) is the list of named files a first-party world may still import from outside its
 folder. It is empty: `city-plan.js` and `styles-pool.js` moved into `worlds/agentville.fantasy/classic/`. The mechanism stays.
 
+Which plugin folder gets which rules comes from the kind table (`tools/kinds.mjs`, field `lint`): M1-M7 for worlds,
+L3 for adapters and overlays. `lintPlugin(folder, id)` lints one plugin folder (`npm run plugin -- check` uses it).
+
 Package rules. The layers are `contract <- engine <- render <- host`, each one importing only the ones to its left.
 
 | Rule | Meaning |
 |---|---|
-| E1 | `engine/**` never imports `worlds/**`, except `engine/mod/registry.js` importing `worlds/index.js`. |
+| E1 | `engine/**` never imports a plugin folder (`worlds/`, `adapters/`, `overlays/`), except `engine/mod/registry.js` importing `worlds/index.js`. |
 | L1 | A layer never imports a layer to its right. |
 | L2 | An import from one area into another goes to the entry file: `contract/index.js`, `engine/index.js`, `render/index.js`, `host/index.js`. This also holds for `demo/` and the root `index.js`. |
 | L3 | `adapters/<id>/` and `overlays/<id>/` import only `contract/index.js` and their own files (no packages, no `node:`). |
@@ -62,7 +68,7 @@ Package rules. The layers are `contract <- engine <- render <- host`, each one i
 `worlds/agentville.fantasy/venues.js` (`decodeLevel`).
 
 Exports for other tools: `checkModImports(modDir, { root })`, `checkHostMods(dir)`, `checkEngineImports(root)`,
-`checkLayerImports(root)`, `lintAll(root)`, `countWorldWords(root)`.
+`checkLayerImports(root)`, `lintPlugin(folder, id, root)`, `lintAll(root)`, `countWorldWords(root)`.
 
 ## The ratchet (E2)
 

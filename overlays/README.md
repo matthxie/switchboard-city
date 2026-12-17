@@ -14,8 +14,8 @@ A default export that makes `{ id, draw(frame) }`. `frame` has `ctx` (CSS px), `
 
 ## Add one
 
-1. Copy `overlays/_template` to `overlays/<id>` and replace `__ID__` with the id (lower-case, digits, `-`).
-2. Write `draw(frame)` in `index.js`.
-3. Add `test/<id>.test.mjs` with a fake canvas context that records calls.
+1. `npm run new -- overlay <id>` (lower-case, digits, `-`). It copies `overlays/_template` with a test and updates the generated `overlays/index.js`.
+2. Write `draw(frame)` in `index.js`. Test it with `drawOverlay` and `recordingCtx` from `tools/test-support/plugin-harness.mjs`.
+3. Put the options a host passes, and the fixtures to show it on, in `fixtures/preview.json`: `{ "fixtures": ["busy"], "options": { "edges": [...] } }`. Each option value reaches the factory as a getter.
 4. Write the README: what it draws, what the host passes, how to test.
-5. Run `node tools/plugins-index.mjs` (the generated `overlays/index.js` picks the folder up), then `node --test overlays/<id>`.
+5. `npm run plugin -- check overlay <id>`, then `npm run preview -- overlay <id>` (with the render beside the one without it). See `docs/plugins.md`.

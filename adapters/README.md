@@ -22,4 +22,9 @@ export default { id, version, toSnapshot(input, opts) }
 
 ## Add one
 
-`npm run new-adapter <id>` copies `adapters/_template`, then updates the generated `adapters/index.js`. Test only your area with `node --test adapters/<id>`.
+`npm run new -- adapter <id>` copies `adapters/_template` (with a sample input in `fixtures/sample.json` and a test), then updates the generated `adapters/index.js`. `npm run new-adapter -- <id>` is the same. Put a real input of your product in `fixtures/`, then:
+
+- `npm run plugin -- check adapter <id>`: the interface, each sample passes the contract and gives the same snapshot twice, the boundary lint, your tests.
+- `npm run preview -- adapter <id>`: renders each sample into `out/preview/adapter/<id>/`.
+
+See `docs/plugins.md`.

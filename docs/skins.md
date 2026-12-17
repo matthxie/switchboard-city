@@ -67,7 +67,7 @@ export const SKIN = {
 ```
 
 The registry lints a world's own skin: a key the parent's skin does not have (a typo), a colour that is not
-`'#rrggbb'`, a list of another length, a function. Each message says what to fix. `npm run mod check <id>` prints them.
+`'#rrggbb'`, a list of another length, a function. Each message says what to fix. `npm run plugin -- check world <id>` prints them.
 
 ## A skin per project
 
@@ -86,12 +86,12 @@ The Switchboard adapter sets it per engineer: `toSnapshot({ sessions, worlds: { 
 ## Make a new skin
 
 1. Scaffold a skin-only world:
-   `npm run mod -- new <yourname.id> --skin-only --extends agentville.fantasy`.
+   `npm run new -- world <yourname.id> --skin-only --extends agentville.fantasy` (`npm run mod -- new` still works).
    It writes `worlds/<id>/index.js` (`extends`, the parent's `features`, `skin`), `worlds/<id>/skin.js` and
    `worlds/<id>/test/skin.test.mjs`.
 2. Edit `skin.js`. Start with a `tint`, then set the keys you want exactly. Every key is described in
    `worlds/agentville.fantasy/skin.js`. Add nothing to `index.js`: a hook or a rule there makes it more than a skin.
-3. See it beside the base world: `npm run skin -- <id>`. Or render one picture:
+3. See it beside the base world: `npm run skin -- <id>` (the same as `npm run preview -- world <id>`; the pictures are in `out/preview/world/<id>/`). Or render one picture:
    `npm run render -- fixtures/engine/busy.json out/<id>.png --world <id>`.
 4. Check the boundary: `npm run lint:boundary`. A world imports only `#agentville/mod` and its own files; it never
    imports another world.

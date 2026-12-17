@@ -7,12 +7,13 @@ This folder is yours. Everything under `mods/<id>/` belongs to you; the engine u
 - Every hook starts as a call to the mod you extend, so the template runs as is.
 - `skin.js` is the look: colours and look choices as plain data, laid over your parent's skin. The layout hooks never
   read it, so a skin cannot move anything. To change only the look of a world, make a skin-only world instead:
-  `npm run mod new <id> --skin-only --extends agentville.fantasy` (an `index.js` with `extends` and `skin`, and a
+  `npm run new -- world <id> --skin-only --extends agentville.fantasy` (an `index.js` with `extends` and `skin`, and a
   `skin.js`). Guide: `docs/skins.md`.
 
 ```
-node tools/mod.mjs check <id>     # validators, boundary check, determinism on the fixtures
-node tools/mod.mjs shots <id>     # headless screenshots into out/mod-shots/<id>/
+npm run plugin -- check world <id>   # validators, boundary check, determinism on the fixtures, your tests
+npm run preview -- world <id>        # beside its parent on every fixture: out/preview/world/<id>/
+node tools/mod.mjs shots <id>        # headless screenshots into out/mod-shots/<id>/
 ```
 
 Open it in the app with `?engine=2&world=<id>`. Full guide: `docs/make-your-own-world.md`. For an AI coding agent: `docs/agents/mod-playbook.md`.
