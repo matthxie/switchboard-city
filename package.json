@@ -1,0 +1,33 @@
+{
+  "name": "@matthxie/village",
+  "version": "0.1.0",
+  "description": "The Agentville village engine: an isometric pixel-art village of agent sessions, as a standalone package (Canvas2D, no runtime deps).",
+  "type": "module",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/matthxie/village.git" },
+  "engines": { "node": ">=22.13" },
+  "sideEffects": ["./render/art-classic/engine-art-env.js"],
+  "imports": { "#agentville/mod": "./engine/mod/public.js" },
+  "exports": {
+    ".": "./index.js",
+    "./contract": "./contract/index.js",
+    "./engine": "./engine/index.js",
+    "./render": "./render/index.js",
+    "./host": "./host/index.js",
+    "./mod": "./engine/mod/public.js",
+    "./adapters/*": "./adapters/*/index.js",
+    "./overlays/*": "./overlays/*/index.js",
+    "./worlds/*": "./worlds/*/index.js",
+    "./fixtures/*": "./fixtures/*",
+    "./tools/*": "./tools/*",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "plugins": "node tools/plugins-index.mjs",
+    "prepare": "node tools/plugins-index.mjs",
+    "pretest": "node tools/plugins-index.mjs",
+    "test": "node tools/run-tests.mjs",
+    "lint:boundary": "node tools/mod-lint.mjs",
+    "mod": "node tools/mod.mjs"
+  }
+}
