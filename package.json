@@ -4,10 +4,19 @@
   "description": "The Agentville village engine: an isometric pixel-art village of agent sessions, as a standalone package (Canvas2D, no runtime deps).",
   "type": "module",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/matthxie/village.git" },
-  "engines": { "node": ">=22.13" },
-  "sideEffects": ["./render/art-classic/engine-art-env.js"],
-  "imports": { "#agentville/mod": "./engine/mod/public.js" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/matthxie/village.git"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "sideEffects": [
+    "./render/art-classic/engine-art-env.js"
+  ],
+  "imports": {
+    "#agentville/mod": "./engine/mod/public.js"
+  },
   "exports": {
     ".": "./index.js",
     "./contract": "./contract/index.js",
@@ -27,7 +36,14 @@
     "prepare": "node tools/plugins-index.mjs",
     "pretest": "node tools/plugins-index.mjs",
     "test": "node tools/run-tests.mjs",
+    "test:compat": "node tools/run-tests.mjs compat",
+    "test:visual": "node tools/visual/run.mjs",
+    "goldens:update": "node tools/visual/run.mjs --update",
+    "render": "node tools/render/cli.mjs",
     "lint:boundary": "node tools/mod-lint.mjs",
+    "check": "node tools/check.mjs",
+    "demo": "node demo/serve.mjs",
+    "new-adapter": "node scripts/new-adapter.mjs",
     "mod": "node tools/mod.mjs"
   }
 }
