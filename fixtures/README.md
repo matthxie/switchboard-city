@@ -18,7 +18,7 @@ Every fixture has a fixed `now` (2026-11-12 12:00 UTC, `1794484800000`) so a sna
 | `harbour-few.json` | 4 PRs loading, 3 sailed in all: the smallest harbour (tier 1). |
 | `harbour-mix.json` | 36 PRs loading, 3 sailed: the harbour full, every ship class. |
 | `six-styles.json` | 6 projects that draw six different building styles. 42 agents, no dock. |
-| `city-cap.json` | 4 projects with 108 agents: one city over the city cap, to test that old towns are kept and new ones wait. |
+| `city-cap.json` | 4 projects (abbey, citadel, harbour, mill) with 108 agents, mostly waiting or resting: large towns for city-cap work. No test reads it yet. |
 
 `factories.js` builds small snapshots for tests (`agent`, `project`, `crew`, `snapshot`); use it for a new test, not a new fixture.
 
