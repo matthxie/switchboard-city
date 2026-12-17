@@ -94,3 +94,22 @@ test('an ambiguous bare handle in an exchange says how to fix it', () => {
   const s = h => ({ engineerHandle: h, handle: 'same', status: 'idle', lastHeartbeat: 1 });
   assert.throws(() => adapter.toSnapshot({ sessions: [s('a'), s('b')], exchanges: [{ id: 'x', from: 'a:same', to: 'same' }] }), /Write it as "<engineerHandle>:same"/);
 });
+
+test('worlds: input.worlds and session.world set project.world (input.worlds wins); none leaves it out', () => {
+  const s = (e, h, extra = {}) => ({ engineerHandle: e, handle: h, status: 'idle', lastHeartbeat: 1, ...extra });
+  const snap = adapter.toSnapshot({ sessions: [s('a', 'x'), s('b', 'y', { world: 'agentville.fantasy' }), s('b', 'z', { world: 'other.world' }), s('c', 'w')],
+    worlds: { a: 'agentville.dusk', b: 'agentville.dusk' } }, { now: 5 });
+  assert.deepEqual(snap.projects.map(p => [p.name, p.world]), [['a', 'agentville.dusk'], ['b', 'agentville.dusk'], ['c', undefined]]);
+  assert.ok(!('world' in snap.projects[2]));
+  const bySession = adapter.toSnapshot({ sessions: [s('b', 'y'), s('b', 'z', { world: 'agentville.dusk' })] }, { now: 5 });
+  assert.equal(bySession.projects[0].world, 'agentville.dusk');
+  assert.deepEqual(validateSnapshot(bySession), { ok: true, errors: [] });
+  // the roster without worlds is unchanged: no project carries a world
+  assert.ok(adapter.toSnapshot(roster).projects.every(p => !('world' in p)));
+});
+
+test('worlds: a bad world says what to send', () => {
+  assert.throws(() => adapter.toSnapshot({ ...one('idle'), worlds: ['agentville.dusk'] }), /worlds: expected \{ \[engineerHandle\]: worldId \}/);
+  assert.throws(() => adapter.toSnapshot({ ...one('idle'), worlds: { e: 3 } }), /worlds\["e"\]: expected a non-empty string/);
+  assert.throws(() => adapter.toSnapshot(one('idle', { world: '' })), /sessions\[0\]\.world: expected a non-empty string/);
+});

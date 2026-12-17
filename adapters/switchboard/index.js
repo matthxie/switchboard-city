@@ -2,7 +2,7 @@
 // One island per engineer, one agent per session. See README.md for the mapping.
 import { toSnapshotView } from '../../contract/index.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';   // 0.2: per-engineer worlds (input.worlds, session.world -> project.world)
 // bucket per status; live:false puts a sleeping session indoors. `needs` is the "needs you" marker.
 const STATUS = {
   working: { bucket: 'building' },
@@ -30,7 +30,7 @@ function beatMs(v, path, errs) {
 // Checks the Switchboard input and returns the first error line list. Messages say what to fix.
 function check(input) {
   const errs = [];
-  if (!isObj(input)) return [`input: expected { sessions: [...], exchanges?: [...] }, got ${input === null ? 'null' : typeof input}.`];
+  if (!isObj(input)) return [`input: expected { sessions: [...], exchanges?: [...], worlds?: {...} }, got ${input === null ? 'null' : typeof input}.`];
   if (!Array.isArray(input.sessions)) return [`sessions: expected an array of sessions, got ${typeof input.sessions}. Send [] when there are none.`];
   input.sessions.forEach((s, i) => {
     const p = `sessions[${i}]`;
@@ -39,7 +39,12 @@ function check(input) {
     str(s.handle, `${p}.handle`, errs);
     if (!Object.hasOwn(STATUS, s.status)) errs.push(`${p}.status: expected one of ${Object.keys(STATUS).join(', ')}, got ${JSON.stringify(s.status)}.`);
     beatMs(s.lastHeartbeat, `${p}.lastHeartbeat`, errs);
+    if (s.world !== undefined && s.world !== null) str(s.world, `${p}.world`, errs);
   });
+  if (input.worlds !== undefined && input.worlds !== null) {
+    if (!isObj(input.worlds)) errs.push(`worlds: expected { [engineerHandle]: worldId }, e.g. { "ana": "agentville.dusk" }, got ${Array.isArray(input.worlds) ? 'an array' : typeof input.worlds}. Leave it out to draw every island with the village's world.`);
+    else for (const [k, v] of Object.entries(input.worlds)) str(v, `worlds[${JSON.stringify(k)}]`, errs);
+  }
   if (input.exchanges !== undefined && !Array.isArray(input.exchanges)) errs.push(`exchanges: expected an array, got ${typeof input.exchanges}. Leave it out for none.`);
   else (input.exchanges || []).forEach((x, i) => {
     if (!isObj(x)) errs.push(`exchanges[${i}]: expected { id, from, to }, got ${typeof x}.`);
@@ -72,8 +77,15 @@ export function trafficEdges(input) {
   return (input.exchanges || []).map(x => ({ from: find(x.from), to: find(x.to) })).filter(e => e.from && e.to);
 }
 
+/** The world an engineer's island is drawn with (looks only): input.worlds[engineer], else the first of their sessions
+ *  that names one (session.world), else none (the village's world). */
+function worldOf(input, engineer) {
+  const w = input.worlds && Object.hasOwn(input.worlds, engineer) ? input.worlds[engineer] : null;
+  return w || input.sessions.find(s => s.engineerHandle === engineer && typeof s.world === 'string' && s.world)?.world || null;
+}
+
 /**
- * @param {{ sessions: object[], exchanges?: object[], now?: number }} input
+ * @param {{ sessions: object[], exchanges?: object[], worlds?: Record<string, string>, now?: number }} input
  * @param {{ now?: number }} [opts]
  */
 export function toSnapshot(input, opts = {}) {
@@ -84,7 +96,10 @@ export function toSnapshot(input, opts = {}) {
   const projects = [];
   const agents = input.sessions.map((s, i) => {
     const st = STATUS[s.status], id = agentId(s.engineerHandle, s.handle);
-    if (!projects.some(p => p.name === s.engineerHandle)) projects.push({ name: s.engineerHandle, prs: [] });
+    if (!projects.some(p => p.name === s.engineerHandle)) {
+      const world = worldOf(input, s.engineerHandle);
+      projects.push({ name: s.engineerHandle, prs: [], ...(world ? { world } : {}) });
+    }
     const a = { id, name: s.handle, project: s.engineerHandle, bucket: st.bucket, lastActivityAt: beatMs(s.lastHeartbeat, `sessions[${i}].lastHeartbeat`, []) };
     if (st.live === false) a.live = false;
     if (st.needs || asked.has(id)) Object.assign(a, NEEDS_MARKER);
