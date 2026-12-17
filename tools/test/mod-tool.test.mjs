@@ -9,14 +9,14 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 const { newMod, checkMod, shotsPlan, validateNewId } = await import('../mod.mjs');
 
-const TOOL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'tools', 'mod.mjs');
+const TOOL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'mod.mjs');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mod-tool-'));
 
 test('new copies the template, sets id, name and extends, and leaves no placeholder behind', async () => {
   const root = tmp();
   try {
     const dest = await newMod('anna.autumn-fair', { root, extendsId: 'agentville.fantasy' });
-    assert.equal(dest, path.join(root, 'mods', 'anna.autumn-fair'));
+    assert.equal(dest, path.join(root, 'worlds', 'anna.autumn-fair'));
     const src = fs.readFileSync(path.join(dest, 'index.js'), 'utf8');
     assert.match(src, /id: 'anna\.autumn-fair'/);
     assert.match(src, /name: 'Autumn Fair'/);
@@ -34,7 +34,7 @@ test('new rejects bad ids and bad parents, and writes nothing', async () => {
       await assert.rejects(newMod(bad, { root }), undefined, `id ${JSON.stringify(bad)}`);
     }
     await assert.rejects(newMod('anna.ok', { root, extendsId: 'someone.else' }), /--extends/);
-    assert.ok(!fs.existsSync(path.join(root, 'mods')));
+    assert.ok(!fs.existsSync(path.join(root, 'worlds')));
     await assert.rejects(validateNewId('agentville.mine'), /reserved/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -84,9 +84,10 @@ test('shots --dry-run prints a headless plan with world and fixture, and starts 
   assert.equal(plan.headless, true);
   assert.equal(plan.out, 'out/mod-shots/anna.autumn');
   assert.match(plan.query, /(^|&)world=anna\.autumn(&|$)/);
-  assert.match(plan.query, /(^|&)engine=2(&|$)/);
+  assert.match(plan.query, /(^|&)fixture=busy(&|$)/);
   assert.ok(plan.steps.some(s => /focus/.test(s)));
   assert.throws(() => shotsPlan('a.b', { zoom: 7 }), /zoom/);
+  assert.throws(() => shotsPlan('a.b', { zoom: 4 }), /zoom/);
   assert.throws(() => shotsPlan('a.b', { fixture: 'nope' }), /fixture/);
 });
 
