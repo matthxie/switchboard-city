@@ -1,0 +1,13 @@
+// agentville.dusk is a skin-only world: its skin has no lint and it lays out exactly like agentville.fantasy (docs/skins.md).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { resolveMod } from '../../../engine/index.js';
+import { buildFixture, layoutOf } from '../../../tools/test-support/skin-sig.mjs';
+
+test('agentville.dusk: the skin has no lint, and the world lays out exactly like agentville.fantasy', () => {
+  const mod = resolveMod('agentville.dusk'), parent = resolveMod('agentville.fantasy');
+  assert.equal(mod.id, 'agentville.dusk', 'the world is not registered: run npm run plugins');
+  assert.deepEqual(mod.lint.map(l => l.reason), [], 'fix these in skin.js');
+  assert.equal(mod.layoutId, parent.layoutId, 'not skin-only: index.js may declare only id, name, version, apiVersion, extends, skin and the parent features');
+  for (const name of ['citydemo', 'six-styles']) assert.deepEqual(layoutOf(buildFixture(name, { mod })), layoutOf(buildFixture(name, { mod: parent })), name);
+});

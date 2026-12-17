@@ -105,7 +105,8 @@ test('new --skin-only writes index.js (extends, the parent features, skin) and s
   const root = tmp();
   try {
     const dest = await newSkinMod('anna.night-market', { root, extendsId: 'agentville.fantasy' });
-    assert.deepEqual(fs.readdirSync(dest).sort(), ['index.js', 'skin.js']);
+    assert.deepEqual(fs.readdirSync(dest).sort(), ['index.js', 'skin.js', 'test']);
+    assert.match(fs.readFileSync(path.join(dest, 'test', 'skin.test.mjs'), 'utf8'), /lays out exactly like agentville\.fantasy/);
     const src = fs.readFileSync(path.join(dest, 'index.js'), 'utf8');
     assert.match(src, /extends: 'agentville\.fantasy'/);
     assert.match(src, /features: \['prs\.loading'\]/);

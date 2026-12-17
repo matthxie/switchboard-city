@@ -89,8 +89,26 @@ export const SKIN = {
 };
 export default SKIN;
 `);
+  fs.mkdirSync(path.join(dest, 'test'));
+  fs.writeFileSync(path.join(dest, 'test', 'skin.test.mjs'), skinTest(id, extendsId));
   return dest;
 }
+
+/** The test a skin-only world ships with: no skin lint, and the same layout as its parent. */
+export const skinTest = (id, parentId) => `// ${id} is a skin-only world: its skin has no lint and it lays out exactly like ${parentId} (docs/skins.md).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { resolveMod } from '../../../engine/index.js';
+import { buildFixture, layoutOf } from '../../../tools/test-support/skin-sig.mjs';
+
+test('${id}: the skin has no lint, and the world lays out exactly like ${parentId}', () => {
+  const mod = resolveMod('${id}'), parent = resolveMod('${parentId}');
+  assert.equal(mod.id, '${id}', 'the world is not registered: run npm run plugins');
+  assert.deepEqual(mod.lint.map(l => l.reason), [], 'fix these in skin.js');
+  assert.equal(mod.layoutId, parent.layoutId, 'not skin-only: index.js may declare only id, name, version, apiVersion, extends, skin and the parent features');
+  for (const name of ['citydemo', 'six-styles']) assert.deepEqual(layoutOf(buildFixture(name, { mod })), layoutOf(buildFixture(name, { mod: parent })), name);
+});
+`;
 
 /** Regenerates worlds/index.js (tools/plugins-index.mjs). Returns true when the file changed. */
 async function refreshIndex() {
