@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Village demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script type="importmap">{ "imports": { "#agentville/mod": "/engine/mod/public.js" } }</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #10243b; color: #e8eef5; font: 13px system-ui, sans-serif; }
+  #bar { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; gap: 12px; align-items: center; padding: 8px 12px; background: #0c1a2b; border-bottom: 1px solid #25405e; }
+  #bar button, #bar select { font: inherit; color: inherit; background: #17304d; border: 1px solid #2d4d72; border-radius: 4px; padding: 3px 8px; }
+  #bar label { display: flex; gap: 4px; align-items: center; }
+  #village { position: fixed; inset: 41px 0 0 0; overflow: hidden; }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  #labels div { position: absolute; white-space: nowrap; transform: translate(-50%, -100%); font: 11px system-ui, sans-serif; color: #fff; background: rgba(12, 26, 43, 0.85); padding: 1px 5px; border-radius: 3px; }
+  #labels .sign { font-weight: 700; font-size: 13px; border-bottom: 2px solid var(--accent, #3d7be0); }
+  #labels .cnt { margin-left: 6px; }
+  #labels .cnt i { font-style: normal; margin-left: 4px; }
+  #quiet-note { display: none; }
+  #err { position: fixed; bottom: 8px; left: 12px; z-index: 5; color: #ffb4b4; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <label>Fixture <select id="pick"></select></label>
+  <label><input type="checkbox" id="traffic"> Message traffic</label>
+  <button id="zoom-out" title="Zoom out">-</button>
+  <button id="zoom-reset" title="Reset zoom">Reset</button>
+  <button id="zoom-in" title="Zoom in">+</button>
+</div>
+<div id="village"><canvas id="cv"></canvas><div id="labels"></div><div id="quiet-note"></div></div>
+<div id="err"></div>
+<script type="module">
+import { createVillage } from '/index.js';
+import switchboard, { trafficEdges } from '/adapters/switchboard/index.js';
+import createTrafficOverlay from '/overlays/message-traffic/index.js';
+
+const SB = 'switchboard';
+const $ = id => document.getElementById(id);
+const showError = e => { $('err').textContent = String(e?.message || e); console.error(e); };
+let village = null, removeTraffic = null, edges = [], clockNow = Date.now();
+
+// One village per pick: a new canvas state is simplest, so the page reloads with ?pick=<name>.
+const params = new URLSearchParams(location.search);
+const names = await fetch('/demo/fixtures.json').then(r => r.json());
+const pick = $('pick');
+for (const n of names) pick.add(new Option(n, n));
+pick.add(new Option('Switchboard: fake roster', SB));
+const current = names.includes(params.get('pick')) || params.get('pick') === SB ? params.get('pick') : (names.includes('busy') ? 'busy' : names[0]);
+pick.value = current;
+pick.onchange = () => { params.set('pick', pick.value); params.delete('traffic'); location.search = params.toString(); };
+
+const json = url => fetch(url).then(r => (r.ok ? r.json() : Promise.reject(new Error(`${url}: HTTP ${r.status}`))));
+try {
+  let snapshot;
+  if (current === SB) {
+    const roster = await json('/adapters/switchboard/fixtures/fake-roster.json');
+    clockNow = roster.now;
+    snapshot = switchboard.toSnapshot(roster, { now: roster.now });
+    edges = trafficEdges(roster);
+  } else {
+    snapshot = await json(`/fixtures/engine/${current}.json`);
+    clockNow = snapshot.now ?? clockNow;
+  }
+  village = createVillage({ select() {}, activate() {} }, { clock: { now: () => clockNow } });
+  village.update(snapshot);
+} catch (e) { showError(e); }
+
+const overlay = createTrafficOverlay({ edges: () => edges });
+const box = $('traffic');
+const setTraffic = on => {
+  if (on && !removeTraffic && village) removeTraffic = village.addOverlay(overlay);
+  if (!on && removeTraffic) { removeTraffic(); removeTraffic = null; }
+};
+box.checked = params.has('traffic') ? params.get('traffic') === '1' : current === SB;
+box.onchange = () => setTraffic(box.checked);
+setTraffic(box.checked);
+</script>
+</body>
+</html>
