@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import adapter from '../index.js';
+import { fixturesIn, runAdapter } from '../../../tools/test-support/plugin-harness.mjs';
+
+const [sample] = fixturesIn(new URL('../fixtures', import.meta.url));
 
 test('interface', () => {
   assert.equal(typeof adapter.id, 'string');
@@ -8,12 +11,16 @@ test('interface', () => {
   assert.equal(typeof adapter.toSnapshot, 'function');
 });
 
-test('maps items to agents, deterministically', () => {
-  const input = { items: [{ id: 'a', group: 'g', busy: true }, { id: 'b' }] };
-  const v = adapter.toSnapshot(input, { now: 1 });
+test('the sample input gives a valid, deterministic snapshot', () => {
+  const r = runAdapter(adapter, sample.data);
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.view.agents.length, sample.data.items.length);
+});
+
+test('maps items to agents', () => {
+  const v = adapter.toSnapshot({ items: [{ id: 'a', group: 'g', busy: true }, { id: 'b' }] }, { now: 1 });
   assert.equal(v.byId.get('a').bucket, 'building');
   assert.equal(v.byId.get('b').bucket, 'resting');
-  assert.deepEqual(adapter.toSnapshot(input, { now: 1 }), v);
 });
 
 test('a bad input says what to fix', () => {

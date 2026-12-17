@@ -1,0 +1,8 @@
+{
+  "now": 1794484800000,
+  "items": [
+    { "id": "a1", "name": "Ada", "group": "web", "busy": true },
+    { "id": "a2", "name": "Ben", "group": "web" },
+    { "id": "a3", "name": "Cy", "group": "api", "busy": true }
+  ]
+}

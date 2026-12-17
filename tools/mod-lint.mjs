@@ -11,11 +11,13 @@
 //   M5 no clock or random                                           M6 only first-party mods may declare `ambient`
 //   M7 no fetch/XMLHttpRequest/WebSocket/localStorage/sessionStorage/indexedDB/document/window/navigator
 // Package rules:
-//   E1 engine/** never imports worlds/**, except engine/mod/registry.js importing worlds/index.js
+//   E1 engine/** never imports a plugin folder, except engine/mod/registry.js importing worlds/index.js
 //   L1 layers go one way: contract <- engine <- render <- host. A file never imports a layer above it.
 //   L2 an import across areas goes to the area's entry file (contract/index.js, engine/index.js, render/index.js, host/index.js)
 //   L3 adapters/<id>/ and overlays/<id>/ import only contract/index.js and their own files
 //   L4 plugins (worlds, adapters, overlays) never import each other
+// Which plugin folders get which rules comes from the kind table (tools/kinds.mjs, field `lint`): M1-M7 for a kind with
+// lint.mod (worlds), L3 for a kind with lint.contractOnly (adapters, overlays), E1's one exception from lint.engineImport.
 //   L5 the layers never import plugins, demo/, fixtures/, tools/ or compat/
 //   L6 layer files import no package and no node: module (the engine has no runtime dependencies)
 // Comments never count. JSDoc `import('...')` types live in comments, so they are allowed. Test files are not linted
@@ -23,6 +25,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { KINDS, kindOfFolder } from './kinds.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PUBLIC_SPEC = '#agentville/mod';
@@ -47,7 +50,12 @@ export const HOST_GLOBALS = /(?<![\w$.])(fetch|XMLHttpRequest|WebSocket|localSto
 /** The layers, lowest first. */
 export const LAYERS = ['contract', 'engine', 'render', 'host'];
 export const ENTRY = { contract: 'contract/index.js', engine: 'engine/index.js', render: 'render/index.js', host: 'host/index.js' };
-export const PLUGIN_AREAS = ['worlds', 'adapters', 'overlays'];
+export const PLUGIN_AREAS = KINDS.map(k => k.folder);
+/** Plugin folders judged by the mod rules M1-M7 (kind.lint.mod). */
+export const MOD_AREAS = KINDS.filter(k => k.lint.mod).map(k => k.folder);
+/** Plugin folders that may import only contract/index.js and their own files (kind.lint.contractOnly, rule L3). */
+export const CONTRACT_ONLY_AREAS = KINDS.filter(k => k.lint.contractOnly).map(k => k.folder);
+const isModArea = area => MOD_AREAS.includes(area);
 /** The ratchet looks at these (E2, tools/test/mod-ready-ratchet.test.mjs). render/art-classic and render/assets are
  *  Agentville's classic art, copied as is, so they are out of scope. */
 export const RATCHET_DIRS = ['engine', 'render'];
@@ -216,7 +224,7 @@ export function checkModImports(modDir, { root = ROOT, publicFile = path.join(ro
         continue;
       }
       const tr = rel(root, target);
-      if (PLUGIN_AREAS.some(a => a !== 'worlds' && tr.startsWith(a + '/'))) err(f, spec, 'L4', 'Plugins never import each other. Share data through the snapshot contract.');
+      if (PLUGIN_AREAS.some(a => !isModArea(a) && tr.startsWith(a + '/'))) err(f, spec, 'L4', 'Plugins never import each other. Share data through the snapshot contract.');
       else if (inside(siblings, target)) err(f, spec, 'M3', 'A mod never imports another mod. Share code with `extends` and ctx.parent.');
       else err(f, spec, 'M1', "A mod imports only its own files and '#agentville/mod'. Move the code into your folder or use the public barrel.");
     }
@@ -224,8 +232,8 @@ export function checkModImports(modDir, { root = ROOT, publicFile = path.join(ro
   return { errors };
 }
 
-/** Every worlds/<id> folder (including `_template`). */
-export function modDirs(root = ROOT, area = 'worlds') {
+/** Every <area>/<id> folder (including `_template`); the default area is the mod kind's folder, worlds/. */
+export function modDirs(root = ROOT, area = MOD_AREAS[0]) {
   const dir = path.join(root, area);
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => path.join(dir, e.name)).sort();
@@ -254,19 +262,22 @@ function areaFiles(root, dir) {
   return listFiles(path.join(root, dir)).filter(f => !isTestFile(rel(root, f)));
 }
 
-/** E1: nothing under engine/** imports worlds/**, except mod/registry.js -> worlds/index.js. */
+/** E1: nothing under engine/** imports a plugin folder, except kind.lint.engineImport -> <folder>/index.js
+ *  (engine/mod/registry.js -> worlds/index.js). */
 export function checkEngineImports(root = ROOT) {
   const errors = [];
-  const worldsDir = path.join(root, 'worlds');
-  const registry = path.join(root, 'engine/mod/registry.js');
-  const index = path.join(worldsDir, 'index.js');
+  const kinds = KINDS.map(k => ({ k, dir: path.join(root, k.folder), via: k.lint.engineImport && path.join(root, k.lint.engineImport) }));
   for (const f of areaFiles(root, 'engine')) {
     for (const spec of specifiers(fs.readFileSync(f, 'utf8'))) {
       if (!/^\.{1,2}\//.test(spec)) continue;
       const target = resolveFile(f, spec);
-      if (!inside(worldsDir, target)) continue;
-      if (f === registry && target === index) continue;
-      errors.push({ file: rel(root, f), spec, rule: 'E1', fix: 'The engine knows no world. Only engine/mod/registry.js may import worlds/index.js; pass anything else in through the mod API.' });
+      const hit = kinds.find(x => inside(x.dir, target));
+      if (!hit) continue;
+      if (f === hit.via && target === path.join(hit.dir, 'index.js')) continue;
+      const fix = hit.via
+        ? `The engine knows no ${hit.k.kind}. Only ${hit.k.lint.engineImport} may import ${hit.k.folder}/index.js; pass anything else in through the mod API.`
+        : `The engine knows no ${hit.k.kind}. A host passes ${hit.k.folder} in; the engine never imports ${hit.k.folder}/.`;
+      errors.push({ file: rel(root, f), spec, rule: 'E1', fix });
     }
   }
   return { errors };
@@ -285,8 +296,7 @@ export function checkLayerImports(root = ROOT) {
   const errors = [];
   const files = [
     ...LAYERS.flatMap(l => areaFiles(root, l)),
-    ...['adapters', 'overlays'].flatMap(a => areaFiles(root, a)),
-    ...areaFiles(root, 'worlds'),
+    ...PLUGIN_AREAS.flatMap(a => areaFiles(root, a)),
     ...areaFiles(root, 'demo'),
     ...(fs.existsSync(path.join(root, 'index.js')) ? [path.join(root, 'index.js')] : []),
   ];
@@ -299,7 +309,7 @@ export function checkLayerImports(root = ROOT) {
     for (const spec of specifiers(fs.readFileSync(f, 'utf8'))) {
       if (!/^\.{1,2}\//.test(spec)) {
         if (from.kind === 'layer' && !(from.name === 'engine' && spec === PUBLIC_SPEC)) err(spec, 'L6', `${from.name}/ imports no package and no node: module (it runs in the browser with no dependencies). Remove ${spec}.`);
-        else if (from.kind === 'plugin' && from.area !== 'worlds') err(spec, 'L3', `${from.area}/${from.id}/ imports only contract/index.js and its own files. Remove ${spec}.`);
+        else if (from.kind === 'plugin' && CONTRACT_ONLY_AREAS.includes(from.area)) err(spec, 'L3', `${from.area}/${from.id}/ imports only contract/index.js and its own files. Remove ${spec}.`);
         continue; // worlds: M2 owns bare specifiers
       }
       const target = resolveFile(f, spec);
@@ -307,13 +317,13 @@ export function checkLayerImports(root = ROOT) {
       const tr = rel(root, target);
       const to = areaOf(tr);
       if (from.kind === 'plugin' && to.name === from.name) continue;
-      if (from.kind === 'plugin' && from.area === 'worlds') {
-        if (to.kind === 'plugin' && to.area !== 'worlds') err(spec, 'L4', 'Plugins never import each other. Share data through the snapshot contract.');
+      if (from.kind === 'plugin' && isModArea(from.area)) {
+        if (to.kind === 'plugin' && !isModArea(to.area)) err(spec, 'L4', 'Plugins never import each other. Share data through the snapshot contract.');
         continue; // the rest is M1/M3
       }
       if (from.kind === 'plugin') { // adapters, overlays
         if (to.kind === 'plugin' || to.kind === 'plugin-index') err(spec, 'L4', 'Plugins never import each other. Share data through the snapshot contract.');
-        else if (tr !== ENTRY.contract) err(spec, 'L3', `${from.area}/${from.id}/ imports only contract/index.js and its own files: import '${rel(path.dirname(f), path.join(root, ENTRY.contract))}'.`);
+        else if (CONTRACT_ONLY_AREAS.includes(from.area) && tr !== ENTRY.contract) err(spec, 'L3', `${from.area}/${from.id}/ imports only contract/index.js and its own files: import '${rel(path.dirname(f), path.join(root, ENTRY.contract))}'.`);
         continue;
       }
       if (from.kind === 'layer') {
@@ -358,11 +368,30 @@ export function countWorldWords(root = ROOT) {
 
 export function lintAll(root = ROOT, ids = null) {
   const errors = [...checkEngineImports(root).errors, ...checkLayerImports(root).errors];
-  for (const d of modDirs(root)) {
-    if (ids && !ids.includes(path.basename(d))) continue;
-    errors.push(...checkModImports(d, { root }).errors);
+  for (const area of MOD_AREAS) {
+    for (const d of modDirs(root, area)) {
+      if (ids && !ids.includes(path.basename(d))) continue;
+      errors.push(...checkModImports(d, { root }).errors);
+    }
   }
   return { errors };
+}
+
+/**
+ * The boundary lint of one plugin folder (<folder>/<id>/ of a kind in tools/kinds.mjs): the mod rules when the kind has
+ * lint.mod, and every L rule error in that folder. Duplicates (an L4 both rule sets find) count once.
+ */
+export function lintPlugin(folder, id, root = ROOT) {
+  const kind = kindOfFolder(folder);
+  if (!kind) throw new Error(`lintPlugin: ${folder}/ is not a plugin folder (tools/kinds.mjs): ${PLUGIN_AREAS.join(', ')}`);
+  const dir = path.join(root, folder, id);
+  const own = `${folder}/${id}/`;
+  const errors = [
+    ...(kind.lint.mod ? checkModImports(dir, { root }).errors : []),
+    ...checkLayerImports(root).errors.filter(e => e.file.startsWith(own)),
+  ];
+  const seen = new Set();
+  return { errors: errors.filter(e => { const k = `${e.rule} ${e.file} ${e.spec}`; return seen.has(k) ? false : (seen.add(k), true); }) };
 }
 
 export function formatErrors(errors) {

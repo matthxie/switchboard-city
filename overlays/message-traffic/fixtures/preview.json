@@ -1,0 +1,9 @@
+{
+  "fixtures": ["switchboard-roster"],
+  "options": {
+    "edges": [
+      { "from": "sb:eng-south:test-sweep", "to": "sb:eng-north:api-refactor" },
+      { "from": "sb:eng-west:cache-tune", "to": "sb:eng-south:web-polish" }
+    ]
+  }
+}

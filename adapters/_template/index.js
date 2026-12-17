@@ -1,4 +1,5 @@
-// Template adapter. `npm run new-adapter <id>` copies this folder and replaces __ID__ with the new id.
+// Template adapter. `npm run new -- adapter <id>` copies this folder and writes your id in place of the template id.
+// fixtures/sample.json is a sample input: `npm run plugin -- check adapter <id>` and `npm run preview -- adapter <id>` run on it.
 // Pure: same input, same output. Take `now` as an argument; do not read the clock or use Math.random.
 import { toSnapshotView } from '../../contract/index.js';
 

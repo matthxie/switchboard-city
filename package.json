@@ -40,12 +40,15 @@
     "test:visual": "node tools/visual/run.mjs",
     "goldens:update": "node tools/visual/run.mjs --update",
     "render": "node tools/render/cli.mjs",
-    "skin": "node tools/skin/cli.mjs",
-    "gallery": "node tools/gallery/cli.mjs",
+    "new": "node tools/plugin.mjs new",
+    "plugin": "node tools/plugin.mjs",
+    "preview": "node tools/plugin.mjs preview",
+    "skin": "node tools/plugin.mjs preview world",
+    "gallery": "node tools/plugin.mjs preview gallery",
     "lint:boundary": "node tools/mod-lint.mjs",
     "check": "node tools/check.mjs",
     "demo": "node demo/serve.mjs",
-    "new-adapter": "node scripts/new-adapter.mjs",
+    "new-adapter": "node tools/plugin.mjs new adapter",
     "mod": "node tools/mod.mjs"
   },
   "devDependencies": {

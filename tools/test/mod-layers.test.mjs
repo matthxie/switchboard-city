@@ -85,6 +85,13 @@ test('E1: only engine/mod/registry.js may import worlds/index.js', () => {
   });
 });
 
+test('E1 covers every plugin kind of tools/kinds.mjs: the engine imports no adapter or overlay, not even an index', () => {
+  withPkg({ 'engine/a.js': "import a from '../adapters/x/index.js';", 'engine/mod/registry.js': "import o from '../../overlays/index.js';" }, root => {
+    assert.deepEqual(rulesOf(root, checkEngineImports), ['E1 engine/a.js', 'E1 engine/mod/registry.js']);
+    assert.match(checkEngineImports(root).errors[0].fix, /The engine knows no adapter/);
+  });
+});
+
 test('L6: layer files import no package and no node: module', () => {
   withPkg({ 'render/n.js': "import fs from 'node:fs';", 'host/p.js': "import x from 'lodash';", 'engine/ok.js': "import { X } from './core/x.js';" }, root => {
     assert.deepEqual(rulesOf(root), ['L6 host/p.js', 'L6 render/n.js']);

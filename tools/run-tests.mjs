@@ -26,14 +26,27 @@ export function findTests(args = [], root = ROOT) {
   return { files: [...files].map(f => path.relative(root, f).split(path.sep).join('/')).sort(), missing };
 }
 
+/**
+ * Runs the tests of the given folders and files with node --test. Returns { files, missing, status, output, summary }:
+ * status 0 when there is nothing to run. quiet: capture the output (summary: "N pass, M fail") instead of printing it.
+ */
+export function runTests(targets = [], { root = ROOT, quiet = false, regenerate = true } = {}) {
+  const { files, missing } = findTests(targets, root);
+  if (!files.length) return { files, missing, status: 0, output: '', summary: 'no tests' };
+  if (regenerate) writeIndexes(root);
+  const r = spawnSync(process.execPath, ['--test', ...files], { cwd: root, encoding: 'utf8', stdio: quiet ? 'pipe' : 'inherit' });
+  const output = quiet ? `${r.stdout}${r.stderr}` : '';
+  const count = k => (output.match(new RegExp(`^\\S+ ${k} (\\d+)$`, 'm')) || [])[1];
+  const summary = quiet ? `${count('pass') ?? '?'} pass, ${count('fail') ?? '?'} fail` : '';
+  return { files, missing, status: r.status ?? 1, output, summary };
+}
+
 function main(argv) {
   const { files, missing } = findTests(argv);
   if (missing.length) { console.error(`run-tests: no such folder or file: ${missing.join(', ')}`); return 2; }
   if (!files.length) { console.error(`run-tests: no *.test.mjs under ${argv.length ? argv.join(', ') : DEFAULT_DIRS.join(' ')}`); return 1; }
-  writeIndexes(ROOT);
   console.log(`run-tests: ${files.length} test file(s)\n${files.map(f => `  ${f}`).join('\n')}\n`);
-  const r = spawnSync(process.execPath, ['--test', ...files], { cwd: ROOT, stdio: 'inherit' });
-  return r.status ?? 1;
+  return runTests(argv).status;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));
