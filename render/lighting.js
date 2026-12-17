@@ -35,9 +35,9 @@ export function duskOf(t) {
   return 0;
 }
 /** Veil colour (drawn source-over at VEIL_ALPHA * night, as classic): deep blue; a touch of warmth while dusk is under way. */
-export function veilColor(night, dusk = 0) {
+export function veilColor(night, dusk = 0, veil = VEIL_RGB) {
   const warm = [60, 34, 40], w = clamp01(dusk) * 0.5 * (1 - Math.abs(night - 0.5));
-  const c = VEIL_RGB.map((v, i) => Math.round(lerp(v, warm[i], w)));
+  const c = veil.map((v, i) => Math.round(lerp(v, warm[i], w)));
   return `rgba(${c.join(',')},${(VEIL_ALPHA * clamp01(night)).toFixed(3)})`;
 }
 
@@ -50,9 +50,12 @@ function defaultCanvas(w, h) {
  * @param {{ world: object, createCanvas?: (w:number,h:number)=>any,
  *   lightsFor?: (obj:object)=>object|object[]|null,       // extra light data per object (mod field `light`)
  *   statusOf?: (homeId:string)=>string|undefined,         // status of the agent living in this home object; 'resting' lights the windows
- *   lampModels?: Record<string, {r,warm,flicker,dy}>, maxPools?: number }} opts
+ *   lampModels?: Record<string, {r,warm,flicker,dy}>, maxPools?: number, tint?: { veil?: string, glow?: string } }} opts
  */
-export function createLighting({ world, createCanvas = defaultCanvas, lightsFor, statusOf, lampModels = DEFAULT_LAMPS, maxPools = MAX_POOLS } = {}) {
+export function createLighting({ world, createCanvas = defaultCanvas, lightsFor, statusOf, lampModels = DEFAULT_LAMPS, maxPools = MAX_POOLS, tint = null } = {}) {
+  // the world skin's `light` (docs/skins.md): the night veil colour and the warm glow colour, '#rrggbb'
+  const rgbOr = (c, d) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)) : d);
+  const VEIL = rgbOr(tint?.veil, VEIL_RGB), GLOW = rgbOr(tint?.glow, [255, 170, 70]).join(',');
   let night = 0, dusk = 0, frame = 0, lastSig = null, lastKey = '';
   let map = null, glow = null, mctx = null, gctx = null;
 
@@ -142,7 +145,7 @@ export function createLighting({ world, createCanvas = defaultCanvas, lightsFor,
     const k = z / LIGHTMAP_SCALE, flick = frame / 4;
     mctx.globalCompositeOperation = 'source-over';
     mctx.clearRect?.(0, 0, lw, lh);
-    mctx.fillStyle = veilColor(night, dusk);
+    mctx.fillStyle = veilColor(night, dusk, VEIL);
     mctx.fillRect(0, 0, lw, lh);
     gctx.globalCompositeOperation = 'source-over';
     gctx.clearRect?.(0, 0, lw, lh);
@@ -159,7 +162,7 @@ export function createLighting({ world, createCanvas = defaultCanvas, lightsFor,
       gctx.globalCompositeOperation = 'lighter';
       const w = gctx.createRadialGradient(x, y, 0, x, y, r * 0.65);
       const a = 0.24 * f * (l.warm ?? 1);
-      w.addColorStop(0, `rgba(255,170,70,${a})`); w.addColorStop(1, 'rgba(255,170,70,0)');
+      w.addColorStop(0, `rgba(${GLOW},${a})`); w.addColorStop(1, `rgba(${GLOW},0)`);
       gctx.fillStyle = w; gctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
     mctx.globalCompositeOperation = 'source-over'; gctx.globalCompositeOperation = 'source-over';

@@ -15,13 +15,14 @@ import { validateLots } from '../mod/validate.js';
 import { growthRoom, anchoredRect, nearRect } from './room.js';
 import { retire, retiredOf, capOf } from './prune.js';
 import { FIT_VERSION, FIT_DEFAULTS, compactOn, pickSmaller, lowClock, shrinkTarget } from './fit.js';
+import { skinFor } from '../mod/registry.js';
 
 const DAY = 864e5;
 const RANK_KEYS = ['L', 'M', 'S'];
 
 /** A ModCtx for a project when the caller (the registry) gives none: tests and headless tools. */
 export function localCtx(mod, projectKey, { seed = 0, now = 0, forcedTier = null, forcedStyle = null } = {}) {
-  return { rng: s => streamFor(seed, mod?.id ?? '', projectKey, s), hash, time: { now }, forcedTier, forcedStyle, parent: null };
+  return { rng: s => streamFor(seed, mod?.id ?? '', projectKey, s), hash, time: { now }, forcedTier, forcedStyle, skin: mod?.skin ?? null, parent: null };
 }
 
 // classic: planFor — plans are pure in (tier, seed, capacity, crowns, style, ranks). Memoised per mod id (LRU).
@@ -174,7 +175,10 @@ export function runRules(input, persisted, mod, { now, seed, forcedTier = null, 
     let cap = H.capacity(tier, want, ctx);
     if (b && b.tier === tier && b.cap > cap) cap = b.cap; // classic: capacity only grows within a tier (fit.js may shrink it)
     const crowns = H.crowns ? H.crowns(project, here, ctx) : 1;
-    const style = H.style ? H.style(name, { ...ctx, tier }, project.preset) : { key: '' };
+    // A skin per project (docs/skins.md): project.world names the world whose skin draws this project. Only the style hook
+    // (a look hook) sees it; the layout stays the page world's. skinWorld is recorded for the renderer (ground colours).
+    const own = skinFor(mod, project.world);
+    const style = H.style ? H.style(name, own ? { ...ctx, tier, skin: own.skin } : { ...ctx, tier }, project.preset) : { key: '' };
     const ranks = { L: 0, M: 0, S: 0 };
     for (const r of lots) if (RANK_KEYS.includes(r.rank)) ranks[r.rank]++;
     // M6 nested growth: the plan grows from the one this block drew last (its chain), so a re-plan only adds.
@@ -241,7 +245,7 @@ export function runRules(input, persisted, mod, { now, seed, forcedTier = null, 
       const r = anchoredRect(b, plan);
       if (!obs.some(o => nearRect(r, o, layout.gap))) grownTo.set(name, r);   // it will stand there (else it moves: unknown)
     }
-    projects[name] = { growth, gt, tier, need, cap, crowns, style, lots, ranks, plan, ...(prune ? { prune } : {}), ...(fit ? { fit } : {}), ...(low ? { low } : {}), ...(avoid ? { avoid } : {}) };
+    projects[name] = { growth, gt, tier, need, cap, crowns, style, lots, ranks, plan, ...(own ? { skinWorld: own.id } : {}), ...(prune ? { prune } : {}), ...(fit ? { fit } : {}), ...(low ? { low } : {}), ...(avoid ? { avoid } : {}) };
   }
   return { projects, lint };
 }

@@ -100,12 +100,12 @@ export function planSettlements(input, persisted, mod, { now, seed, forcedTier =
     const prsCompat = requests.filter(r => r.owner === 'pr').map(r => ({ id: String(r.pr ?? r.item.slice(3)).replace(/^.*#/, ''), live: !!r.building }));
     const { tier, gt, need, cap, crowns, style, growth, plan } = R;
     // size to fit (fit.js): R.fit = this rebuild's compaction or shrink, R.low = the surplus clock to persist
-    return { name, tier, gt, need, cap, crowns, style, growth, busy, requests, homes, prs: prsCompat, plan, ...(R.fit ? { fit: R.fit } : {}), ...(R.low ? { low: R.low } : {}), ...(R.avoid ? { avoid: R.avoid } : {}) };
+    return { name, tier, gt, need, cap, crowns, style, growth, busy, requests, homes, prs: prsCompat, plan, ...(R.fit ? { fit: R.fit } : {}), ...(R.low ? { low: R.low } : {}), ...(R.avoid ? { avoid: R.avoid } : {}), ...(R.skinWorld ? { skinWorld: R.skinWorld } : {}) };
   });
   // placeBlocks asks planFor(...) positionally: hand it this rebuild's plans so no hook runs a second time
   const items = settlements.flatMap(s => s.requests.map(r => (r.owner === 'home' ? `${r.item}:${r.rank}` : `${r.item}:${r.building ? 1 : 0}`)));
   // a city whose surplus clock runs carries a 1 (so the rebuild that starts the clock saves it; fit.js)
-  return { settlements, sig: JSON.stringify([settlements.map(s => (s.low ? [s.name, s.tier, s.cap, s.crowns, s.style?.key, 1] : [s.name, s.tier, s.cap, s.crowns, s.style?.key])), items]) };
+  return { settlements, sig: JSON.stringify([settlements.map(s => { const k = [s.name, s.tier, s.cap, s.crowns, s.style?.key]; if (s.low) k.push(1); if (s.skinWorld) k.push(s.skinWorld); return k; }), items]) };
 }
 
 // ---------------- classic: layout() up to placeVillage (block placement: engine mechanism) ----------------

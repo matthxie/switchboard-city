@@ -19,7 +19,8 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *    role: 'boss'|'lead'|'worker'|'sub', crown: boolean, important: boolean, stopped: boolean,
  *    harness: 'claude'|'codex'|'other', since: number, lastActive: number, prs: string[] }>,
  *  projects: Array<{ key: string, name: string, accent: string,
- *    stats: { prsEver: number, prsLive: number, agentsEver: number, agentsNow: number, transcriptMB: number } }>,
+ *    stats: { prsEver: number, prsLive: number, agentsEver: number, agentsNow: number, transcriptMB: number },
+ *    world?: string }>,                             // additive (contract 1.1): the world whose skin draws this project (looks only)
  *  prs: Array<{ id: string, project: string, number: number, title: string,
  *    state: 'building'|'loading'|'merged'|'closed', checks: { passed: number, failed: number, pending: number },
  *    review: null|'approved'|'changes'|'pending', size: { additions: number, deletions: number, files: number },
@@ -69,6 +70,8 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *  time: { now: number },
  *  forcedTier: number|null, forcedStyle: number|null,   // dev params (?citytier, ?citystyle)
  *  parent: object|null,                      // the extended mod's hooks
+ *  skin: SkinDecl|null,                      // additive (skins): the look data; hooks.style gets the project's own skin
+ *                                            // when its snapshot project names another world. Layout hooks must not read it.
  *  api: { version: number, has: (feature: string) => boolean },   // has(f) = FEATURES.includes(f)
  * }} ModCtx
  */
@@ -171,9 +174,23 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *  venues?: Record<string, VenueDef>,        // data key, deep-merged and frozen
  *  behaviour?: object, represent?: object,  // data keys, deep-merged and frozen (represent.pr per state)
  *  persist: PersistDecl|null,                // the top mod's own; never inherited
+ *  skin: SkinDecl|null, skinRoot: string|null,   // additive (skins): the merged, frozen look data; the world whose look code reads it
  *  parentHooks: ModHooks,                    // the extended mod's resolved hooks (ctx.parent)
  *  lint: Array<{ kind: string, mod: string, reason: string }>,   // problems in the top mod's own data (terrain classes)
  * }} ResolvedMod
+ */
+
+/** @typedef {Record<string, any> & {
+ *  terrain?: Record<string, string>,   // ENGINE: flat ground colour per terrain type name
+ *  classes?: Record<string, string>,   // ENGINE: colour per terrain class name
+ *  sea?: string,                       // ENGINE: the open sea (the renderer clear colour)
+ *  light?: { veil?: string, glow?: string },   // ENGINE: the night veil and the warm lamp glow
+ *  tint?: { toward: string, amount: number },  // a child skin only: mix every inherited colour toward `toward` first
+ * }} SkinDecl
+ *  A world's look (docs/skins.md, engine/mod/kit/skin.js): plain data, colours '#rrggbb'. The keys marked ENGINE are read
+ *  by the renderer; every other key is the world's own and is read only by its look code (hooks.style, actors.lookOf,
+ *  ground.renderTile, events) through ctx.skin / nb.skin. Layout hooks never read it. Merges along `extends` (objects key by
+ *  key, arrays replace); not frozen until resolved. Additive to API v1.
  */
 
 /** Hook names the MOD0 engine calls. */

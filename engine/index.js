@@ -9,7 +9,7 @@ export { drainSliced, drainSync } from './core/slices.js';
 export { API_VERSION, DOLL_SIZE } from './mod/api.js';
 export * as ARTVIEW from './mod/art-view.js';
 export { createInputReuse, toWorldInput } from './mod/input.js';
-export { DEFAULT_MOD, listMods, modCtx, resolveMod, registerWorlds, registryLint } from './mod/registry.js';
+export { DEFAULT_MOD, listMods, modCtx, resolveMod, registerWorlds, registryLint, skinFor, worldSkin } from './mod/registry.js';
 export { createNav } from './nav/index.js';
 export { ANIMS } from './sim/actor.js';
 export * as ACTOR from './sim/actor.js';

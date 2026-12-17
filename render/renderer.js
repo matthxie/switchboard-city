@@ -305,7 +305,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     // lighting keeps no per-world state the renderer relies on (draw passes the visible objects): one per renderer, so its
     // lightmap canvases and light-list memo survive rebuilds
     // parity: night.veil-light-pools
-    lighting ||= D.createLighting({ world: w, statusOf: id => agentStatus.get(String(id)), lightsFor: mod?.lightsFor });
+    lighting ||= D.createLighting({ world: w, statusOf: id => agentStatus.get(String(id)), lightsFor: mod?.lightsFor, tint: mod?.skin?.light });
     xray = D.createXray({ world: w });
   }
   // chunkOf's exact return shape is not fixed in COMMON.md; accept {cx,cy}, [cx,cy], or fall back to our own math.
@@ -518,7 +518,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     return { minX: Math.floor(Math.min(...cs.map(c => c.tx)) / CHUNK) - 1, maxX: Math.floor(Math.max(...cs.map(c => c.tx)) / CHUNK) + 1,
       minY: Math.floor(Math.min(...cs.map(c => c.ty)) / CHUNK) - 1, maxY: Math.floor(Math.max(...cs.map(c => c.ty)) / CHUNK) + 1 };
   }
-  const SEA = () => mod?.sea?.color ?? mod?.terrain?.sea?.color ?? '#2b6f9c';
+  const SEA = () => mod?.skin?.sea ?? mod?.sea?.color ?? mod?.terrain?.sea?.color ?? '#2b6f9c';
 
   // ---- draw
   function draw(frame) {
