@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import pixelmatch from 'pixelmatch';
 import { openRenderer, pickFrame, readJson } from '../render/render.mjs';
+import { viewToSource } from '../test-support/plugin-harness.mjs';
 
 const require = createRequire(import.meta.url);
 const { PNG } = require('pngjs');
@@ -43,8 +44,7 @@ export async function loadScene(scene) {
   const a = index[scene.adapter];
   if (typeof a?.toSnapshot !== 'function') throw new Error(`adapters/${scene.adapter}: no toSnapshot(input, opts) export (see adapters/README.md) for ${path.relative(ROOT, scene.file)}`);
   // a SnapshotView holds a Map (byId); the page gets plain JSON, so send it back as a SnapshotSource
-  const { byId, quiet, v, ...view } = a.toSnapshot(data, { now: data.now ?? 1794484800000 });
-  return { ...view, everyone: [...byId.values()] };
+  return viewToSource(a.toSnapshot(data, { now: data.now ?? 1794484800000 }));
 }
 
 /** { pixels, diff } between two PNG buffers; pixels is Infinity when the sizes differ. */

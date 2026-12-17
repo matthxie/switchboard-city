@@ -1,6 +1,9 @@
+// tools/preview/lib.mjs (npm run preview, and its presets npm run skin and npm run gallery): the pure parts, no browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PNG, parseSkinArgs, chooseBase, skinFiles, composeSideBySide, skinPage, listScenes, pickScenes, GAP } from '../skin/lib.mjs';
+import { PNG, parsePreviewArgs, previewFiles, composeSideBySide, previewPage, galleryPage, galleryFile, listScenes, pickScenes, applied, galleryRows, GAP } from '../preview/lib.mjs';
+import { chooseBase } from '../plugins/world.mjs';
+import { getKind } from '../kinds.mjs';
 
 const mods = [
   { id: 'agentville.base', extends: null },
@@ -8,19 +11,26 @@ const mods = [
   { id: 'acme.dusk', extends: 'agentville.fantasy' },
   { id: 'acme.solo', extends: null },
 ];
+const parse = argv => parsePreviewArgs(argv, undefined, {});
 
-test('parseSkinArgs: defaults, options and errors', () => {
-  assert.deepEqual(parseSkinArgs(['acme.dusk']), { world: 'acme.dusk', fixtures: null, zoom: 1, base: null });
-  assert.deepEqual(parseSkinArgs(['acme.dusk', '--fixtures', 'busy,harbour-6', '--zoom', '0.25', '--base', 'agentville.base']),
-    { world: 'acme.dusk', fixtures: ['busy', 'harbour-6'], zoom: 0.25, base: 'agentville.base' });
-  assert.throws(() => parseSkinArgs([]), /usage/);
-  assert.throws(() => parseSkinArgs(['a', 'b']), /usage/);
-  assert.throws(() => parseSkinArgs(['a', '--zoom', '3']), /--zoom must be one of/);
-  assert.throws(() => parseSkinArgs(['a', '--nope', '1']), /unknown option/);
-  assert.throws(() => parseSkinArgs(['a', '--zoom']), /needs a value/);
+test('parsePreviewArgs: kind and id, options, gallery, errors', () => {
+  assert.deepEqual(parse(['world', 'acme.dusk']), { mode: 'plugin', kind: 'world', id: 'acme.dusk', fixtures: null, zoom: 1, base: null });
+  assert.deepEqual(parse(['worlds', 'acme.dusk', '--fixtures', 'busy,harbour-6', '--zoom', '0.25', '--base', 'agentville.base']),
+    { mode: 'plugin', kind: 'world', id: 'acme.dusk', fixtures: ['busy', 'harbour-6'], zoom: 0.25, base: 'agentville.base' });
+  assert.deepEqual(parse(['overlay', 'message-traffic']).kind, 'overlay');
+  assert.deepEqual(parse(['gallery']), { mode: 'gallery', zoom: 0.5 });
+  assert.deepEqual(parse(['gallery', '--zoom', '0.25']), { mode: 'gallery', zoom: 0.25 });
+  assert.throws(() => parse([]), /usage/);
+  assert.throws(() => parse(['world']), /usage/);
+  assert.throws(() => parse(['world', 'a', 'b']), /usage/);
+  assert.throws(() => parse(['skins', 'a']), /unknown kind "skins"; kinds: world, adapter, overlay/);
+  assert.throws(() => parse(['world', 'a', '--zoom', '3']), /--zoom must be one of/);
+  assert.throws(() => parse(['world', 'a', '--nope', '1']), /unknown option/);
+  assert.throws(() => parse(['world', 'a', '--zoom']), /needs a value/);
+  assert.throws(() => parse(['gallery', '--base', 'x']), /gallery takes only --zoom/);
 });
 
-test('chooseBase: parent, fallback, request, unknown', () => {
+test('chooseBase (world): parent, fallback, request, unknown', () => {
   assert.equal(chooseBase('acme.dusk', mods), 'agentville.fantasy');
   assert.equal(chooseBase('agentville.fantasy', mods), 'agentville.base');
   assert.equal(chooseBase('acme.solo', mods), 'agentville.fantasy');
@@ -30,9 +40,39 @@ test('chooseBase: parent, fallback, request, unknown', () => {
   assert.throws(() => chooseBase('acme.dusk', mods, 'nope'), /unknown world "nope"/);
 });
 
-test('skinFiles: names', () => {
-  assert.deepEqual(skinFiles('busy', 1), { world: 'busy-1.png', base: 'busy-1.base.png', diff: 'busy-1.diff.png', side: 'busy-1.side.png' });
-  assert.equal(skinFiles('a/b', 0.25).side, 'a_b-0.25.side.png');
+test('preview plans: a world vs its parent, an overlay vs no overlay, an adapter on its own samples', async () => {
+  const w = await getKind('world').previewPlan('agentville.dusk');
+  assert.deepEqual(w.variant, { world: 'agentville.dusk' });
+  assert.deepEqual(w.base, { label: 'agentville.fantasy', render: { world: 'agentville.fantasy' } });
+  const o = await getKind('overlay').previewPlan('message-traffic');
+  assert.equal(o.variant.overlays[0].id, 'message-traffic');
+  assert.equal(o.variant.overlays[0].options.edges.length, 2);
+  assert.deepEqual(o.base.render, {});
+  assert.deepEqual(o.fixtures, ['switchboard-roster']);
+  const a = await getKind('adapter').previewPlan('switchboard');
+  assert.equal(a.base, null);
+  assert.deepEqual(a.scenes.map(s => s.name), ['fake-roster']);
+  const src = await a.scenes[0].load();
+  assert.equal(src.agents.length, 9);
+  assert.ok(Array.isArray(src.everyone));
+});
+
+test('gallery rows: every world and every overlay, no adapter', async () => {
+  const labels = (await galleryRows()).map(r => r.label);
+  for (const l of ['world agentville.base', 'world agentville.dusk', 'world agentville.fantasy', 'overlay message-traffic']) assert.ok(labels.includes(l), l);
+  assert.ok(!labels.some(l => l.startsWith('adapter ')));
+});
+
+test('applied: a render that asked for overlays must report them', () => {
+  assert.equal(applied({ world: 'x' }, {}), true);
+  assert.equal(applied({ overlays: [{ id: 'o' }] }, {}), false);
+  assert.equal(applied({ overlays: [{ id: 'o' }] }, { overlays: ['o'] }), true);
+});
+
+test('previewFiles and galleryFile: names', () => {
+  assert.deepEqual(previewFiles('busy', 1), { plugin: 'busy-1.png', base: 'busy-1.base.png', diff: 'busy-1.diff.png', side: 'busy-1.side.png' });
+  assert.equal(previewFiles('a/b', 0.25).side, 'a_b-0.25.side.png');
+  assert.equal(galleryFile('world agentville.base', 'busy', 0.25), 'img/world_agentville.base/busy-0.25.png');
 });
 
 test('listScenes and pickScenes: real fixtures, no layout file, unknown name fails', () => {
@@ -66,11 +106,11 @@ test('composeSideBySide: three tiny PNGs, a gap, a blank slot, deterministic', (
   assert.throws(() => composeSideBySide([null]), /no image/);
 });
 
-test('skinPage: lists each fixture with its pixel count, escapes text', () => {
-  const html = skinPage({ world: 'acme.dusk', base: 'agentville.fantasy', zoom: 1, results: [
-    { fixture: 'busy', pixels: 1234, files: skinFiles('busy', 1) },
-    { fixture: 'a<b', pixels: 0, files: skinFiles('a<b', 1) },
-    { fixture: 'big', pixels: Infinity, note: 'size 1x1, golden 2x2', files: skinFiles('big', 1) },
+test('previewPage: lists each fixture with its pixel count, escapes text', () => {
+  const html = previewPage({ kind: 'world', id: 'acme.dusk', base: 'agentville.fantasy', zoom: 1, results: [
+    { fixture: 'busy', pixels: 1234, files: previewFiles('busy', 1) },
+    { fixture: 'a<b', pixels: 0, files: previewFiles('a<b', 1) },
+    { fixture: 'big', pixels: Infinity, note: 'size 1x1, golden 2x2', files: previewFiles('big', 1) },
   ] });
   assert.match(html, /1234 pixels differ/);
   assert.match(html, /0 pixels differ/);
@@ -80,8 +120,23 @@ test('skinPage: lists each fixture with its pixel count, escapes text', () => {
   assert.equal((html.match(/<img /g) || []).length, 3);
 });
 
-test('skinPage: a failed fixture shows its error and no image', () => {
-  const html = skinPage({ world: 'w', base: 'b', zoom: 1, results: [{ fixture: 'stress', error: 'w: not settled', files: skinFiles('stress', 1) }] });
+test('previewPage: a failed fixture shows its error and no image; no base shows the render only', () => {
+  const html = previewPage({ kind: 'world', id: 'w', base: 'b', zoom: 1, results: [{ fixture: 'stress', error: 'w: not settled', files: previewFiles('stress', 1) }] });
   assert.match(html, /render failed: w: not settled/);
   assert.equal((html.match(/<img /g) || []).length, 0);
+  const solo = previewPage({ kind: 'adapter', id: 'sb', base: null, zoom: 1, results: [{ fixture: 'roster', files: previewFiles('roster', 1) }] });
+  assert.match(solo, /src="roster-1\.png"/);
+  assert.ok(!/pixels differ|\.side\.png/.test(solo));
+});
+
+test('galleryPage: a row per plugin, a column per fixture, one image per cell; a missing cell stays empty', () => {
+  const rows = ['world w.one', 'world w.two', 'overlay o'], fixtures = ['busy', 'harbour-6'];
+  const html = galleryPage({ rows, fixtures, zoom: 0.5, cell: (w, f) => galleryFile(w, f, 0.5), notes: ['Not shown: x'] });
+  assert.equal((html.match(/<tr>/g) || []).length, 1 + rows.length);
+  assert.equal((html.match(/<img /g) || []).length, rows.length * fixtures.length);
+  for (const w of rows) assert.ok(html.includes(`<th scope="row">${w}</th>`));
+  for (const f of fixtures) assert.ok(html.includes(`<th>${f}</th>`));
+  assert.ok(html.includes('src="img/world_w.two/harbour-6-0.5.png"'));
+  assert.match(html, /Not shown: x/);
+  assert.equal((galleryPage({ rows: ['a'], fixtures: ['x'], zoom: 1, cell: () => null }).match(/<img /g) || []).length, 0);
 });
