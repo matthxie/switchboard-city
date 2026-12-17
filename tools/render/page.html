@@ -41,6 +41,12 @@ async function settle(v, { need = 6, timeoutMs = 120000 } = {}) {
  */
 window.renderVillage = async (snapshot, opts = {}) => {
   current?.destroy();
+  // overlays: [{ id, options }] -> each overlays/<id>/index.js factory called with its options as getters (k: () => v)
+  const overlays = [];
+  for (const o of opts.overlays || []) {
+    const make = (await import(`/overlays/${o.id}/index.js`)).default;
+    overlays.push(make(Object.fromEntries(Object.entries(o.options || {}).map(([k, v]) => [k, () => v]))));
+  }
   // The install salt and seed are random in a fresh store and change opaque ids and draws, so both are fixed here.
   const seed = opts.seed ?? 1;
   const q = new URLSearchParams({ t: String(opts.t ?? 20), night: String(opts.night ?? 0), seed: String(seed) });
@@ -50,6 +56,7 @@ window.renderVillage = async (snapshot, opts = {}) => {
     elements: { labels: null, quietNote: null },
     clock: { now: () => snapshot.now, perf: () => performance.now() },
     dev: { search: `?${q}` },
+    overlays,
   });
   current = village;
   village.update(snapshot);
@@ -66,7 +73,7 @@ window.renderVillage = async (snapshot, opts = {}) => {
   }
   const d = village.debug();
   if (d.error) throw new Error(`render: ${d.error}`);
-  return { zoom: d.zoom, cam: d.cam, world: d.world, villages: d.villages.map(v => v.name), timing: d.timing };
+  return { zoom: d.zoom, cam: d.cam, world: d.world, villages: d.villages.map(v => v.name), timing: d.timing, overlays: overlays.map(o => o.id) };
 };
 window.renderReady = true;
 </script>
