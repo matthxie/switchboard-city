@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import adapter, { trafficEdges, agentId } from '../index.js';
 import { validateSnapshot } from '../../../contract/index.js';
+import { fixturesIn, runAdapter } from '../../../tools/test-support/plugin-harness.mjs';
 
-const roster = JSON.parse(readFileSync(new URL('../fixtures/fake-roster.json', import.meta.url), 'utf8'));
+const roster = fixturesIn(new URL('../fixtures', import.meta.url)).find(f => f.name === 'fake-roster').data;
 const one = (status, extra = {}) => ({ sessions: [{ engineerHandle: 'e', handle: 's', status, lastHeartbeat: 1000, ...extra }] });
 const agent = (input, id = 'sb:e:s') => adapter.toSnapshot(input, { now: 5000 }).byId.get(id);
 
@@ -68,10 +68,8 @@ test('ids are stable and unique; same input gives equal output', () => {
   assert.equal(agentId('eng-north', 'docs-pass'), 'sb:eng-north:docs-pass');
 });
 
-test('the output is a valid source', () => {
-  const snap = adapter.toSnapshot(roster);
-  const src = { now: snap.now, agents: snap.agents, projects: snap.projects, dock: snap.dock };
-  assert.deepEqual(validateSnapshot(src), { ok: true, errors: [] });
+test('the output is a valid source, the same every run', () => {
+  assert.deepEqual(runAdapter(adapter, roster).problems, []);
 });
 
 test('trafficEdges gives agent id pairs and drops unknown sessions', () => {

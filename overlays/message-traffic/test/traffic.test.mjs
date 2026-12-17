@@ -1,16 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import createTrafficOverlay, { progress } from '../index.js';
+import { recordingCtx as fakeCtx, overlayFrame } from '../../../tools/test-support/plugin-harness.mjs';
 
-function fakeCtx() {
-  const calls = [];
-  const rec = name => (...args) => calls.push([name, ...args]);
-  const ctx = { calls };
-  for (const n of ['save', 'restore', 'beginPath', 'moveTo', 'lineTo', 'stroke', 'arc', 'fill']) ctx[n] = rec(n);
-  return ctx;
-}
 const pts = { a: { x: 0, y: 0 }, b: { x: 100, y: 40 }, c: { x: 10, y: 10 } };
-const frame = (ctx, t) => ({ ctx, t, pointOf: id => pts[id] ?? null });
+const frame = (ctx, t) => overlayFrame({ ctx, t, points: pts });
 
 test('draws one line and one dot per edge with both ends drawn', () => {
   const ctx = fakeCtx();
