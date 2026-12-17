@@ -58,6 +58,7 @@ const ONSCREEN_MARGIN = 4;   // tiles round the view the sim still counts as on 
  * @property {{ search?: string, fixtureUrl?: (name: string) => string }} [dev]
  * @property {Overlay[]} [overlays]
  * @property {Overlay|false} [traffic]      the message-traffic overlay (overlays/message-traffic); default off
+ * @property {string} [assetsBase]          URL of the sprite-sheet folder (default: this package's render/assets/ninja-adventure/)
  */
 
 /**
@@ -78,10 +79,12 @@ export function createVillage(host, options = {}) {
   const store = options.store || memoryStore();
   const icon = options.icon || (() => '');
   const wallNow = options.clock?.now || (() => Date.now());
-  const perfNow = options.clock?.perf || (() => win.perfNow());
+  const perfNow = options.clock?.perf || (() => win.performance.now());
   const search = options.dev?.search || '';
   const fixtureUrl = options.dev?.fixtureUrl || (name => `/__fixtures/engine/${name}.json`);
   const hooks = [...(options.overlays || []), ...(options.traffic ? [options.traffic] : [])];
+  // the sprite sheets (render/assets/ninja-adventure, CC0); a bundling host serves them itself and passes the URL
+  const assetsBase = options.assetsBase || new URL('../render/assets/ninja-adventure/', import.meta.url).href;
   const ctx = cv.getContext('2d');
   const params = new URLSearchParams(search);
   const dev = devParams(search);
@@ -250,7 +253,7 @@ export function createVillage(host, options = {}) {
           { const v2 = venueSig(input, mod, persisted, ctxFor('')); sig = v2 ? `${pv.sig}|${v2}` : pv.sig; }   // after the build: persisted.venues now holds every venue
           lastError = null;
           // M2/M3: renderer, nav and sim follow the world; the sim keeps its actors across rebuilds
-          renderer ||= createRenderer({ canvas: cv, mod, debug: params.has('debug') });
+          renderer ||= createRenderer({ canvas: cv, mod, debug: params.has('debug'), art: { search, base: assetsBase } });
           renderer.setWorld(w);
           { const ids = new Set(w.objects.keys()); newObjects = prevObjIds ? [...ids].filter(id => !prevObjIds.has(id)).map(id => { const o = w.objects.get(id); return { id, project: o.project ?? null, kind: o.kind, model: o.model }; }) : []; prevObjIds = ids; }
           syncArt();

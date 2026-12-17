@@ -103,7 +103,7 @@ function upscale(r) {
   return { ...r, img: c, bounds, pivot: P(r.pivot), anchors, classic: true, scaled: k };
 }
 
-export function createRenderer({ canvas, gfx, mod, deps, debug = false } = {}) {
+export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {} } = {}) {
   const D = { ...DEFAULTS, ...(deps || {}) };
   const g = gfx || D.createGfx(canvas);
   const cache = deps?.cache || new D.SpriteCache({ maxBytes: SPRITE_CACHE_BYTES, budgetMs: FRAME_RASTER_MS });
@@ -114,7 +114,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false } = {}) {
 
   const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
   // the art reads each actor's project style through a getter: `styles` is reassigned by setWorld
-  const actorArt = D.createActorArt ? D.createActorArt({ mod, styleOf: name => styles.get(name) ?? null }) : null;
+  const actorArt = D.createActorArt ? D.createActorArt({ ...art, mod, styleOf: name => styles.get(name) ?? null }) : null;
   const craftArt = D.createCraftArt ? D.createCraftArt() : null;
   // One ground chunk cache for the renderer's lifetime: keys are content hashes (ground.js), so a rebuilt world reuses
   // every chunk whose tiles did not change. Its presence opts the ground into the budgeted path (bakes per frame, baked Map LOD).
