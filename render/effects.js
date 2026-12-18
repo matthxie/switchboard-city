@@ -92,14 +92,14 @@ export function createEffects({ world, mod, entryOf = null, accents = null, flag
     }
     // chimney smoke: hammering homes first, then resting homes, then a few townspeople's houses; <= 6 puffs in all
     const src = [];
+    let all = 0;   // smoking homes in the whole town: the puffs each gets do not change when a pan brings more into view
     for (const b of buildings) {
-      if (!inView(r, b.x, b.y, 40)) continue;
       const s = state.get(b.id);
       const rank = s?.hammer ? 0 : s?.resting ? 1 : (!s && b.h % 4 === 0 ? 2 : 3);
-      if (rank < 3) src.push({ b, rank });
+      if (rank < 3) { all++; if (inView(r, b.x, b.y, 40)) src.push({ b, rank }); }
     }
     src.sort((a, b) => a.rank - b.rank || a.b.h - b.b.h);
-    const per = Math.max(1, Math.min(3, Math.floor(CAPS.puffs / Math.max(1, src.length))));
+    const per = Math.max(1, Math.min(3, Math.floor(CAPS.puffs / Math.max(1, all))));
     let puffs = 0;
     for (const { b, rank } of src) {
       if (puffs >= CAPS.puffs) break;

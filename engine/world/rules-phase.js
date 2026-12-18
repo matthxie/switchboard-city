@@ -16,6 +16,7 @@ import { growthRoom, anchoredRect, nearRect } from './room.js';
 import { retire, retiredOf, capOf } from './prune.js';
 import { FIT_VERSION, FIT_DEFAULTS, compactOn, pickSmaller, lowClock, shrinkTarget } from './fit.js';
 import { skinFor } from '../mod/registry.js';
+import { apartOf } from './apart.js';
 
 const DAY = 864e5;
 const RANK_KEYS = ['L', 'M', 'S'];
@@ -124,6 +125,7 @@ export function runRules(input, persisted, mod, { now, seed, forcedTier = null, 
   now ??= input?.now;
   seed ??= input?.seed ?? persisted?.seed ?? 0;
   const H = mod.hooks, holdMs = mod.rules?.holdMs ?? DAY / 2;
+  const FLOOR = input?.layout === 'apart' ? apartOf(mod).minLots : 0;
   const B = persisted?.blocks || {}, LOTS = persisted?.lots || {};
   const agents = input?.agents || [], prs = input?.prs || [];
   const ctxOf = ctxFactory(mod, { seed, now, forcedTier, forcedStyle, ctxFor });
@@ -171,7 +173,9 @@ export function runRules(input, persisted, mod, { now, seed, forcedTier = null, 
     const need = lots.length + held;
     // parity: world.capacity-buckets
     // City cap: the planner is never asked for more lots than the cap.
-    const want = CAP != null ? Math.min(need, CAP) : need;
+    // The separate layout's floor (apart.js minLots): a settlement with few homes is planned as a small town, not a few
+    // tiles. Above the floor a settlement plans as before.
+    const want = Math.max(FLOOR, CAP != null ? Math.min(need, CAP) : need);
     let cap = H.capacity(tier, want, ctx);
     if (b && b.tier === tier && b.cap > cap) cap = b.cap; // classic: capacity only grows within a tier (fit.js may shrink it)
     const crowns = H.crowns ? H.crowns(project, here, ctx) : 1;

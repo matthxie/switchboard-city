@@ -24,13 +24,16 @@ export const MAX_CROWNS = 3;
 // Open sea between two islands in the separate layout (snapshot layout 'apart'): the least gap in tiles, and the most
 // extra tiles a newcomer adds on top, drawn from its name, so the gaps vary. Tune the archipelago's spacing here.
 export const SEA_GAP = 8, SEA_GAP_SPREAD = 3;
+// The smallest island: every island is planned for at least this many lots (about what 6 sessions get), so an engineer
+// who shows one or two sessions still has a small town. Above the floor an island grows as before.
+export const ISLAND_MIN_LOTS = 6;
 
 export const RULES = {
   layout: {
     square: { x: -4, y: -3, w: 9, h: 5 },  // the town square, tiles
     // parity: world.shared-streets-2-wide
     gap: 2,                                 // tiles between blocks (and round the square)
-    apart: { gap: SEA_GAP, spread: SEA_GAP_SPREAD },   // the separate layout: sea between islands (engine/world/apart.js)
+    apart: { gap: SEA_GAP, spread: SEA_GAP_SPREAD, minLots: ISLAND_MIN_LOTS },   // the separate layout: sea between islands (engine/world/apart.js)
     accents: ACCENT,                        // block accent colours; neighbours differ
     searchX: 120, searchY: 90,              // classic findSpot window (±tiles); the engine grows it only when full
     aspect: 1.25,                           // classic score: the town grows a little wider than tall
