@@ -2,6 +2,23 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.6
+
+The fantasy and Agentville goldens are unchanged; the `switchboard-islands` goldens change on purpose (larger small
+islands).
+
+- A small island reads as a small town. The separate layout takes a floor, `rules.layout.apart.minLots` (default 0: no
+  floor): a settlement with fewer homes is planned and sized as if it had that many (`rules-phase.js` raises `want`;
+  `apart.js` sizes the area). agentville.fantasy sets `ISLAND_MIN_LOTS = 6`, so 1 to 8 sessions get the 6-session town
+  (block 24x18, area 38x32, 10 buildings) where 1 to 3 got 16x18 and 6 buildings. Above the floor nothing changes. The
+  shared layout has no floor.
+- Islands stay where they are when they grow. A saved area records the gap it was spaced for (`apart.g`). It spreads
+  out once when the world's gap grew past that, and otherwise moves only when it grows to within half the gap of
+  another area (a newcomer still keeps the whole gap).
+- Chimney smoke gives each smoking home the same number of puffs whatever is in view: the count came from the homes in
+  view, so a pan that brought one in moved the others' puffs.
+- The pan check allows up to 256 tie pixels at 1/2 zoom (a long diagonal coast in view), was 96.
+
 ## 0.1.5
 
 Additive and off by default for every existing world: the fantasy and Agentville goldens are unchanged, except the

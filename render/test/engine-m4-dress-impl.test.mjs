@@ -81,6 +81,17 @@ test('[bld.chimney-smoke-sources] hammering and resting homes smoke, and only in
   assert.equal(puffs(run(w, { t: 3, night: 0, actors: actorsFor(1) }, { rect: [5000, 5000, 5100, 5100], zoom: 2 })).length, 0);
 });
 
+test('[bld.smoke-pan-stable] a pan does not change which homes smoke or where their puffs are', () => {
+  const w = worldOf(homes(6)), frame = { t: 2.5, night: 0, actors: actorsFor(6) };
+  const all = puffs(run(w, frame)).map(c => c.slice(1).join(','));
+  assert.ok(all.length > 0);
+  // a view round only part of the town draws a subset of the same puffs, unmoved
+  for (const half of [[-2000, -2000, 40, 2000], [40, -2000, 2000, 2000]]) {
+    const part = puffs(run(w, frame, { rect: half, zoom: 2 })).map(c => c.slice(1).join(','));
+    for (const p of part) assert.ok(all.includes(p), `puff ${p} is one of the whole town's`);
+  }
+});
+
 test('[bld.zzz-resting-homes-night] zZ only at night and only over resting homes', () => {
   const w = worldOf(homes(2)), z = c => c.filter(x => x[0] === 'rect' && /rgba\(225,232,255/.test(x[5])).length;
   assert.ok(z(run(w, { t: 1, night: 1, actors: actorsFor(2) })) > 0);

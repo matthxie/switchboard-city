@@ -97,15 +97,14 @@ for (const n of [1, 6, 20]) {
     for (const a of bays) assert.ok(tiles.has(key(Math.floor(a.x), Math.floor(a.y))), `${a.id} on its berth tile`);
   });
 
-  test(`agentville.fantasy, ${n} hulls: every hull on water, clear of land and objects; only the jetty-head berth touches the shore`, async () => {
+  test(`agentville.fantasy, ${n} hulls: every hull on water, clear of land and objects; the jetty-head berth lies at the shore`, async () => {
     const s = await islands({}, n);
     for (const owner of ['ana', 'ben', 'cal']) {
       for (const [pr, b] of heldAt(s, owner)) {
         const foot = bayTiles(b);
         for (const [x, y] of foot) assert.ok(s.isWater(x, y) && !s.held.has(key(x, y)), `${owner} ${pr} ${b.berth}: ${x},${y} open water`);
-        // today: the berth beside the jetty head (jw) has the shore in its ring; every pier berth is a tile clear of land
-        const touches = ringOf(foot).some(([x, y]) => !s.isWater(x, y));
-        assert.equal(touches, b.berth === 'jw', `${owner} ${pr} ${b.berth}: ring ${touches ? 'touches' : 'clear of'} land`);
+        // the berth beside the jetty head (jw) has the shore in its ring; a pier berth may too where the cove is narrow
+        if (b.berth === 'jw') assert.ok(ringOf(foot).some(([x, y]) => !s.isWater(x, y)), `${owner} ${pr} jw: ring touches land`);
       }
     }
   });

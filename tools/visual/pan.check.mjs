@@ -33,8 +33,9 @@ const SHIFTS = [[8, 4], [0.37, 0.21], [-24, 16]];
 // that lands on a rounding edge after the subtraction of another map origin), and at 1/2 and 3/4 a few art pixels
 // whose device pixel centre falls on a texel edge (the GPU rounds those ties by their place on the canvas). Before the
 // fix a pan moved thousands of pixels: the light pools slid through a grid fixed to the view, and at 1/2 and 3/4 every
-// sprite dropped other rows and columns.
-const MOVED_SLACK = { 0.5: 96, 0.75: 96, 1: 64, 2: 64 };
+// sprite dropped other rows and columns. At 1/2 a long diagonal coast in view adds up to ~200 such tie pixels, each a
+// few levels off (the larger small-town islands put one there).
+const MOVED_SLACK = { 0.5: 256, 0.75: 96, 1: 64, 2: 64 };
 const OUT = path.join(ROOT, 'test-results/visual/pan');
 
 async function scene() {

@@ -6,8 +6,8 @@
 //   - An area is the block grown by `reach` tiles on each side. reach grows with the settlement's homes and each side is
 //     clamped to `side` (never below the block plus reach[0] on each side), so a settlement's area scales with its homes.
 //   - A settlement keeps its area centre once it has one (persisted.blocks[name].apart). A block that grows or shrinks
-//     stays centred there. Only when its area comes within `gap` of another held area does it look again (it grew, or
-//     the world's gap grew: a saved town then spreads out once to the new spacing).
+//     stays centred there. It looks again only when the world's gap grew since it was placed (a one-time spread to the
+//     new spacing), or when it grows to within half the gap of another held area.
 //   - A newcomer looks along RAYS rays from the middle of the areas already taken, at angles and with an extra gap (0..spread tiles) drawn from its
 //     name, and takes the first free centre on each ray (centres snap to `step` tiles); of those it takes the nearest,
 //     after a small jitter drawn from its name. So a cluster grows outward with uneven gaps and offsets (no lattice look),
@@ -20,8 +20,9 @@ import { FIT_VERSION, compactOn } from './fit.js';
 
 /** Defaults for mod.rules.layout.apart (every field optional). reach: [min, max] tiles round the block; per: homes
  *  per extra tile of reach; side: [min, max] area side in tiles; gap: least tiles between two areas; step: centres snap
- *  to this many tiles; spread: the most extra gap (tiles) a newcomer keeps, drawn from its name per ray. */
-export const APART = Object.freeze({ reach: Object.freeze([5, 8]), per: 3, side: Object.freeze([26, 60]), gap: 3, step: 2, spread: 1 });
+ *  to this many tiles; spread: the most extra gap (tiles) a newcomer keeps, drawn from its name per ray; minLots: the
+ *  fewest lots a settlement is planned and sized for, however few homes it has (0: no floor; rules-phase.js). */
+export const APART = Object.freeze({ reach: Object.freeze([5, 8]), per: 3, side: Object.freeze([26, 60]), gap: 3, step: 2, spread: 1, minLots: 0 });
 /** Rays a newcomer looks along (freeCentre); GROW: tiles of distance one tile of a wider cluster box costs. */
 export const RAYS = 24, GROW = 0.5;
 
@@ -32,8 +33,8 @@ export function apartOf(mod) {
   if (a == null) return APART;
   const pair = (v, max) => Array.isArray(v) && v.length === 2 && int(v[0], 1, max) && int(v[1], v[0], max);
   const out = { ...APART, ...a };
-  if (!pair(out.reach, 64) || !pair(out.side, 512) || !int(out.per, 1, 64) || !int(out.gap, 0, 64) || !int(out.step, 1, 16) || !int(out.spread, 0, 32))
-    throw new Error(`engine: mod ${mod?.id ?? '?'} rules.layout.apart must be { reach?: [min, max], per?, side?: [min, max], gap?, step?, spread? } (integers)`);
+  if (!pair(out.reach, 64) || !pair(out.side, 512) || !int(out.per, 1, 64) || !int(out.gap, 0, 64) || !int(out.step, 1, 16) || !int(out.spread, 0, 32) || !int(out.minLots, 0, 256))
+    throw new Error(`engine: mod ${mod?.id ?? '?'} rules.layout.apart must be { reach?: [min, max], per?, side?: [min, max], gap?, step?, spread?, minLots? } (integers)`);
   return out;
 }
 
@@ -109,7 +110,7 @@ export function placeApart(villages, plans, persisted, mod, { now, gap0, reserve
   const B = persisted.blocks, shown = new Set(villages.map(v => v.name));
   const held = n => B[n] && !B[n].away && (shown.has(n) || now - (B[n].seen || 0) < reserveMs);
   const areaOf = n => { const a = B[n]?.apart; return a && [a.x, a.y, a.w, a.h].every(Number.isInteger) ? { x: a.x, y: a.y, w: a.w, h: a.h } : null; };
-  const sizeOf = pv => { const p = plans.get(pv.name); return areaSize(p.w, p.h, (pv.homes || []).length, A); };
+  const sizeOf = pv => { const p = plans.get(pv.name); return areaSize(p.w, p.h, Math.max(A.minLots, (pv.homes || []).length), A); };
   // the areas each settlement stands in: kept ones first, then the ones that must look again, then newcomers by name
   const placed = new Map();
   const others = self => [...placed.entries()].filter(([n]) => n !== self).map(([, r]) => r)
@@ -119,13 +120,21 @@ export function placeApart(villages, plans, persisted, mod, { now, gap0, reserve
     const rec = B[pv.name], a = rec?.apart;
     if (!rec || rec.away || !a || !Number.isInteger(a.cx) || !Number.isInteger(a.cy)) { move.push(pv); continue; }
     const p = plans.get(pv.name), s = sizeOf(pv);
-    kept.push({ pv, s, cx: a.cx, cy: a.cy, area: areaAt(a.cx, a.cy, p.w, p.h, s).area, same: a.w === s.w && a.h === s.h });
+    kept.push({ pv, s, cx: a.cx, cy: a.cy, area: areaAt(a.cx, a.cy, p.w, p.h, s).area, same: a.w === s.w && a.h === s.h,
+      was: areaOf(pv.name), spread: !(a.g >= A.gap) });
   }
-  // an area stays while it is clear of the others by `gap`, else it looks again. Kept sizes go first, so a grown area
-  // moves before an unchanged one; an unchanged area moves only when the world's gap grew past what it was placed with.
+  // A kept area stays where it is. It looks again only when:
+  //  - the world's gap grew since it was placed (no `g` or a smaller one): its area as it stood is closer than the new
+  //    gap to another (a one-time spread to the new spacing), or
+  //  - it grew (or a neighbour did) until it is closer than KEEP tiles to another. A newcomer keeps the whole gap; a
+  //    standing area that grows only has to keep KEEP, so a size change (more homes, a new floor) does not move it.
+  // Kept sizes go first, so of two that come too close the grown one moves.
+  const KEEP = Math.max(1, Math.ceil(A.gap / 2));
   kept.sort((a, b) => Number(b.same) - Number(a.same) || byName(a.pv, b.pv));
   for (const k of kept) {
-    if (others(k.pv.name).some(o => near(k.area, o, A.gap))) { move.push(k.pv); continue; }
+    const near_ = others(k.pv.name);
+    if (k.spread && k.was && near_.some(o => near(k.was, o, A.gap))) { move.push(k.pv); continue; }
+    if (near_.some(o => near(k.area, o, KEEP))) { move.push(k.pv); continue; }
     placed.set(k.pv.name, k.area); at.set(k.pv.name, [k.cx, k.cy, k.s]);
   }
   move.sort((a, b) => (B[a.name]?.apart ? 0 : 1) - (B[b.name]?.apart ? 0 : 1) || byName(a, b));
@@ -146,7 +155,7 @@ export function placeApart(villages, plans, persisted, mod, { now, gap0, reserve
       const acc = accents.map((_, i) => i).filter(i => !used.includes(i)).sort((i, j) => tally(i) - tally(j) || i - j)[0] ?? 0;
       b = B[name] = { ...r, acc };
     } else { delete b.away; Object.assign(b, r); }
-    b.apart = { cx, cy, x: area.x, y: area.y, w: area.w, h: area.h };
+    b.apart = { cx, cy, x: area.x, y: area.y, w: area.w, h: area.h, g: A.gap };   // g: the gap it is spaced for
     Object.assign(b, { tier: pv.tier, gt: pv.gt, cap: pv.cap, crowns: pv.crowns ?? 1, seen: now });
     if (COMPACT) { b.fit = FIT_VERSION; if (pv.low) b.low = { since: pv.low.since, peak: pv.low.peak }; else delete b.low; }
     if (typeof p.chain === 'string') b.nest = p.chain; else delete b.nest;
