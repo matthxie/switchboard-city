@@ -1,0 +1,8 @@
+{
+  "now": 1794500000000,
+  "sessions": [
+    { "engineerHandle": "ana", "handle": "ana-api-pass", "repo": "demo/ana", "branch": "work/api-pass", "status": "working", "summary": "fake summary", "lastHeartbeat": "2026-11-12T16:12:20.000Z", "runtime": "claude", "model": "model-a" },
+    { "engineerHandle": "ana", "handle": "ana-docs-sweep", "repo": "demo/ana", "branch": "work/docs-sweep", "status": "idle", "summary": "fake summary", "lastHeartbeat": "2026-11-12T16:11:20.000Z", "runtime": "codex", "model": "model-b" },
+    { "engineerHandle": "ana", "handle": "ana-test-fix", "repo": "demo/ana", "branch": "work/test-fix", "status": "needs_human", "summary": "fake summary", "lastHeartbeat": "2026-11-12T16:10:20.000Z", "runtime": "claude", "model": "model-a" }
+  ]
+}

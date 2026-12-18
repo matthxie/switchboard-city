@@ -24,6 +24,7 @@ import { hash } from '../core/rng.js';
 import { near } from '../mod/kit/layout.js';
 import { runRules, rulesOf, projectNames, planFor, localCtx } from './rules-phase.js';
 import { FIT_VERSION, compactOn } from './fit.js';
+import { placeApart } from './apart.js';
 
 export { planFor, localCtx };
 // The layout fields every mod must define (mod.rules.layout); there is no engine fallback: a missing field fails loudly.
@@ -113,6 +114,7 @@ export function planSettlements(input, persisted, mod, { now, seed, forcedTier =
  * findSpot search, accents. Mutates persisted.blocks like classic (unknown block fields pass through untouched); the
  * caller saves `persisted`. Layout constants: mod.rules.layout; plans: mod.hooks.planSettlement (memoised per mod).
  * The world's geometry round the blocks (roads, land, sea, venues) is the mod's: world/layout.js runLayout.
+ * opts.apart: the separate layout (world/apart.js placeApart); each village then also has `area`.
  * @returns {{ villages: object[], square: object, parks: object[] }} villages: SiteVillage (settlement + index, block,
  *   plan, accent, origin, plaza, cx, cy); square: mod.rules.layout.square; parks: hidden blocks still reserved. */
 /** The share of the shown blocks' tiles the one-time compaction must free before the world is packed afresh. */
@@ -129,7 +131,7 @@ function repackDue(villages, B) {
   return total > 0 && freed >= REPACK_SHARE * total;
 }
 
-export function placeBlocks(villages, persisted, mod, { now, ctxFor = null, seed = 0, fast = true, cache = null } = {}) {
+export function placeBlocks(villages, persisted, mod, { now, ctxFor = null, seed = 0, fast = true, cache = null, apart = false } = {}) {
   if (typeof now !== 'number') throw new TypeError('placeBlocks: `now` (ms) is required');
   const { square: SQUARE, gap: GAP, accents: ACCENT, searchX, searchY, aspect: ASPECT, reserveMs: RESERVE_MS } = layoutOf(mod);
   // M7 growth room: kept round blocks placed into a standing town; the first build of a world (no block saved yet) packs
@@ -138,7 +140,7 @@ export function placeBlocks(villages, persisted, mod, { now, ctxFor = null, seed
   // shown block by the packer a new world uses (so ROOM is off for it), every hidden one sent `away`.
   // Only when the compaction frees a real share of the ground (REPACK_SHARE of the shown blocks' tiles): a layout that was
   // already compact keeps every block where it is (the shrunk blocks shrink in place).
-  const COMPACT = compactOn(mod), repack = COMPACT && persisted.fit !== FIT_VERSION && repackDue(villages, persisted.blocks);
+  const COMPACT = compactOn(mod), repack = !apart && COMPACT && persisted.fit !== FIT_VERSION && repackDue(villages, persisted.blocks);
   const ROOM = !repack && persisted.blocks && Object.keys(persisted.blocks).length ? growRoomOf(mod) : null;
   const roomOf = t => { const i = Math.max(0, Math.min(3, Math.floor(Number(t) || 0))); return { x: ROOM.x[i], y: ROOM.y[i] }; };
   persisted.blocks ||= {};
@@ -319,6 +321,8 @@ export function placeBlocks(villages, persisted, mod, { now, ctxFor = null, seed
   // PERF: a content key per plan (the planner's inputs; planFor's memo relies on the same purity), so the stamp
   // cache and the layout memo (world/layout.js) can tell an unchanged plan from a new one without hashing it.
   if (cache) for (const pv of villages) cache.notePlan(plans.get(pv.name), cache.planKey({ mod, name: pv.name, tier: pv.tier, seed: hash(pv.name), cap: pv.cap, crowns: pv.crowns, style: pv.style ?? null, worldSeed: seed, chain: plans.get(pv.name)?.chain ?? null }));
+  // the separate layout (WorldInput.layout 'apart'): every block on its own area (world/apart.js)
+  if (apart) return placeApart(villages, plans, persisted, mod, { now, gap0: GAP, reserveMs: RESERVE_MS, accents: ACCENT });
   const live = n => B[n] && !B[n].away ? 0 : 1, area = pv => plans.get(pv.name).w * plans.get(pv.name).h;
   // M7: a nested re-plan whose anchored rect is not free as the town stands goes after the blocks that keep their place,
   // so its move cannot take the room another block grows into this rebuild (no effect without a nested re-plan)

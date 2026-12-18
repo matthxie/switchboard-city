@@ -2,6 +2,36 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.4
+
+Additive and off by default: a snapshot without the new field builds and draws as before (every existing golden is
+unchanged).
+
+- Snapshot contract 1.3.0 (`SNAPSHOT_MINOR` 3), additive: optional top-level `layout`, `'apart'` or `'shared'` (the
+  default). With `'apart'` every project gets an area of its own, with open ground between areas, instead of a block
+  round the shared square. The view carries `layout: 'apart'` only when it is set; a 1.2 snapshot has no `layout` in its
+  view or its WorldInput. Compat: `compat/layout-apart.test.mjs` (every frozen fixture builds the same with no layout
+  and with `'shared'`), `compat/skins.test.mjs` (version).
+- Engine: the separate layout (`engine/world/apart.js`). Placement is seeded by the project name: a newcomer takes
+  the free centre nearest the origin on a 2-tile lattice, ties broken by its name, newcomers in name order. A project
+  keeps its centre once it has one (stored with its block), so nobody moves when another project joins or leaves; a
+  project that leaves holds its area for `reserveMs` and comes back to it. An area is the block plus a reach that grows
+  with the project's homes (4 to 7 tiles), each side 26 to 60 tiles, with 4 tiles between areas
+  (`mod.rules.layout.apart` may change these). There is no shared square: it is a zero rect. Mod API (additive, no
+  `API_VERSION` change): `WorldInput.layout`, `LayoutInput.apart` and each settlement's `area`.
+- agentville.fantasy: with `LayoutInput.apart` each project is an island: its own land with a shore, its ring road,
+  trees, and a jetty (new venue kind `jetty`: a plank pier, two bollards and a skiff) in a cove south of the town,
+  with sea between the islands. No roads between islands, no shared harbour or square. The grid is the islands plus
+  8 tiles of sea (3 engineers: 74x76 tiles against 84x93 for the shared town; 8 engineers: 124x111 against
+  110x113), and the wave glints are thinned so an archipelago has about as many as the shared town.
+- Switchboard adapter 0.5.0: `toSnapshot(input, { islands: true })` sets `layout: 'apart'`, so every engineer is an
+  island of their own. Default off: the roster draws as before.
+- Host: switching `layout` rebuilds the world (it is part of the rebuild signature).
+- Visual: new scenes `switchboard-islands-1`, `-3`, `-8` and `-join` (the 3-engineer roster plus one) from
+  `adapters/switchboard/fixtures/islands/` (fake handles). Darwin goldens rendered; the Linux goldens are copies of
+  them, as the earlier Linux goldens matched macOS pixel for pixel. Tests: `engine/test/engine-apart.test.mjs`
+  (determinism, join and leave stability, size caps, one island per project).
+
 ## 0.1.3
 
 Additive host option. Hosts that do not pass it see no change.

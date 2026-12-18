@@ -146,3 +146,14 @@ test('needs_human and a pending exchange set needsYou (contract 1.2); other sess
   assert.equal(snap.byId.get(agentId('eng-north', 'api-refactor')).needsYou, true);
   assert.ok(!('needsYou' in snap.byId.get(agentId('eng-south', 'test-sweep'))));
 });
+
+test('islands: opts.islands asks for the separate layout (snapshot layout apart); without it the view has no layout', () => {
+  assert.equal(adapter.toSnapshot(roster, { now: 5000, islands: true }).layout, 'apart');
+  assert.equal('layout' in adapter.toSnapshot(roster, { now: 5000 }), false);
+  assert.equal('layout' in adapter.toSnapshot(roster, { now: 5000, islands: false }), false);
+  for (const f of fixturesIn(new URL('../fixtures/islands', import.meta.url))) {
+    const view = adapter.toSnapshot(f.data, { now: f.data.now, islands: true });
+    assert.equal(view.layout, 'apart', f.name);
+    assert.equal(view.projects.length, Number(f.name.replace('islands-', '').replace('join', '4')), `${f.name}: one project per engineer`);
+  }
+});

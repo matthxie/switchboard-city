@@ -74,6 +74,8 @@
  * @property {boolean} [reduceMotion]
  * @property {Record<string, number>} [counts]   per-bucket totals for the canvas aria label
  * @property {boolean} [demo]
+ * @property {'apart'|'shared'} [layout]   1.3: 'apart' gives every project its own area, apart from the others (the
+ *   fantasy world draws each as an island with sea between). Absent or 'shared': every project round one square.
  */
 
 /**
@@ -89,6 +91,7 @@
  * @property {boolean} reduceMotion
  * @property {boolean} demo
  * @property {Record<string, number>} [counts]
+ * @property {'apart'} [layout]          1.3: set only when the source asks for the separate layout
  */
 
 export {};

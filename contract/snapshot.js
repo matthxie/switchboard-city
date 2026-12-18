@@ -9,6 +9,7 @@
 //   quiet: string[],             // hidden quiet project names
 //   dock: { loading: [], sailed: [], total: number, level: number },
 //   hideQuiet: boolean, reduceMotion: boolean, demo: boolean,
+//   layout?: 'apart',            // 1.3: only when the source asks for it (every project on its own area)
 // }
 // Agent fields read (copied, never mutated): id, name, project, bucket, severity, prompt, role, parentId, prs[{ id }],
 // live, hidden, important, since, lastActivityAt, needsYou (1.2), folds/pinned/stoppedNote inputs (important.js reads `important`, `hidden`).
@@ -65,7 +66,7 @@ const pickProject = p => ({ name: p.name, prs: (p.prs || []).map(r => ({ id: Str
   ...(typeof p.world === 'string' ? { world: p.world } : {}) });
 
 /**
- * @param {{ agents: object[], byId?: Map, projects?: object[], dock?: object, hideQuiet?: boolean, reduceMotion?: boolean }} src
+ * @param {{ agents: object[], byId?: Map, projects?: object[], dock?: object, hideQuiet?: boolean, reduceMotion?: boolean, layout?: string }} src
  * @param {{ now?: number, selected?: string|null, demo?: boolean }} opts
  */
 export function makeView(src, { now = Date.now(), selected = null, demo = false } = {}) {
@@ -86,6 +87,7 @@ export function makeView(src, { now = Date.now(), selected = null, demo = false 
     dock: src.dock || EMPTY_DOCK,
     hideQuiet: !!src.hideQuiet, reduceMotion: !!src.reduceMotion, demo,
     ...(src.counts && typeof src.counts === 'object' ? { counts: src.counts } : {}),
+    ...(src.layout === 'apart' ? { layout: 'apart' } : {}),   // 1.3; a 1.2 view has no layout key
   };
 }
 

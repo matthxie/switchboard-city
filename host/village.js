@@ -275,7 +275,9 @@ export function createVillage(host, options = {}) {
       // a venue level change rebuilds too (its plan changes); berths are reassigned every poll without a rebuild
       toServerId = serverId; toOpaqueId = opaqueId;
       const vsig = venueSig(input, mod, persisted, ctxFor(''));
-      const fullSig = vsig ? `${pv.sig}|${vsig}` : pv.sig;
+      // the separate layout (snapshot `layout: 'apart'`) builds another world from the same rules: a switch rebuilds
+      const lsig = input.layout ? `|layout:${input.layout}` : '';
+      const fullSig = (vsig ? `${pv.sig}|${vsig}` : pv.sig) + lsig;
       if (fullSig === sig && world) {
         berths = venueAssignments(world, input, mod, persisted, ctxFor('')); sim?.applySnapshot(input, { berths: berths.prs }); syncSelection();
         perf.pollMs = +(perfNow() - r0).toFixed(2);
@@ -289,7 +291,7 @@ export function createVillage(host, options = {}) {
         createNav, createSim: (w, n) => createSim({ world: w, nav: n, seed, mod, serverId, clock: simT != null ? () => (simT / 480) % 1 : undefined }),
         onWorld: (w, ms) => {
           perf.buildMs = Math.round(ms);
-          { const v2 = venueSig(input, mod, persisted, ctxFor('')); sig = v2 ? `${pv.sig}|${v2}` : pv.sig; }   // after the build: persisted.venues now holds every venue
+          { const v2 = venueSig(input, mod, persisted, ctxFor('')); sig = (v2 ? `${pv.sig}|${v2}` : pv.sig) + lsig; }   // after the build: persisted.venues now holds every venue
           lastError = null;
           // M2/M3: renderer, nav and sim follow the world; the sim keeps its actors across rebuilds
           renderer ||= createRenderer({ canvas: cv, mod, debug: params.has('debug'), art: { search, base: assetsBase, store } });

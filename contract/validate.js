@@ -11,6 +11,8 @@ export class SnapshotError extends Error {
   }
 }
 
+/** Contract 1.3 `layout` values. */
+const LAYOUTS = ['apart', 'shared'];
 const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const isNum = x => typeof x === 'number' && Number.isFinite(x);
 const kindOf = x => (x === null ? 'null' : Array.isArray(x) ? 'an array' : typeof x);
@@ -73,6 +75,8 @@ export function validateSnapshot(src) {
     else for (const k of ['loading', 'sailed']) if (src.dock[k] !== undefined && !Array.isArray(src.dock[k])) errs.push(`dock.${k}: expected an array, got ${typeof src.dock[k]}.`);
   }
   for (const k of ['hideQuiet', 'reduceMotion', 'demo']) optType(errs, k, src[k], 'boolean', '');
+  if (src.layout !== undefined && src.layout !== null && !LAYOUTS.includes(src.layout))
+    errs.push(`layout: expected 'apart' or 'shared', got ${JSON.stringify(src.layout)?.slice(0, 40)}. Send 'apart' to give every project its own area; leave it out for the shared layout.`);
   if (src.counts !== undefined && src.counts !== null && !isObj(src.counts)) errs.push(`counts: expected { [bucket]: number }, got ${typeof src.counts}.`);
   return { ok: !errs.length, errors: errs };
 }

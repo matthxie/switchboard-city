@@ -1,8 +1,8 @@
 // Switchboard adapter: Switchboard (team session roster) data -> a village SnapshotView. Pure.
-// One island per engineer, one agent per session. See README.md for the mapping.
+// One neighbourhood per engineer (or, with opts.islands, one island each), one agent per session. See README.md.
 import { toSnapshotView } from '../../contract/index.js';
 
-const VERSION = '0.4.0';   // 0.2: per-engineer worlds (input.worlds, session.world -> project.world); 0.3: opts.onWarning; 0.4: needsYou
+const VERSION = '0.5.0';   // 0.2: per-engineer worlds (input.worlds, session.world -> project.world); 0.3: opts.onWarning; 0.4: needsYou; 0.5: opts.islands
 // bucket per status. `needs` is the "needs you" marker. live:false marks a sleeping session as not running; the village
 // draws it the same as idle (only a pinned agent's live:false changes its look, contract/rules.js stoppedNote).
 const STATUS = {
@@ -95,8 +95,9 @@ function worldOf(input, engineer) {
 
 /**
  * @param {{ sessions: object[], exchanges?: object[], worlds?: Record<string, string>, now?: number }} input
- * @param {{ now?: number, onWarning?: (message: string) => void }} [opts] onWarning: called once per session field that
- *   was drawn with a fallback (unknown status, bad lastHeartbeat)
+ * @param {{ now?: number, onWarning?: (message: string) => void, islands?: boolean }} [opts] onWarning: called once per
+ *   session field that was drawn with a fallback (unknown status, bad lastHeartbeat). islands: true draws every engineer on
+ *   an island of their own, with sea between (snapshot `layout: 'apart'`, contract 1.3); default false (one shared island)
  */
 export function toSnapshot(input, opts = {}) {
   const errs = check(input);
@@ -117,6 +118,7 @@ export function toSnapshot(input, opts = {}) {
     return a;
   });
   const source = { agents, projects, dock: null };
+  if (opts.islands === true) source.layout = 'apart';
   const now = opts.now ?? input.now;   // without either, the contract falls back to the host clock
   if (now !== undefined) source.now = now;
   return toSnapshotView(source, { now });

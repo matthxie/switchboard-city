@@ -1,6 +1,7 @@
 # Switchboard adapter
 
-Turns roster data from Switchboard, a team session roster, into a village snapshot: one island per engineer, one villager per session.
+Turns roster data from Switchboard, a team session roster, into a village snapshot: one neighbourhood per engineer (or,
+with `islands: true`, one island per engineer), one villager per session.
 
 Public entry: `adapters/switchboard/index.js`
 
@@ -19,6 +20,19 @@ when you pass it; the message names the path, for example `sessions[3].status: .
 ```js
 const view = switchboard.toSnapshot(roster, { now, onWarning: msg => console.warn(msg) });
 ```
+
+Each engineer is an island of their own, with sea between the islands, when you pass `islands: true`. The adapter then
+sets the snapshot's `layout: 'apart'` (contract 1.3). Without it, the engineers are neighbourhoods on one shared
+island, as before.
+
+```js
+const view = switchboard.toSnapshot(roster, { now, islands: true });
+```
+
+An island's place is seeded by the engineer handle. An engineer who joins takes free sea; nobody else moves. An engineer
+who leaves keeps their place for 14 days (the world's `reserveMs`) and comes back to it. An island grows with the
+engineer's sessions (4 to 7 tiles of land round the town, each side 26 to 60 tiles), with about 4 tiles of sea between
+islands. Each island has the engineer's name label, a shore, trees and a jetty.
 
 A shape the adapter cannot draw (no `sessions` array, a missing `engineerHandle` or `handle`, a bad `world` or exchange,
 duplicate sessions) still throws an `Error`.
@@ -44,7 +58,7 @@ If two engineers have a session with the same handle, write the end as `<enginee
 
 | Switchboard | Village |
 | --- | --- |
-| engineerHandle | project (island) |
+| engineerHandle | project (a neighbourhood; with `islands: true`, its own island) |
 | session | agent; `id = sb:<engineerHandle>:<handle>`, `name = shortName = handle` (world hooks name agents from `shortName`) |
 | working | bucket `building` |
 | needs_human | bucket `waiting` plus the "needs you" marker (`needsYou: true`) |
@@ -55,6 +69,7 @@ If two engineers have a session with the same handle, write the end as `<enginee
 | dock | `null` (empty) |
 | projects | one per engineer, `prs: []` |
 | `worlds[engineer]` or `session.world` | `project.world` (that island's skin) |
+| `opts.islands: true` | snapshot `layout: 'apart'` (contract 1.3): an island per engineer, sea between, a jetty each |
 
 The "needs you" marker is `needsYou: true` (contract 1.2) with `prompt: 'question'` and `severity: 'attention'`. `needsYou` gives the sprite its own badge, a question mark on magenta, unlike the blue wait badge of plain waiting (`render/overlay/badges.js`, `badgeKind`). The `prompt` field is what the engine reads as "needs" for the villager (`engine/mod/input.js:163`; `badgeKind` uses the same field for stalled agents). `severity: 'attention'` is the contract's value for it (`contract/types.js:20`).
 
@@ -66,4 +81,5 @@ The "needs you" marker is `needsYou: true` (contract 1.2) with `prompt: 'questio
 
 `node --test adapters/switchboard`
 
-The fake roster is `fixtures/fake-roster.json` (invented handles only).
+The fake roster is `fixtures/fake-roster.json` (invented handles only). `fixtures/islands/islands-{1,3,8,join}.json`
+are rosters of 1, 3 and 8 engineers, and the 3 plus one more, for the island scenes of `npm run test:visual`.

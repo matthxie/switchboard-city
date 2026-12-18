@@ -113,7 +113,8 @@ Use `openRenderer()` from `tools/render/render.mjs` to render many snapshots wit
 
 `npm run test:visual` renders `busy`, `citydemo`, `harbour-6` (camera on the harbour), `six-styles` and, when
 `adapters/switchboard/fixtures/fake-roster.json` exists, the Switchboard roster (through its adapter in `adapters/index.js`
-unless the file already is a snapshot). Each scene is rendered at 800x520, at a map zoom (0.25) and a town zoom (1), and compared
+unless the file already is a snapshot), and the island scenes `switchboard-islands-1`, `-3`, `-8` and `-join` from
+`adapters/switchboard/fixtures/islands/` (the adapter with `islands: true`). Each scene is rendered at 800x520, at a map zoom (0.25) and a town zoom (1), and compared
 pixel by pixel (pixelmatch, threshold 0.1) with `tools/visual/goldens/<platform>/<scene>-<zoom>.png`. First it checks that a
 render is deterministic here (two renders, same bytes). A mismatch fails with the image name and the pixel count, and writes
 the render and a diff to `test-results/visual/{actual,diff}/`. `npm run test:visual -- busy` runs the scenes whose name

@@ -85,11 +85,16 @@ Other hosts' worlds: `registerWorlds([mod, ...])` before `createVillage`, same m
   projects: [{ name, prs: [{ id, live }], transcriptBytes, agentsEver, world? }],
   dock: { loading, sailed, total, level } | null,
   hideQuiet, reduceMotion, counts,
+  layout,                  // optional (contract 1.3): 'apart' | 'shared' (default)
 }
 ```
 
 - `bucket`: `building` (working), `waiting` (needs a person), `stalled` (an error or a prompt), `resting` (idle).
 - `project.world` (contract 1.1): the world whose skin draws that project's island. The layout stays the page world's.
+- `layout` (contract 1.3): optional. `'apart'` gives every project an area of its own, apart from the others (the
+  fantasy world draws each as an island with sea between: an archipelago). Absent or `'shared'`: every project round
+  one square, as before. Placement is seeded by the project name, and a project never moves when another one comes or
+  goes. The Switchboard adapter sets it with `toSnapshot(input, { islands: true })`.
 - `agent.needsYou` (contract 1.2): optional boolean; `true` means the agent waits on the person looking at the village.
   It wears a "needs you" badge instead of its status badge (an error or a notice still comes first).
 - An Agentville `/api/agents` payload passes the validator, but as it is it shows hidden agents and does not hide quiet
@@ -100,7 +105,7 @@ Other hosts' worlds: `registerWorlds([mod, ...])` before `createVillage`, same m
 - `validateSnapshot(src) -> { ok, errors }` and `assertSnapshot(src)` check a source at the boundary. Each error
   names the path and the fix. `update()` throws a `SnapshotError` for an invalid source.
 
-**Versioning.** `SNAPSHOT_VERSION` (major, now 1), `SNAPSHOT_MINOR` (now 2), `CONTRACT_VERSION` (`'1.2.0'`). Within
+**Versioning.** `SNAPSHOT_VERSION` (major, now 1), `SNAPSHOT_MINOR` (now 3), `CONTRACT_VERSION` (`'1.3.0'`). Within
 a major, fields are only added and are optional. A renamed or removed field bumps the major and adds an upgrade step
 to `contract/upgrade.js`, so old inputs keep working. Every contract change gets a CHANGELOG and a `compat/` test.
 

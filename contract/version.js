@@ -4,5 +4,6 @@ export const SNAPSHOT_VERSION = 1;
 // Additive changes inside a major bump the minor. 1.1: projects[].world (the world whose skin draws that project).
 // A 1.0 snapshot is a valid 1.1 snapshot; a host never has to send the new fields.
 // 1.2: agents[].needsYou (the agent waits on the person looking at the village; a badge of its own).
-export const SNAPSHOT_MINOR = 2;
+// 1.3: layout ('apart': every project on its own area, apart from the others; absent or 'shared': today's layout).
+export const SNAPSHOT_MINOR = 3;
 export const CONTRACT_VERSION = `${SNAPSHOT_VERSION}.${SNAPSHOT_MINOR}.0`;

@@ -18,10 +18,10 @@ const BEFORE = {
 };
 const hasWorld = fx => (fx.projects || []).some(p => p.world != null) || (fx.frames || []).some(f => (f.projects || []).some(p => p.world != null));
 
-test('contract version: the shape major stays 1, the minor is 2 (1.2.0)', () => {
+test('contract version: the shape major stays 1, the minor is 3 (1.3.0)', () => {
   assert.equal(SNAPSHOT_VERSION, 1);
-  assert.equal(SNAPSHOT_MINOR, 2);
-  assert.equal(CONTRACT_VERSION, '1.2.0');
+  assert.equal(SNAPSHOT_MINOR, 3);
+  assert.equal(CONTRACT_VERSION, '1.3.0');
 });
 
 test('every 1.0 fixture (no project.world) builds exactly as before skins', () => {

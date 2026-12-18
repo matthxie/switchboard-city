@@ -27,6 +27,7 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *    live?: boolean }>,                             // additive: the PR is current work (see below)
  *  history?: { merged: number, rank: number },     // additive: lifetime PR totals the host knows (see below)
  *  env: { night: number, reduceMotion: boolean, zoom: number },
+ *  layout?: 'apart',                               // additive (contract 1.3): every project on its own area (see below)
  * }} WorldInput
  *
  * PR ids are `<projectKey>#<number>`. MOD0: prs[] holds the project's PR history (the classic rule: the server's
@@ -39,6 +40,9 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *    A rule that means "being worked on" reads `p.live ?? p.state === 'building'`.
  *  - history: { merged, rank }: merged = PRs ever merged (lifetime, never decreasing), rank = the host's lifetime level
  *    (an integer from 1; 0 = unknown). Venue levels see them as load.merged / load.rank (VenueDef).
+ *  - layout 'apart': the host asks for the separate layout. The engine places every block on an area of its own, with
+ *    open ground between two areas (world/apart.js; sizes from mod.rules.layout.apart), and the layout hook gets
+ *    LayoutInput.apart and each settlement's `area`. Absent: the shared layout round the square.
  */
 
 /** @typedef {{ code: number, name: string, cost: number, color?: string, tags?: string[] }} TerrainType
@@ -87,8 +91,10 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *
  * @typedef {{ index: number, name: string, block: Rect, plaza: Rect, cx: number, cy: number, accent: string,
  *   plan: { w: number, h: number, ground: number[], lots: Rect[], civic?: Rect[] } }} PlacedSettlement
- * @typedef {{ settlements: PlacedSettlement[], square: Rect, parks: Rect[], paths: number[] }} LayoutInput
+ * @typedef {{ settlements: PlacedSettlement[], square: Rect, parks: Rect[], paths: number[], apart?: true }} LayoutInput
  *   paths: the plan ground codes that count as walkable path (mod.rules.layout.paths, else terrain types tagged street/walk)
+ *   apart (additive, WorldInput.layout 'apart'): every settlement also has `area: Rect`, the ground it owns (its block
+ *   grown with its homes); two areas keep mod.rules.layout.apart.gap tiles apart. The square is then a zero rect.
  * @typedef {{ kind: string, rect: Rect, anchor: { tx: number, ty: number }, data?: object }} VenueSite
  * @typedef {{
  *   bounds: { ox: number, oy: number, w: number, h: number },   // world grid rect; must contain every block (engine lints + grows it if not)
@@ -169,6 +175,7 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *  rules: { layout: { square: { x: number, y: number, w: number, h: number }, gap: number, accents: string[],
  *            searchX: number, searchY: number, aspect: number, reserveMs: number }, holdMs: number,
  *            styleReads?: string[], compact?: boolean },   // styleReads (additive): style fields the building art draws; a hash of only these keys the sprite cache
+ *                                       // layout.apart (additive, optional): { reach, per, side, gap, step } for the separate layout (world/apart.js APART)
  *                                       // compact (additive, city-compact): false keeps plans growing only (no size-to-fit, world/fit.js)
  *  terrain: TerrainTable, objects: ObjectTypeTable, hooks: ModHooks,
  *  venues?: Record<string, VenueDef>,        // data key, deep-merged and frozen
