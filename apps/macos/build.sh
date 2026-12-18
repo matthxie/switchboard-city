@@ -48,6 +48,7 @@ for d in contract engine render host worlds adapters overlays; do
     "$ROOT/$d" "$APP/Contents/Resources/web/pkg/"
 done
 
+codesign --force --sign - --options runtime --timestamp=none "$APP/Contents/MacOS/scity"
 codesign --force --sign - --options runtime --timestamp=none "$APP"
 rm -rf "$OUT/obj"
 echo "built $APP ($VERSION, $ARCHS, $(du -sh "$APP" | cut -f1))"
