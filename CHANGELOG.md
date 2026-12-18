@@ -2,6 +2,35 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.5
+
+Additive and off by default for every existing world: the fantasy and Agentville goldens are unchanged, except the
+`switchboard-islands-skins` scene (below).
+
+- New world `matthxie.cyberpunk`: a look-only world (skin and art kit) over agentville.fantasy. Towers grow with the
+  settlement's tier, homes, lot rank and distance to the centre; a container terminal, a seawall, street neon and
+  hover-car traffic. It lays out tile for tile like agentville.fantasy. `islands/matt.json` uses it.
+- Mod API, additive (no `API_VERSION` change): the art kit (`engine/mod/kit/art.js`, `render/art-kit.js`; FEATURES
+  `art.kit`, `art.emissive`, `art.movers`): a world's own building, prop, hull, berth, decor and mover art, with
+  emissive pixels over the night veil. `art` is a look-only key (a skin-and-art world keeps its parent's `layoutId`).
+- Berths along a quay (FEATURES `venues.quay`): a world's `art.craft.quay = { kinds, reach, pitch, rows }`, or a
+  venue definition's `quay`, places a venue's berths in a row along its land edge, one hull long, facing out; overflow
+  goes to straight rows offshore. The sim uses these berths. It reads the built grid only (no random draws), so the
+  layout is unchanged (`engine/world/quay.js`). agentville.fantasy declares none: its jetty is unchanged.
+- Movers on lines: a mover may give `line` (float tiles) with `closed` or `shuttle` + `dwell`, `heads` (4 to 32) and
+  `bank`; cars move by arc length from `frame.t`. Tile-path movers keep 4 headings. A car's glow is hidden behind towers
+  drawn in front of it. The cyberpunk monorail follows the roads through the core on a smoothed line with stations
+  and a spur to the port.
+- Per-island ground and water: in the separate layout an island's skin now paints its shallows (water that is not the
+  map's open water) and the islets and shallows within 6 tiles of its area, not only its land. Golden
+  `switchboard-islands-skins` (map and town) updated: the dusk and frost islands' shallows take their skins.
+- Zoom: an optional finer ladder `FINE_ZOOMS` (1/16 to 6; every old level included), opt-in with
+  `createVillage(host, { zooms: 'fine' })`; the default stays the old ladder (Agentville unchanged). Pinch and
+  trackpad zoom scale continuously round the cursor, drawing the last frame scaled with no rebuild, and snap to the
+  nearest level 200 ms after the gesture (one rebuild). `stepZoom`, `fitCamera` take an optional ladder;
+  `nearestZoom`, `clampZoom` are new. `tools/render --zoom` accepts every ladder level.
+- macOS app: the fine ladder; View menu Zoom In, Zoom Out, Fit Town; `+`, `-`, `0` keys; `scity do zoom in|out|fit`.
+
 ## 0.1.4
 
 Additive and off by default: a snapshot without the new field builds and draws as before (every existing golden is
