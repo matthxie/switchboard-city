@@ -156,3 +156,22 @@ test("a host store keeps Agentville's per-install seed (from the clock) and rand
   assert.notEqual(store.get('va.engine2.salt'), '5eed0000000000000000000000000000');
   v.destroy();
 });
+
+test('actor art keeps its first-seen order in the host store, not in localStorage', async () => {
+  const { memoryStore } = await import('../store.js');
+  const writes = [];
+  const fakeLocal = { getItem: () => null, setItem: k => writes.push(k), removeItem() {} };
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { value: fakeLocal, configurable: true, writable: true });
+  try {
+    const store = memoryStore();
+    const { v } = mount({ store });
+    v.update(snap());
+    v.update(snap({ agents: agents(4) }));   // the renderer notes each snapshot's agents once it exists
+    assert.equal(store.get('va.engine2.seen', null)?.ids?.length, 4, 'the agents are in the host store');
+    assert.deepEqual(writes, [], 'nothing is written to localStorage');
+    v.destroy();
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage;
+  }
+});
