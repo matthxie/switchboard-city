@@ -53,18 +53,21 @@ final class ControlServer {
         setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
         var tv = timeval(tv_sec: 5, tv_usec: 0)
         setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-        var line = Data(), buf = [UInt8](repeating: 0, count: 4096)
-        while line.count < 1 << 20 {
-            let n = read(c, &buf, buf.count)
-            if n <= 0 { break }
-            line.append(buf, count: n)
-            if buf[..<n].contains(10) { break }
+        // Read the request off the main thread, so a slow client never stalls the app; run the command on main.
+        DispatchQueue.global(qos: .utility).async { [handler] in
+            var line = Data(), buf = [UInt8](repeating: 0, count: 65_536)
+            while line.count < 16 << 20 {
+                let n = read(c, &buf, buf.count)
+                if n <= 0 { break }
+                line.append(buf, count: n)
+                if buf[..<n].contains(10) { break }
+            }
+            guard let req = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else {
+                Self.send(c, ["ok": false, "error": "bad request: send one JSON object per line"])
+                return
+            }
+            DispatchQueue.main.async { handler(req) { reply in DispatchQueue.global(qos: .utility).async { Self.send(c, reply) } } }
         }
-        guard let req = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else {
-            Self.send(c, ["ok": false, "error": "bad request: send one JSON object per line"])
-            return
-        }
-        handler(req) { reply in Self.send(c, reply) }
     }
 
     private static func send(_ c: Int32, _ obj: [String: Any]) {

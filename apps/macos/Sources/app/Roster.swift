@@ -116,10 +116,10 @@ final class RosterSource {
     }
 
     /// A fixture in the adapter's input shape ({ sessions, exchanges? }; adapters/switchboard/README.md), for repeatable
-    /// checks (`scity fixture`).
-    func loadFixture(_ path: String) throws -> RosterResult {
-        let data = try Data(contentsOf: URL(fileURLWithPath: path))
-        guard let o = try JSONSerialization.jsonObject(with: data) as? [String: Any], let raw = o["sessions"] as? [[String: Any]] else {
+    /// checks (`scity fixture`). The CLI reads the file and sends its contents: the app never opens a path a caller names
+    /// (a path under ~/Documents would block the app on a macOS privacy prompt).
+    func loadFixture(_ o: [String: Any]) throws -> RosterResult {
+        guard let raw = o["sessions"] as? [[String: Any]] else {
             throw NSError(domain: "fixture", code: 1, userInfo: [NSLocalizedDescriptionKey: "expected { sessions: [...], exchanges?: [...] }"])
         }
         let sessions = Self.sessions(raw)

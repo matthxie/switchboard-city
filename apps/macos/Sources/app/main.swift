@@ -337,10 +337,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         }
         switch cmd {
         case "png":
-            guard let path = req["path"] as? String, path.hasPrefix("/") else { return fail("png needs an absolute path") }
+            // The PNG goes back to the CLI, which writes the file: the app never writes to a path a caller names.
             guard let v = needVillage() else { return }
-            v.png(width: (req["width"] as? NSNumber).map { CGFloat($0.doubleValue) }, to: path) { err in
-                err == nil ? reply(["ok": true, "path": path]) : fail(err!)
+            v.png(width: (req["width"] as? NSNumber).map { CGFloat($0.doubleValue) }) { png, err in
+                png != nil ? reply(["ok": true, "png": png!.base64EncodedString()]) : fail(err ?? "snapshot failed")
             }
         case "scene":
             guard let v = needVillage() else { return }
@@ -413,11 +413,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
                 backoff = 0; poll()
                 return reply(["ok": true, "mode": "live"])
             }
-            guard let path = req["path"] as? String, path.hasPrefix("/") else { return fail("fixture needs an absolute path") }
+            guard let data = req["data"] as? [String: Any] else { return fail("fixture needs the file's JSON in data") }
             do {
-                let r = try source.loadFixture(path)
+                let r = try source.loadFixture(data)
                 let wasFixture = fixture != nil
-                fixture = path
+                fixture = req["name"] as? String ?? "fixture"
                 timer?.invalidate(); nextPollAt = nil
                 last = r
                 if !wasFixture { reloadVillage() } else { pushVillage() }

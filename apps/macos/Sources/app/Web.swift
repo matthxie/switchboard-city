@@ -142,15 +142,15 @@ final class Village: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     // MARK: scity
 
     /// The village's pixels, straight from the view (no screen capture).
-    func png(width: CGFloat?, to path: String, _ done: @escaping (String?) -> Void) {
+    func png(width: CGFloat?, _ done: @escaping (Data?, String?) -> Void) {
         let c = WKSnapshotConfiguration()
         if let width { c.snapshotWidth = NSNumber(value: Double(width / (view.window?.backingScaleFactor ?? 2))) }
         view.takeSnapshot(with: c) { img, err in
             guard let img, let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil),
                   let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else {
-                return done(err?.localizedDescription ?? "snapshot failed")
+                return done(nil, err?.localizedDescription ?? "snapshot failed")
             }
-            do { try png.write(to: URL(fileURLWithPath: path)); done(nil) } catch { done(error.localizedDescription) }
+            done(png, nil)
         }
     }
 

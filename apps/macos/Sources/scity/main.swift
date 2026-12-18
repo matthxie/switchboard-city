@@ -41,7 +41,12 @@ case "do":
     if args.count > 1 { req["arg"] = args[1]; req["args"] = Array(args.dropFirst()) }
 case "fixture":
     guard let f = args.first else { die("usage: scity fixture <file.json> | --live") }
-    if f == "--live" { req["live"] = true } else { req["path"] = absolute(f) }
+    if f == "--live" { req["live"] = true } else {
+        guard let d = FileManager.default.contents(atPath: absolute(f)),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { die("scity: cannot read JSON from \(f)") }
+        req["data"] = o
+        req["name"] = (f as NSString).lastPathComponent
+    }
 case "-h", "--help", "help": print(usage); exit(0)
 default: die(usage)
 }
@@ -65,6 +70,11 @@ var out = Data(), buf = [UInt8](repeating: 0, count: 65_536)
 while true { let n = read(fd, &buf, buf.count); if n <= 0 { break }; out.append(buf, count: n) }
 close(fd)
 guard let obj = try? JSONSerialization.jsonObject(with: out) as? [String: Any] else { die("scity: no answer from the app", 1) }
+if cmd == "png", let b64 = obj["png"] as? String, let png = Data(base64Encoded: b64), let path = req["path"] as? String {
+    do { try png.write(to: URL(fileURLWithPath: path)) } catch { die("scity: cannot write \(path): \(error.localizedDescription)", 1) }
+    print("{\"ok\": true, \"path\": \"\(path)\", \"bytes\": \(png.count)}")
+    exit(0)
+}
 let payload: Any = (obj["scene"] ?? obj)
 let pretty = try! JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
 FileHandle.standardOutput.write(pretty); print()
