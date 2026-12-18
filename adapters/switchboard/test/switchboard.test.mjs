@@ -131,3 +131,10 @@ test('one bad session does not blank the roster: unknown status -> resting, bad 
   assert.equal(adapter.toSnapshot({ sessions: [ok, odd] }, { now: 5000 }).agents.length, 2);
   assert.deepEqual(trafficEdges({ sessions: [ok, odd], exchanges: [{ id: 'x', from: 'ok', to: 's' }] }), [{ from: 'sb:e:ok', to: 'sb:e:s' }]);
 });
+
+test('world hooks see the session handle as the agent name (shortName), not a generic label', async () => {
+  const { toWorldInput } = await import('../../../engine/index.js');
+  const { input } = toWorldInput(adapter.toSnapshot(roster), { seed: 1 });
+  assert.deepEqual(input.agents.map(a => a.name).sort(), roster.sessions.map(s => s.handle).sort());
+  assert.equal(agent(one('idle')).shortName, 's');
+});

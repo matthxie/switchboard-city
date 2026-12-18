@@ -45,11 +45,11 @@ If two engineers have a session with the same handle, write the end as `<enginee
 | Switchboard | Village |
 | --- | --- |
 | engineerHandle | project (island) |
-| session | agent; `id = sb:<engineerHandle>:<handle>`, `name = handle` |
+| session | agent; `id = sb:<engineerHandle>:<handle>`, `name = shortName = handle` (world hooks name agents from `shortName`) |
 | working | bucket `building` |
 | needs_human | bucket `waiting` plus the "needs you" marker |
-| idle | bucket `resting` |
-| sleeping | bucket `resting`, `live: false` (indoors, quiet look) |
+| idle | bucket `resting` (indoors, no status badge) |
+| sleeping | bucket `resting`, `live: false`. Draws the same as idle: `live: false` changes the look only of an agent marked important, and the adapter marks none |
 | pending exchange to a session | the same "needs you" marker on that session |
 | lastHeartbeat | `lastActivityAt` in ms |
 | dock | `null` (empty) |

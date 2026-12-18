@@ -3,7 +3,8 @@
 import { toSnapshotView } from '../../contract/index.js';
 
 const VERSION = '0.3.0';   // 0.2: per-engineer worlds (input.worlds, session.world -> project.world); 0.3: opts.onWarning
-// bucket per status; live:false puts a sleeping session indoors. `needs` is the "needs you" marker.
+// bucket per status. `needs` is the "needs you" marker. live:false marks a sleeping session as not running; the village
+// draws it the same as idle (only a pinned agent's live:false changes its look, contract/rules.js stoppedNote).
 const STATUS = {
   working: { bucket: 'building' },
   needs_human: { bucket: 'waiting', needs: true },
@@ -109,7 +110,7 @@ export function toSnapshot(input, opts = {}) {
       const world = worldOf(input, s.engineerHandle);
       projects.push({ name: s.engineerHandle, prs: [], ...(world ? { world } : {}) });
     }
-    const a = { id, name: s.handle, project: s.engineerHandle, bucket: st.bucket, lastActivityAt: beatMs(s.lastHeartbeat, `sessions[${i}].lastHeartbeat`, warn) };
+    const a = { id, name: s.handle, shortName: s.handle, project: s.engineerHandle, bucket: st.bucket, lastActivityAt: beatMs(s.lastHeartbeat, `sessions[${i}].lastHeartbeat`, warn) };
     if (st.live === false) a.live = false;
     if (st.needs || asked.has(id)) Object.assign(a, NEEDS_MARKER);
     return a;
