@@ -1,0 +1,282 @@
+// The renderer side of the art kit (engine/mod/kit/art.js): a world's own building, prop, hull, decor and mover art.
+// Off by default: with no world art in the view, createArtKit returns null and the renderer draws as before.
+// Each settlement draws with the kit of the world that draws its look (its skin world, else the page world), so one
+// settlement can wear a kit while its neighbours keep the default art.
+//
+//   createArtKit({ world, mod, resolve }) -> ArtKitView | null
+//     modelOf(obj) -> string | null            the sprite model of a static object the kit draws ('kit:<world>/<name>...')
+//     raster(obj, lit, style) -> raster result | null   as raster.js rasterize(); its emissive image is glowOf(img)
+//     decor() -> object[]                      extra look-only static objects (props of the kit), made once per world
+//     frame(actor, lit, hl) -> { img, pivot, len? } | null   a hull (token) or a mover car, by the kit of its place
+//     withMovers(frame) -> frame               the frame with the movers' cars added to its actors (at frame.t)
+//     drawEmissive(g, list, rect, night, dark, drawnItems)   the emissive pixels of the drawn slices, hulls and movers, over the veil
+// Pure apart from canvases: positions come from frame.t (the sim time), never a clock.
+import { toScreen } from '../engine/index.js';
+import { createCanvas, measureBounds, PAD } from './art/raster.js';
+import { READ } from './art/alpha.js';
+
+const HEADS = ['E', 'S', 'W', 'N'];   // engine facing 0 SE (+x), 1 SW (+y), 2 NW (-x), 3 NE (-y)
+const HEX = /^#[0-9a-fA-F]{6}$/;
+const glows = new WeakMap();   // sprite image -> its emissive image (same size, same pivot)
+/** The emissive image drawn with a kit sprite, or undefined. */
+export const glowOf = img => (img ? glows.get(img) : undefined);
+const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; };
+
+/** Draw one art module into a padded canvas (and its emissive twin). pivot = the module's (0, 0). */
+function paint(m, p, style, lit, t = 0) {
+  const e = m.extent(p, style);
+  if (!(e && e[2] - e[0] > 0 && e[3] - e[1] > 0)) return null;
+  const cw = Math.ceil(e[2] - e[0]) + 2 * PAD, ch = Math.ceil(e[3] - e[1]) + 2 * PAD;
+  const fx = PAD - Math.floor(e[0]), fy = PAD - Math.floor(e[1]);
+  const c = createCanvas(cw, ch), g = c.getContext('2d', READ);
+  const ec = m.emissive && lit ? createCanvas(cw, ch) : null, eg = ec ? ec.getContext('2d', READ) : null;
+  m.draw(g, p, fx, fy, t, !!lit, style, eg);
+  const bounds = measureBounds(g.getImageData(0, 0, cw, ch));
+  if (ec) glows.set(c, ec);
+  const at = q => (Array.isArray(q) && Number.isFinite(q[0]) ? { x: q[0] + fx, y: q[1] + fy } : null);
+  const a = typeof m.anchors === 'function' ? m.anchors(p, style) || {} : {};
+  const anchors = {};
+  for (const k of ['door', 'ridge', 'chimney', 'glow']) if (a[k]) anchors[k] = at(a[k]);
+  if (Array.isArray(a.windows)) anchors.windows = a.windows.map(at).filter(Boolean);
+  return { img: c, bounds, pivot: { x: fx, y: fy }, anchors, classic: false };
+}
+
+/**
+ * @param {{ world: object, mod: object, resolve: (id: string) => object|null }} o  resolve: a world id -> its resolved mod
+ * @returns {object|null} null when no settlement in the world draws with an art kit
+ */
+export function createArtKit({ world, mod, resolve }) {
+  const villages = world?.villages || [];
+  const kitOfWorld = id => { try { return id ? resolve(id)?.art ?? null : null; } catch { return null; } };
+  const pageKit = mod?.art ?? null;
+  // each settlement's kit: its skin world's (a look of its own), else the page world's
+  const byName = new Map();
+  for (const v of villages) byName.set(v.name, v.skinWorld ? kitOfWorld(v.skinWorld) : pageKit);
+  if (!pageKit && ![...byName.values()].some(Boolean)) return null;
+  const areaOf = v => v.area ?? v.block;
+  // the settlement whose ground holds a tile, else the nearest one within NEAR tiles (a berth lies off the coast)
+  const NEAR = 10;
+  const villageAt = (x, y) => {
+    let best = null, bd = NEAR + 1;
+    for (const v of villages) {
+      const r = areaOf(v); if (!r) continue;
+      const d = Math.max(r.x - x, x - (r.x + r.w - 1), r.y - y, y - (r.y + r.h - 1), 0);
+      if (d < bd) { bd = d; best = v; }
+    }
+    return best;
+  };
+  const kitAt = (x, y) => { const v = villageAt(x, y); return v ? byName.get(v.name) ?? null : pageKit; };
+  const kitOf = obj => (obj?.project != null && byName.has(obj.project) ? byName.get(obj.project) : kitAt(obj.tx, obj.ty));
+
+  // ---- static objects
+  const memo = new Map();   // obj.id -> model | null (per world)
+  const salt = obj => fnv(String(obj.id)) % 7;   // per-object variety on top of the variant (also in the sprite key)
+  // homes per settlement (its buildings): art may scale with it (a busy settlement, a taller skyline)
+  const homes = new Map();
+  for (const o of world?.objects?.values?.() ?? []) if (o.kind === 'building' && o.project != null) homes.set(o.project, (homes.get(o.project) | 0) + 1);
+  const tierOf = obj => { const v = obj?.project != null ? villages.find(x => x.name === obj.project) : null; return v?.style?.tier ?? v?.tier ?? 0; };
+  function pick(kit, obj) {
+    if (obj.kit) return obj.kit;   // a decor object names its art itself
+    const site = obj.data?.owner === 'pr' && !!obj.data?.building;
+    let n = site && kit.site ? kit.site : kit.models?.[obj.model] ?? (obj.kind === 'building' ? kit.models?.['*'] : undefined);
+    if (Array.isArray(n)) n = n.length ? n[fnv(String(obj.id)) % n.length] : undefined;
+    if (n === undefined || n === null) return null;
+    if (n === '') return { name: '', building: false };
+    if (obj.kind === 'building' && kit.buildings?.[n]) return { name: n, building: true };
+    return kit.props?.[n] ? { name: n, building: false } : null;
+  }
+  function modelOf(obj) {
+    if (!obj) return null;
+    let m = memo.get(obj.id);
+    if (m !== undefined) return m;
+    const kit = kitOf(obj), p = kit ? pick(kit, obj) : null;
+    m = p ? `kit:${kit.owner}/${p.name}${obj.kit ? '' : `~${salt(obj)}`}${p.building ? `@t${tierOf(obj)}h${homes.get(obj.project) | 0}` : ''}` : null;
+    memo.set(obj.id, m);
+    return m;
+  }
+  function raster(obj, lit, style) {
+    const kit = kitOf(obj), p = kit ? pick(kit, obj) : null;
+    if (!p) return null;
+    if (p.name === '') return { empty: true, img: null };
+    const st = style && typeof style === 'object' ? style : null;
+    const v = Math.abs(obj.variant | 0) + (obj.kit ? 0 : salt(obj));
+    if (p.building) {
+      const site = obj.data?.owner === 'pr' && !!obj.data?.building;
+      return paint(kit.buildings[p.name], { w: obj.w | 0 || 1, h: obj.h | 0 || 1, v, tier: tierOf(obj), homes: homes.get(obj.project) | 0, site, door: obj.door ?? null }, st, lit);
+    }
+    const dir = obj.run?.dir ?? obj.dir ?? ((obj.h | 0) > (obj.w | 0) ? 'y' : 'x'), len = obj.run?.len ?? obj.len ?? Math.max(obj.w | 0 || 1, obj.h | 0 || 1);
+    return paint(kit.props[p.name], { kind: p.name, v: obj.kit ? obj.variant | 0 : v, dir, len, w: obj.w, h: obj.h }, st, lit);
+  }
+
+  // ---- decor: the kits' extra static objects, per settlement
+  const LAND = landOf(world);
+  let decorList = null;
+  function decor() {
+    if (decorList) return decorList;
+    decorList = [];
+    for (const v of villages) {
+      const kit = byName.get(v.name);
+      if (typeof kit?.decor !== 'function') continue;
+      let list = [];
+      try { list = kit.decor(world, v, LAND) || []; } catch { list = []; }
+      list.forEach((d, i) => {
+        if (!d || !kit.props?.[d.model] || !Number.isFinite(d.tx) || !Number.isFinite(d.ty)) return;
+        decorList.push({ id: `kit:${v.name}:${i}`, kind: d.floor ? 'decal' : 'prop', model: `kit:${kit.owner}/${d.model}`, kit: { name: d.model, building: false },
+          tx: d.tx, ty: d.ty, w: d.w ?? 1, h: d.h ?? 1, z: d.z ?? 8, variant: d.v | 0, project: v.name, styleKey: '', ...(d.floor ? { walk: 'floor' } : {}) });
+      });
+    }
+    return decorList;
+  }
+
+  // ---- actors: hulls and movers
+  const frames = new Map(), hullKit = new Map();   // hullKit: actor id -> the kit of the settlement it berths at
+  function actorFrame(a, lit, hl) {
+    if (a.kind === 'mover') {
+      const kit = a.kitRef, m = kit?.props?.[a.model];
+      if (!m) return null;
+      const head = HEADS[(a.face | 0) & 3], key = `m|${kit.owner}|${a.model}|${head}|${a.car | 0}|${lit ? 1 : 0}`;
+      let f = frames.get(key);
+      if (f === undefined) {
+        const r = paint(m, { kind: a.model, v: 0, head, car: a.car | 0 }, null, lit);
+        f = r ? { img: r.img, pivot: { x: r.pivot.x, y: r.pivot.y + (a.z | 0) } } : null;
+        frames.set(key, f);
+      }
+      return f;
+    }
+    if (a.kind !== 'token') return null;
+    let kit = hullKit.get(a.id);
+    if (kit === undefined) hullKit.set(a.id, kit = kitAt(Math.floor(a.x), Math.floor(a.y)));
+    const m = kit?.craft?.token;
+    if (!m) return null;
+    const head = HEADS[(a.face | 0) & 3], accent = HEX.test(a.tint ?? '') ? a.tint : null, flag = HEX.test(a.flag ?? '') ? a.flag : null;
+    const crates = Number.isFinite(a.load) ? Math.round(Math.min(1, Math.max(0, a.load)) * 6) : 0;
+    const key = `t|${kit.owner}|${head}|${accent}|${flag}|${crates}|${hl ? 1 : 0}|${lit ? 1 : 0}`;
+    let f = frames.get(key);
+    if (f === undefined) {
+      const r = paint(m, { head, accent, flag, crates, hl: !!hl, v: fnv(String(a.item ?? a.id)) }, null, lit);
+      f = r ? { img: r.img, pivot: r.pivot, len: kit.craft.len } : null;
+      if (frames.size > 512) frames.clear();
+      frames.set(key, f);
+    }
+    return f;
+  }
+
+  const movers = [];
+  for (const v of villages) {
+    const kit = byName.get(v.name);
+    if (typeof kit?.movers !== 'function') continue;
+    let list = [];
+    try { list = kit.movers(world, v, LAND) || []; } catch { list = []; }
+    for (const m of list) {
+      if (!m || !kit.props?.[m.model] || !Array.isArray(m.path) || m.path.length < 2) continue;
+      const pts = m.path.map(([x, y]) => [x + 0.5, y + 0.5]), cum = [0];
+      for (let i = 1; i <= pts.length; i++) { const a = pts[i - 1], b = pts[i % pts.length]; cum.push(cum[i - 1] + Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1])); }
+      movers.push({ id: `mover:${v.name}:${m.id}`, kit, model: m.model, pts, cum, L: cum[pts.length], speed: +m.speed || 1, cars: Math.max(1, m.cars | 0 || 1), gap: +m.gap || 1, z: m.z | 0, phase: +m.phase || 0 });
+    }
+  }
+  /** The cars of every mover at time t, as actors (kind 'mover'). */
+  function moverActors(t) {
+    const out = [];
+    for (const m of movers) {
+      for (let c = 0; c < m.cars; c++) {
+        let s = ((t * m.speed + m.phase - c * m.gap) % m.L + m.L) % m.L, i = 0;
+        while (i < m.pts.length - 1 && m.cum[i + 1] <= s) i++;
+        const a = m.pts[i], b = m.pts[(i + 1) % m.pts.length], seg = m.cum[i + 1] - m.cum[i] || 1, k = (s - m.cum[i]) / seg;
+        const dx = b[0] - a[0], dy = b[1] - a[1];
+        const face = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 0 : 2) : (dy >= 0 ? 1 : 3);
+        out.push({ id: `${m.id}:${c}`, kind: 'mover', model: m.model, kitRef: m.kit, car: c === 0 ? 0 : c === m.cars - 1 ? 2 : 1, z: m.z,
+          x: a[0] + dx * k, y: a[1] + dy * k, face, flags: 0 });
+      }
+    }
+    return out;
+  }
+  function withMovers(frame) {
+    if (!movers.length) return frame;
+    return { ...frame, actors: [...(frame.actors || []), ...moverActors(frame.t ?? 0)] };
+  }
+
+  // ---- emissive: the glowing pixels of the drawn static slices (each later slice covers the glow behind it) and of the
+  // movers, drawn over the night veil. The static part is kept while the view's slice list and rect are the same.
+  let layer = null, lctx = null, lkey = null, lrect = null, top = null, tctx = null, topOf = -1, cut = [], gen = 0;
+  function drawEmissive(g, list, rect, night, dark, items = []) {
+    if (!(night > 0.5) || !dark) return;
+    const k = Math.min(1, (night - 0.5) / 0.3);
+    const x0 = Math.floor(rect[0]), y0 = Math.floor(rect[1]), w = Math.ceil(rect[2]) - x0, h = Math.ceil(rect[3]) - y0;
+    if (!(w > 0 && h > 0) || w * h > 4096 * 4096) return;
+    if (lkey !== list || !lrect || lrect[0] !== x0 || lrect[1] !== y0 || lrect[2] !== w || lrect[3] !== h) {
+      lkey = list; lrect = [x0, y0, w, h];
+      if (!layer || layer.width !== w || layer.height !== h) { layer = createCanvas(w, h); lctx = layer.getContext('2d'); }
+      lctx.setTransform(1, 0, 0, 1, 0, 0);
+      lctx.clearRect(0, 0, w, h);
+      lctx.imageSmoothingEnabled = false;
+      lctx.setTransform(1, 0, 0, 1, -x0, -y0);
+      let any = false, bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+      for (const it of list) {
+        if (!it.img) continue;
+        const gl = glows.get(it.img);
+        if (!gl && !any) continue;
+        // a slice in front covers the glow behind it (only where some glow is drawn already)
+        if (any && it.dx < bx1 && it.dx + it.sw > bx0 && it.dy < by1 && it.dy + it.sh > by0) {
+          lctx.globalCompositeOperation = 'destination-out';
+          lctx.drawImage(it.img, it.sx, it.sy, it.sw, it.sh, it.dx, it.dy, it.sw, it.sh);
+        }
+        if (gl) {
+          lctx.globalCompositeOperation = 'source-over';
+          lctx.drawImage(gl, it.sx, it.sy, it.sw, it.sh, it.dx, it.dy, it.sw, it.sh);
+          any = true; bx0 = Math.min(bx0, it.dx); by0 = Math.min(by0, it.dy); bx1 = Math.max(bx1, it.dx + it.sw); by1 = Math.max(by1, it.dy + it.sh);
+        }
+      }
+      lctx.globalCompositeOperation = 'source-over';
+      lctx.setTransform(1, 0, 0, 1, 0, 0);
+      layer.any = any; layer.gen = ++gen;
+    }
+    // a mover rides in front of the glow round it (its own track): its shape is cut out of a kept copy of the layer;
+    // each frame only the rects of last frame's cars are restored and this frame's cut
+    const cars = [];
+    for (const it of items) if (it?.actor?.kind === 'mover') {
+      const f = actorFrame(it.actor, true, false);
+      if (!f?.img) continue;
+      const p = toScreen(it.x, it.y);
+      cars.push({ img: f.img, x: Math.round(p.sx - f.pivot.x) - x0, y: Math.round(p.sy - f.pivot.y) - y0 });
+    }
+    let out = layer.any ? layer : null;
+    if (out && (cars.length || cut.length)) {
+      if (!top || top.width !== w || top.height !== h || topOf !== layer.gen) {
+        if (!top || top.width !== w || top.height !== h) { top = createCanvas(w, h); tctx = top.getContext('2d'); }
+        tctx.clearRect(0, 0, w, h); tctx.drawImage(layer, 0, 0); topOf = layer.gen; cut = [];
+      }
+      for (const r of cut) { tctx.clearRect(r[0], r[1], r[2], r[3]); tctx.drawImage(layer, r[0], r[1], r[2], r[3], r[0], r[1], r[2], r[3]); }
+      cut = [];
+      tctx.globalCompositeOperation = 'destination-out';
+      for (const c of cars) { tctx.drawImage(c.img, c.x, c.y); cut.push([Math.max(0, c.x), Math.max(0, c.y), c.img.width, c.img.height]); }
+      tctx.globalCompositeOperation = 'source-over';
+      out = top;
+    }
+    if (out) g.image(out, 0, 0, w, h, x0, y0, w, h, k);
+    // the glow of the drawn hulls and cars, where they were drawn (their interpolated place, a hull's bob)
+    for (const it of items) {
+      const a = it?.actor;
+      if (a?.kind !== 'mover' && a?.kind !== 'token') continue;
+      const f = actorFrame(a, true, false), gl = f && glows.get(f.img);
+      if (!gl) continue;
+      const p = toScreen(it.x, it.y), dx = Math.round(p.sx - f.pivot.x), dy = Math.round(p.sy - f.pivot.y + (a.kind === 'token' ? Math.round(+a.bob || 0) : 0));
+      if (dx > rect[2] || dy > rect[3] || dx + gl.width < rect[0] || dy + gl.height < rect[1]) continue;
+      g.image(gl, 0, 0, gl.width, gl.height, dx, dy, gl.width, gl.height, k);
+    }
+  }
+
+  return { modelOf, raster, decor, frame: actorFrame, withMovers, drawEmissive, hasMovers: movers.length > 0 };
+}
+
+/** What a kit's decor and movers may read of the ground: the terrain class name of a tile, and whether it is water. */
+function landOf(world) {
+  const grid = world?.grid, classes = world?.mod?.terrain?.classes || [];
+  const names = [], water = [];
+  for (const c of classes) if (c && Number.isInteger(c.code)) { names[c.code] = c.name; water[c.code] = !!c.water; }
+  const code = (tx, ty) => { const i = grid?.idx ? grid.idx(tx, ty) : -1; return i < 0 ? -1 : grid.terrain[i]; };
+  return Object.freeze({
+    classAt: (tx, ty) => { const c = code(tx, ty); return c < 0 ? null : names[c] ?? null; },
+    water: (tx, ty) => { const c = code(tx, ty); return c < 0 ? true : !!water[c]; },
+    road: (tx, ty) => { const i = grid?.idx ? grid.idx(tx, ty) : -1; return i >= 0 && !!grid.road?.[i]; },
+  });
+}

@@ -17,8 +17,9 @@ const view = () => makeView({
 }, { now: 1, demo: true });
 const states = input => Object.fromEntries(input.prs.map(p => [p.id, p.state]));
 
-test('FEATURES gains prs.loading, nothing else changes; MOD1_HOOKS unchanged', () => {
-  assert.deepEqual([...FEATURES], ['layout', 'terrain.classes', 'scatter.at', 'represent.pr', 'represent.project', 'venues', 'persist', 'prs.loading']);
+test('FEATURES gains prs.loading (then the art kit), nothing else changes; MOD1_HOOKS unchanged', () => {
+  assert.deepEqual([...FEATURES], ['layout', 'terrain.classes', 'scatter.at', 'represent.pr', 'represent.project', 'venues', 'persist', 'prs.loading',
+    'art.kit', 'art.emissive', 'art.movers']);
   assert.deepEqual([...MOD1_HOOKS], [...MOD0_HOOKS, 'layout', 'scatter']);
 });
 

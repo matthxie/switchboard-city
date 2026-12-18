@@ -31,6 +31,8 @@ import * as ATLAS from './actor-atlas.js';
 import { memoryBudget } from './memory.js';
 import { styleKeyFor } from './art/style-key.js';
 import * as CRAFT from './craft-art.js';
+import { createArtKit } from './art-kit.js';
+import { resolveMod } from '../engine/index.js';
 import { venueOutlines } from './venue-outline.js';
 import { anchors as lampAnchors } from './art/props/lighthouse.js';
 import { DECK as PLANK_TOP } from './art/props/pier.js';
@@ -123,7 +125,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   // One ground chunk cache for the renderer's lifetime: keys are content hashes (ground.js), so a rebuilt world reuses
   // every chunk whose tiles did not change. Its presence opts the ground into the budgeted path (bakes per frame, baked Map LOD).
   const groundCache = deps?.groundCache ?? (M.ground ? D.createGroundCache?.(M.ground) : D.createGroundCache?.()) ?? null;
-  let artFailed = false, groundPending = 0, world = null, ground = null, lighting = null, xray = null, artReady = !D.loadClassicArt || !!(deps?.rasterize && !deps?.loadClassicArt), artLoading = null;
+  let artKit = null, artFailed = false, groundPending = 0, world = null, ground = null, lighting = null, xray = null, artReady = !D.loadClassicArt || !!(deps?.rasterize && !deps?.loadClassicArt), artLoading = null;
   // Slices depend on the object's position as well as its sprite, so they cannot live on the shared SpriteEntry
   // (one entry serves every cottage with the same look). Cache them per object id, valid while the object's slice inputs
   // (sliceAt: footprint, walk, run, look) and its sprite entry are unchanged. No world-version check: a rebuilt world
@@ -160,7 +162,9 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       const v = view_(obj), t0 = now();
       let r = null;
       try {
-        r = D.rasterize(obj.model, styleOf(obj),
+        r = artKit?.modelOf(obj) ? artKit.raster(obj, lit, styleOf(obj)) : null;   // a world's own art (art-kit.js)
+        if (r?.empty) return { ...EMPTY };
+        r ??= D.rasterize(obj.model, styleOf(obj),
           { kind: obj.kind === 'building' ? 'building' : 'prop', variant: obj.variant, w: obj.w, h: obj.h, door: obj.door, lit,
             crown: obj.crown, site: siteOf(obj), accent: accentOf(obj), dir: obj.run?.dir ?? obj.dir, len: obj.run?.len ?? obj.len, scale: 1, anim: 0, obj: v });
       } catch { r = null; }
@@ -248,9 +252,9 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   // Classic (world.js): every building but a PR site is drawn with its windows lit once night passes 0.5. The sprite key
   // carries `lit`, so day frames keep their day key (and look) and the lit variant is a separate cache entry.
   let dark = false;
-  const litOf = obj => dark && obj.kind === 'building' && obj.data?.owner !== 'pr';
+  const litOf = obj => dark && ((obj.kind === 'building' && obj.data?.owner !== 'pr') || !!artKit?.modelOf(obj));
   function keyOf(obj, lit) {
-    return D.spriteKey({ model: obj.model, styleKey: styleKey(obj), variant: obj.variant, w: obj.w, h: obj.h,
+    return D.spriteKey({ model: artKit?.modelOf(obj) ?? obj.model, styleKey: styleKey(obj), variant: obj.variant, w: obj.w, h: obj.h,
       door: obj.door?.face, lit, site: siteOf(obj), crown: obj.crown, anim: 0,
       dir: obj.run?.dir ?? obj.dir, len: obj.run?.len ?? obj.len });
   }
@@ -355,7 +359,8 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     // ambient effects read sprite anchors (chimney, ridge, windows) of ready sprites only
     // an injected effects hook (tests, mods) wins over the built-in ambient effects
     if (!deps?.effects) { effects = D.createEffects ? D.createEffects({ world: w, mod, accents, edges: false, entryOf: o => entryOf(o) }) : null; D.effects = effects; }
-    for (const obj of w.objects.values()) {
+    artKit = createArtKit({ world: w, mod, resolve: resolveMod });   // null: no world art in this world (art-kit.js)
+    for (const obj of artKit ? [...w.objects.values(), ...artKit.decor()] : w.objects.values()) {
       if (!STATIC_KINDS.has(obj.kind)) continue;
       const [cx, cy] = D.chunkOf ? chunkIdxVia(obj) : chunkIdx(obj.tx, obj.ty);
       const k = ck(cx, cy);
@@ -403,6 +408,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   // People and critters: the classic character sheets as engine-scale stickers (actor-art.js); carts: the engine's cart
   // prop; anything else (or before the sheets load): a small cached placeholder box.
   function actorSprite(a, x, y, hl = false) {
+    if (artKit) { const k = artKit.frame(a, dark, hl); if (k) return k; }
     if (craftArt && CRAFT.CRAFT_KINDS.has(a.kind)) {
       // a hull wears the look of the project whose venue it lies at (a jetty's owner), else the page world's
       const look = lookOfProject(a.venue != null ? world?.venues?.[a.venue]?.owner : null);
@@ -671,6 +677,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     lap('stat');
 
     // actors: cull by screen rect, sort once per frame; with the hover outline of a venue (a pier) in among them
+    if (artKit?.hasMovers) frame = artKit.withMovers(frame);   // a world's movers ride with the actors, at frame.t
     let items = actorItems(frame, rect);
     if (frame.hoverPanel && hoveredToken(frame.hoverPanel) == null) {
       const ol = outlineItems(venueOutlines(visObjs), '#ffe9a8');
@@ -761,10 +768,11 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       try { const extra = mod?.extraLights?.(world, frame.actors || []); if (Array.isArray(extra) && extra.length) pools = pools.concat(extra); } catch { /* a bad mod hook adds no pools */ }
       lighting.draw(g, cam, gview, pools);
     }
+    artKit?.drawEmissive(g, stat.list, rect, frame.night ?? 0, dark, drawnItems);   // a world's emissive art, over the veil
     // x-ray: occluded passers-by only, judged and drawn at their drawn (interpolated) sprite rect against the slices
     // actually drawn in front of them
     if (xray) {
-      const occ = drawnItems.filter(it => xray.occluded(it.actor, { item: it, slices: drawnSlices }));
+      const occ = drawnItems.filter(it => it.actor.kind !== 'mover' && xray.occluded(it.actor, { item: it, slices: drawnSlices }));
       if (occ.length) xray.draw(g, cam, occ, drawnSlices, { night: frame.night ?? 0 });
     }
     // the figure's top (doll frames carry `head`, the topmost opaque row; sheet frames do not): marks sit on it

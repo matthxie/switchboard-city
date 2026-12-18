@@ -1,0 +1,55 @@
+// The art kit seam (additive to API v1; FEATURES 'art.kit', 'art.emissive', 'art.movers'): a world may bring its own
+// pixel art in place of the default look. It is look only: nothing here reaches the layout, the nav grid or the sim, so a
+// world that adds only a skin and an art kit still lays out tile for tile like its parent (registry LOOK_ONLY_KEYS).
+// A world without `art` draws exactly as before: every seam is off by default. Pure: no DOM, no clock.
+//
+// ArtKitDecl (a world's `art`, all keys optional):
+//   buildings: { [name]: ArtModule }   building art: pivot = the footprint's north corner; p = { w, h, v, tier, site, door }
+//   props:     { [name]: ArtModule }   prop art: pivot = the foot point; p = { kind, v, dir, len, w, h }
+//   models:    { [model]: name | name[] }   which default models this kit draws, and with which of its own art: a building
+//                                     model maps to a `buildings` name, any other model to a `props` name; a list picks
+//                                     by a hash of the object id. '' draws nothing (a decal the kit drops).
+//   site:      name                   the `buildings` art of a PR building site (data.owner 'pr' and data.building)
+//   craft:     { token?: ArtModule, len?: number }   PR token art (a hull): pivot = the hull centre at the water; p = { head, accent,
+//                                     flag, crates, hl }; len = keel length in tiles
+//   decor(world, village) -> Array<{ model, tx, ty, w?, h?, v?, z?, floor? }>   extra look-only static objects for one
+//                                     settlement (a `props` name each), e.g. a wall along its coast or a monorail track
+//   movers(world, village) -> Array<{ id, model, path: [tx, ty][], speed, cars?, gap?, z?, phase? }>   objects that move on
+//                                     a loop of tile centres (a `props` name, drawn per heading 'E'|'S'|'W'|'N' and car
+//                                     index); the position is a pure function of the frame time (ctx.time), never a clock
+// ArtModule = { name, frames?, emissive?, extent(p, style), draw(g, p, fx, fy, t, lit, style, eg), anchors?(p, style) }
+//   eg: a second 2D context for the module's emissive pixels (only when `emissive`): they are drawn over the night veil.
+
+export const ART_FEATURES = Object.freeze(['art.kit', 'art.emissive', 'art.movers']);
+
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const isModule = m => isObj(m) && typeof m.extent === 'function' && typeof m.draw === 'function';
+
+/** Problems in a world's own `art` (plain { kind: 'art', mod, reason } records). A bad entry is skipped, never fatal. */
+export function lintArt(art, modId) {
+  const out = [], add = reason => out.push({ kind: 'art', mod: modId, reason });
+  if (art == null) return out;
+  if (!isObj(art)) { add('art must be an object (docs/plugins.md, the art kit); ignored'); return out; }
+  for (const k of ['buildings', 'props']) {
+    if (art[k] == null) continue;
+    if (!isObj(art[k])) { add(`art.${k} must be an object of art modules`); continue; }
+    for (const [n, m] of Object.entries(art[k])) if (!isModule(m)) add(`art.${k}.${n} needs extent(p, style) and draw(g, p, fx, fy, t, lit, style, eg)`);
+  }
+  if (art.models != null && !isObj(art.models)) add('art.models must be an object: { model: name | name[] }');
+  for (const [model, v] of Object.entries(isObj(art.models) ? art.models : {})) {
+    for (const n of Array.isArray(v) ? v : [v]) {
+      if (n === '') continue;
+      if (typeof n !== 'string' || !(art.buildings?.[n] || art.props?.[n])) add(`art.models.${model}: ${JSON.stringify(n)} is not one of art.buildings or art.props`);
+    }
+  }
+  if (art.site != null && !art.buildings?.[art.site]) add(`art.site: ${JSON.stringify(art.site)} is not one of art.buildings`);
+  if (art.craft != null && !(isObj(art.craft) && (art.craft.token == null || isModule(art.craft.token)))) add('art.craft.token must be an art module');
+  for (const k of ['decor', 'movers']) if (art[k] != null && typeof art[k] !== 'function') add(`art.${k} must be a function (world, village) -> list`);
+  return out;
+}
+
+/** The art kit of a resolved chain (top first): the nearest world that declares one, frozen at the top level. */
+export function artOf(mods) {
+  const m = mods.find(x => x && x.art != null && isObj(x.art));
+  return m ? Object.freeze({ ...m.art, owner: m.id }) : null;
+}

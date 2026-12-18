@@ -8,7 +8,8 @@ export const MOD_CODE_MAX = 199;
 /** Additive v1 capabilities. A mod asks `ctx.api.has(name)` before relying on one. Every name listed here is wired:
  *  layout (hooks.layout), terrain.classes (TerrainTable.classes), scatter.at (hooks.scatter per tile), represent.pr,
  *  represent.project, venues (mod.venues + LayoutResult.venues), persist (PersistDecl). */
-export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at', 'represent.pr', 'represent.project', 'venues', 'persist', 'prs.loading']);
+export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at', 'represent.pr', 'represent.project', 'venues', 'persist', 'prs.loading',
+  'art.kit', 'art.emissive', 'art.movers']);   // art kit (kit/art.js): a world's own building, prop, hull, decor and mover art
 
 /** @typedef {{
  *  apiVersion: 1, now: number, seed: number,
