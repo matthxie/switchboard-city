@@ -31,6 +31,9 @@ unchanged).
   `adapters/switchboard/fixtures/islands/` (fake handles). Darwin goldens rendered; the Linux goldens are copies of
   them, as the earlier Linux goldens matched macOS pixel for pixel. Tests: `engine/test/engine-apart.test.mjs`
   (determinism, join and leave stability, size caps, one island per project).
+- Host: `village.describe()` returns what the last frame drew as plain JSON (projects with tile and screen bounds,
+  agents with `needsYou` and sprite rects, labels, badges, camera, loop state), for hosts and agents that check a
+  village without screen capture. Computed only when called. Test: `host/test/village.test.mjs`.
 
 ## 0.1.3
 

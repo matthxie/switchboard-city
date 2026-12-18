@@ -25,6 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
     private var screenLocked = false, screensAsleep = false
     private var menuBarOnly: Bool { defaults.bool(forKey: "MenuBarOnly") }
     private var fps: Int { defaults.object(forKey: "FPS") as? Int ?? 4 }
+    private var fixture: String?            // scity fixture: draw this file instead of the live roster
+    private var lastPollAt: Date?, nextPollAt: Date?
+    private var control: ControlServer?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.setActivationPolicy(menuBarOnly ? .accessory : .regular)
@@ -34,7 +37,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         observe()
         showWindow()
         poll()
+        control = ControlServer { [weak self] req, reply in self?.command(req, reply) ?? reply(["ok": false]) }
+        control?.start()
     }
+
+    func applicationWillTerminate(_ n: Notification) { control?.stop() }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !hasVisibleWindows { showWindow() }
@@ -91,7 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
 
     @objc func showWindow() {
         if village == nil {
-            let v = Village(fps: fps)
+            let v = Village(fps: fps, scale: defaults.object(forKey: "PixelScale") as? Int ?? 1, saved: fixture == nil ? (defaults.dictionary(forKey: "VillageStore") as? [String: String] ?? [:]) : nil)
             v.delegate = self
             v.view.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(v.view)
@@ -148,17 +155,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
 
     private func schedule(after: TimeInterval? = nil) {
         timer?.invalidate()
+        nextPollAt = nil
+        if fixture != nil { return }
         let base: TimeInterval = onScreen ? 15 : 60
         let wait = after ?? (backoff > 0 ? backoff : base)
         let t = Timer(timeInterval: wait, repeats: false) { [weak self] _ in self?.poll() }
         t.tolerance = min(10, wait * 0.2)   // lets macOS coalesce the wake-up
         RunLoop.main.add(t, forMode: .common)
         timer = t
+        nextPollAt = Date().addingTimeInterval(wait)
     }
 
     private func poll() {
         timer?.invalidate()
-        source.fetch { [weak self] r in self?.received(r) }
+        if fixture != nil { return }
+        lastPollAt = Date()
+        source.fetch { [weak self] r in if self?.fixture == nil { self?.received(r) } }
     }
 
     private func received(_ r: RosterResult) {
@@ -223,12 +235,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
     func villageReady() {
         visibilityChanged()
         village?.apply(last.sessions, last.exchanges)
-        if let path = ProcessInfo.processInfo.environment["SBCITY_SNAPSHOT"], !path.isEmpty {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
-                print("status:", self?.statusLine.stringValue ?? "")
-                self?.village?.snapshot(to: path)
-            }
-        }
+    }
+
+    func villageStore(_ key: String, _ json: String) {
+        guard fixture == nil else { return }
+        var d = defaults.dictionary(forKey: "VillageStore") as? [String: String] ?? [:]
+        d[key] = json
+        defaults.set(d, forKey: "VillageStore")
     }
 
     func villageSelected(_ id: String?) {
@@ -242,6 +255,141 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         let head = "@\(s.engineer) / \(s.handle) — \(s.status.replacingOccurrences(of: "_", with: " "))" + (where_.isEmpty ? "" : "  (\(where_))")
         detail.stringValue = s.summary.isEmpty ? head : head + "\n" + s.summary
         detail.isHidden = false
+    }
+
+    // MARK: scity (inspection CLI)
+
+    private func reloadVillage() {
+        village?.teardown(); village = nil
+        showWindow()
+    }
+
+    private func command(_ req: [String: Any], _ reply: @escaping ([String: Any]) -> Void) {
+        let cmd = req["cmd"] as? String ?? ""
+        let fail = { (why: String) in reply(["ok": false, "error": why]) }
+        let needVillage = { () -> Village? in
+            guard let v = self.village, v.ready else { fail("the village window is closed or still loading; run: scity do show"); return nil }
+            return v
+        }
+        switch cmd {
+        case "png":
+            guard let path = req["path"] as? String, path.hasPrefix("/") else { return fail("png needs an absolute path") }
+            guard let v = needVillage() else { return }
+            v.png(width: (req["width"] as? NSNumber).map { CGFloat($0.doubleValue) }, to: path) { err in
+                err == nil ? reply(["ok": true, "path": path]) : fail(err!)
+            }
+        case "scene":
+            guard let v = needVillage() else { return }
+            v.eval("sb.scene()") { r, err in
+                guard let str = r as? String, let o = try? JSONSerialization.jsonObject(with: Data(str.utf8)) else { return fail(err ?? "no scene") }
+                reply(["ok": true, "scene": o])
+            }
+        case "state":
+            state(reply)
+        case "do":
+            let action = req["action"] as? String ?? "", arg = req["arg"] as? String ?? ""
+            switch action {
+            case "show": showWindow(); reply(["ok": true])
+            case "hide": window.performClose(nil); reply(["ok": true])
+            case "reload":
+                reloadVillage()
+                if fixture == nil { backoff = 0; poll() }
+                reply(["ok": true])
+            case "select":
+                guard let v = needVillage() else { return }
+                guard let data = try? JSONSerialization.data(withJSONObject: [arg], options: .fragmentsAllowed),
+                      let lit = String(data: data, encoding: .utf8) else { return fail("bad id") }
+                v.eval("sb.select(\(lit)[0])") { r, err in
+                    (r as? Bool) == true ? reply(["ok": true, "selected": arg, "detail": self.detail.stringValue])
+                        : fail(err ?? "no villager \(arg) (ids look like sb:<engineer>:<handle>; see scity scene)")
+                }
+            case "zoom":
+                guard let z = Double(arg), z > 0 else { return fail("zoom needs a number, e.g. 1 or 0.5") }
+                guard let v = needVillage() else { return }
+                v.eval("sb.zoom(\(z))") { r, err in r != nil ? reply(["ok": true, "camera": r!]) : fail(err ?? "zoom failed") }
+            case "camera":
+                let xy = arg.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+                guard xy.count == 2 else { return fail("camera needs x,y in tiles, e.g. 40,38") }
+                guard let v = needVillage() else { return }
+                v.eval("sb.camera(\(xy[0]), \(xy[1]))") { r, err in r != nil ? reply(["ok": true, "camera": r!]) : fail(err ?? "camera failed") }
+            default: fail("do: select <id> | zoom <level> | camera x,y | reload | show | hide")
+            }
+        case "fixture":
+            if req["live"] as? Bool == true {
+                guard fixture != nil else { return reply(["ok": true, "mode": "live"]) }
+                fixture = nil
+                last = RosterResult(state: .starting)
+                reloadVillage()
+                backoff = 0; poll()
+                return reply(["ok": true, "mode": "live"])
+            }
+            guard let path = req["path"] as? String, path.hasPrefix("/") else { return fail("fixture needs an absolute path") }
+            do {
+                let r = try source.loadFixture(path)
+                let wasFixture = fixture != nil
+                fixture = path
+                timer?.invalidate(); nextPollAt = nil
+                last = r
+                if !wasFixture { reloadVillage() } else { village?.apply(r.sessions, r.exchanges) }
+                render()
+                reply(["ok": true, "mode": "fixture", "sessions": r.sessions.count])
+            } catch { fail("fixture: \(error.localizedDescription)") }
+        default:
+            fail("unknown command \(cmd)")
+        }
+    }
+
+    private func state(_ reply: @escaping ([String: Any]) -> Void) {
+        let iso = ISO8601DateFormatter()
+        let stateName: String
+        switch last.state {
+        case .starting: stateName = "starting"
+        case .ok: stateName = "ok"
+        case .notInstalled: stateName = "not-installed"
+        case .daemonDown: stateName = "daemon-down"
+        case .signIn(let c): stateName = "sign-in-needed: \(c)"
+        case .unreachable(let w): stateName = "unreachable: \(w)"
+        }
+        var why: [String] = []
+        if village == nil { why.append("window closed") }
+        if window.isMiniaturized { why.append("minimised") }
+        if village != nil && !window.isMiniaturized && !window.occlusionState.contains(.visible) { why.append("occluded") }
+        if screenLocked { why.append("screen locked") }
+        if screensAsleep { why.append("display asleep") }
+        var out: [String: Any] = [
+            "ok": true, "version": Updates.current,
+            "source": [
+                "mode": fixture == nil ? "live" : "fixture", "fixture": fixture as Any, "state": stateName,
+                "socket": source.home + "/agent.sock", "me": source.me as Any,
+                "sessions": last.sessions.count, "needsYou": last.needsMe,
+                "lastPollAt": lastPollAt.map(iso.string(from:)) as Any, "nextPollAt": nextPollAt.map(iso.string(from:)) as Any,
+                "intervalS": fixture != nil ? 0 : (onScreen ? 15 : 60), "backoffS": backoff,
+            ] as [String: Any],
+            "status": statusLine.stringValue,
+        ]
+        let pids: [(String, Int32?)] = [("app", getpid()), ("web", village?.webPid)]
+        let before = pids.map { ($0.0, $0.1, $0.1.flatMap(ProcStats.usage)) }
+        let finish = { (loop: [String: Any]?) in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                var procs: [String: Any] = [:]
+                for (name, pid, b) in before {
+                    guard let pid, let b, let a = ProcStats.usage(pid) else { continue }
+                    procs[name] = ["pid": pid, "rssMB": Double(a.rss) / 1_048_576, "cpuPct": Double(a.cpuNs - b.cpuNs) / 1e7]
+                }
+                let active = loop?["active"] as? Bool ?? false, fps = loop?["fps"] as? Int ?? 0
+                let renderState = !why.isEmpty || !active ? "paused" : fps > 0 ? "running" : "idle"
+                out["render"] = ["state": renderState, "why": why.isEmpty ? (renderState == "idle" ? "fps 0: draws only on a change" : "on screen") : why.joined(separator: ", "),
+                                 "loop": loop as Any, "fps": self.fps,
+                                 "reduceMotion": NSWorkspace.shared.accessibilityDisplayShouldReduceMotion] as [String: Any]
+                out["process"] = procs
+                reply(out)
+            }
+        }
+        if let v = village, v.ready {
+            v.eval("JSON.stringify(sb.scene ? JSON.parse(sb.scene()).loop : null)") { r, _ in
+                finish((r as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] })
+            }
+        } else { finish(nil) }
     }
 
     // MARK: menu bar item

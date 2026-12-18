@@ -1,13 +1,27 @@
 // The page side of the macOS app: keeps the roster the app sends (only changes), runs the Switchboard adapter and the
 // village. Summaries, branches and repos never reach the page; a click sends the agent id back to the app.
-import { createVillage } from './pkg/index.js';
+import { createVillage, memoryStore } from './pkg/index.js';
 import switchboard, { trafficEdges } from './pkg/adapters/switchboard/index.js';
 import createTrafficOverlay from './pkg/overlays/message-traffic/index.js';
 
 const post = msg => globalThis.webkit?.messageHandlers?.sb?.postMessage(msg);
-const fps = Number(new URLSearchParams(location.search).get('fps') ?? 4);
+const params = new URLSearchParams(location.search);
+const fps = Number(params.get('fps') ?? 4);
+
+// The village store (camera, town seed, island placements) lives in the app's preferences: the app puts the saved
+// values in globalThis.sbStore before this module runs, and set() sends each change back. ?store=memory (fixtures)
+// keeps nothing.
+function appStore(saved) {
+  const vals = new Map(Object.entries(saved ?? {}));
+  return {
+    get(k, fallback) { if (!vals.has(k)) return fallback; try { return JSON.parse(vals.get(k)); } catch { return fallback; } },
+    set(k, v) { const j = JSON.stringify(v); if (vals.get(k) === j) return; vals.set(k, j); post({ store: { k, v: j } }); },
+  };
+}
+const store = params.get('store') === 'memory' ? memoryStore() : appStore(globalThis.sbStore);
+
 const sessions = new Map();   // id -> { id, e, h, s, b }
-let exchanges = [], edges = [], village = null;
+let exchanges = [], edges = [], warnings = [], village = null, lastNow = null;
 
 const input = () => ({
   sessions: [...sessions.values()].map(s => ({ engineerHandle: s.e, handle: s.h, status: s.s, lastHeartbeat: s.b })),
@@ -15,36 +29,45 @@ const input = () => ({
 });
 
 function draw() {
-  const roster = input();
+  const roster = input(), w = [];
   edges = trafficEdges(roster);
-  village.update(switchboard.toSnapshot(roster, { now: Date.now() }));
+  lastNow = Date.now();
+  try { village.update(switchboard.toSnapshot(roster, { now: lastNow, islands: true, onWarning: m => w.push(m) })); }
+  catch (e) { w.push(`roster not drawn: ${e.message}`); }
+  warnings = w;
 }
 
 try {
   village = createVillage({
     select(id) { village.setSelected(id, { pan: false }); post({ select: id ?? null }); },
     activate() {},
-  }, { fps, traffic: createTrafficOverlay({ edges: () => edges }) });
-} catch (e) { console.error(e); }
+  }, { fps, store, traffic: createTrafficOverlay({ edges: () => edges }) });
+} catch (e) { warnings.push(`village failed to start: ${e.message}`); }
 
 globalThis.sb = {
   apply(d) {
     for (const id of d.remove ?? []) sessions.delete(id);
     for (const s of d.upsert ?? []) sessions.set(s.id, s);
     if (d.exchanges) exchanges = d.exchanges;
-    try { draw(); } catch (e) { console.error(e); }
+    draw();
   },
   setActive(on) { village?.setActive(on); },
   setFps(n) { village?.setFps(n); },
-  // for the build checks (SBCITY_SNAPSHOT): engine state and cache sizes, no roster text
-  stats() {
-    const d = village?.debug?.() ?? {};
-    const sp = d.sprites ?? {};
-    return JSON.stringify({ engine: document.getElementById('cv').dataset.engine, art: d.art, active: d.active, fps: d.fps,
-      dpr: devicePixelRatio, villages: d.villages?.length, actors: d.actors, frames: d.perf?.frames,
-      sprites: { entries: sp.entries, bytes: sp.bytes, keys: sp.keys, pending: sp.pending, queued: sp.queued },
-      mapTiles: sp.mapTiles && { tiles: sp.mapTiles.tiles, bytes: sp.mapTiles.bytes }, actorDoll: sp.actorDoll?.bytes,
-      canvas: [document.getElementById('cv').width, document.getElementById('cv').height] });
+
+  // scity (the app's inspection CLI). Computed only when asked.
+  scene() {
+    const d = village?.describe?.() ?? {};
+    const status = id => sessions.get(id)?.s ?? null;
+    return JSON.stringify({
+      v: 1, camera: d.camera, viewport: d.viewport, layout: d.layout, lastSnapshotAt: lastNow, selected: d.selected ?? null,
+      islands: (d.projects ?? []).map(p => ({ handle: p.name, tiles: p.tiles, rect: p.rect, accent: p.accent })),
+      villagers: (d.agents ?? []).map(a => ({ id: a.id, handle: a.name, island: a.project, status: status(a.id), bucket: a.bucket,
+        needsYou: a.needsYou, rect: a.rect })),
+      labels: d.labels ?? [], badges: d.badges ?? [], edges, loop: d.loop ?? null, warnings,
+    });
   },
+  select(id) { village?.setSelected(id, { pan: true }); post({ select: id }); return !!sessions.get(id); },
+  zoom(z) { const c = village.camera(); village.setCamera({ ...c, z }); return JSON.stringify(village.camera()); },
+  camera(x, y) { const c = village.camera(); village.setCamera({ ...c, x, y }); return JSON.stringify(village.camera()); },
 };
 post({ ready: true });

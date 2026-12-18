@@ -42,7 +42,7 @@ struct RosterResult {
 final class RosterSource {
     let home: String
     private let queue = DispatchQueue(label: "roster", qos: .utility)
-    private var me: String?
+    private(set) var me: String?
 
     init() {
         let env = ProcessInfo.processInfo.environment["SWITCHBOARD_HOME"]?.trimmingCharacters(in: .whitespaces)
@@ -71,15 +71,7 @@ final class RosterSource {
                   let raw = obj["sessions"] as? [[String: Any]] else {
                 return RosterResult(state: .unreachable("The daemon sent a roster this app cannot read."))
             }
-            var seen = Set<String>(), sessions: [Session] = []
-            for s in raw {
-                guard let e = s["engineerHandle"] as? String, !e.isEmpty, let h = s["handle"] as? String, !h.isEmpty else { continue }
-                let id = "sb:\(e):\(h)"
-                if !seen.insert(id).inserted { continue }   // the adapter throws on a duplicate
-                sessions.append(Session(id: id, engineer: e, handle: h, status: s["status"] as? String ?? "idle",
-                                        beatMin: Self.minutes(s["lastHeartbeat"]), branch: s["branch"] as? String ?? "",
-                                        repo: s["repo"] as? String ?? "", summary: s["summary"] as? String ?? ""))
-            }
+            let sessions = Self.sessions(raw)
             var exchanges: [Exchange] = [], pendingIds = Set<String>(), untargeted = 0
             if let (icode, idata) = try? UnixHTTP.get(sock, "/inbox"), icode == 200,
                let inbox = try? JSONSerialization.jsonObject(with: idata) as? [String: Any] {
@@ -108,6 +100,35 @@ final class RosterSource {
         } catch {
             return RosterResult(state: .unreachable("No answer from the Switchboard daemon."))
         }
+    }
+
+    static func sessions(_ raw: [[String: Any]]) -> [Session] {
+        var seen = Set<String>(), out: [Session] = []
+        for s in raw {
+            guard let e = s["engineerHandle"] as? String, !e.isEmpty, let h = s["handle"] as? String, !h.isEmpty else { continue }
+            let id = "sb:\(e):\(h)"
+            if !seen.insert(id).inserted { continue }   // the adapter throws on a duplicate
+            out.append(Session(id: id, engineer: e, handle: h, status: s["status"] as? String ?? "idle",
+                               beatMin: minutes(s["lastHeartbeat"]), branch: s["branch"] as? String ?? "",
+                               repo: s["repo"] as? String ?? "", summary: s["summary"] as? String ?? ""))
+        }
+        return out
+    }
+
+    /// A fixture in the adapter's input shape ({ sessions, exchanges? }; adapters/switchboard/README.md), for repeatable
+    /// checks (`scity fixture`).
+    func loadFixture(_ path: String) throws -> RosterResult {
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        guard let o = try JSONSerialization.jsonObject(with: data) as? [String: Any], let raw = o["sessions"] as? [[String: Any]] else {
+            throw NSError(domain: "fixture", code: 1, userInfo: [NSLocalizedDescriptionKey: "expected { sessions: [...], exchanges?: [...] }"])
+        }
+        let sessions = Self.sessions(raw)
+        let exchanges = (o["exchanges"] as? [[String: Any]] ?? []).enumerated().compactMap { i, x -> Exchange? in
+            guard let f = x["from"] as? String, let t = x["to"] as? String else { return nil }
+            return Exchange(id: x["id"] as? String ?? "x\(i)", from: f, to: t)
+        }
+        let needs = sessions.filter { $0.status == "needs_human" && $0.engineer == me }.count
+        return RosterResult(state: .ok, sessions: sessions, exchanges: exchanges, me: me, needsMe: needs)
     }
 
     private func errorState(_ code: Int, _ data: Data) -> RosterState {

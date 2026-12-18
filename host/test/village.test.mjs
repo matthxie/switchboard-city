@@ -259,3 +259,21 @@ test('options.fps and setFps: the host caps the ambient frame rate; bad values k
   v.destroy();
   v.setFps(5);   // after destroy: no frame, no throw
 });
+
+test('describe: the drawn scene as plain JSON (projects, agents, labels, badges, camera, loop)', () => {
+  const { v, dom } = mount();
+  assert.deepEqual(v.describe().projects, [], 'nothing built yet');
+  v.update(snap({ agents: [...agents(2), { id: 'n1', name: 'needs-1', project: 'alpha-service', bucket: 'waiting', needsYou: true }] }));
+  dom.flush();
+  const d = v.describe();
+  assert.equal(d.v, 1);
+  assert.equal(d.layout, 'shared');
+  assert.equal(d.snapshotAt, NOW);
+  assert.deepEqual(d.projects.map(p => p.name), ['alpha-service']);
+  assert.ok(d.projects[0].tiles.w > 0 && d.projects[0].rect.w > 0);
+  assert.deepEqual(d.agents.map(a => [a.id, a.needsYou]), [['a0', false], ['a1', false], ['n1', true]]);
+  assert.equal(d.loop.engine, 'ready');
+  assert.equal(d.loop.fps, 8);
+  assert.deepEqual(JSON.parse(JSON.stringify(d)), d, 'serialisable');
+  v.destroy();
+});

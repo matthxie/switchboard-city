@@ -86,6 +86,23 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {(overlay: Overlay) => () => void} addOverlay   returns the remove function
  * @property {() => void} destroy
  * @property {() => object} debug   layout and perf facts for tests (shape kept from Agentville's villageDebug())
+ * @property {() => VillageScene} describe   what the last frame drew, for tools and agents that check a host without
+ *   screen capture. Computed only when called.
+ *
+ * @typedef {{ x: number, y: number, w: number, h: number }} CssRect   canvas CSS px
+ * @typedef {object} VillageScene
+ * @property {1} v
+ * @property {{ x: number, y: number, z: number }} camera   tiles and zoom
+ * @property {{ w: number, h: number }} viewport
+ * @property {number|null} snapshotAt   the snapshot's `now` (ms)
+ * @property {string} layout             'shared' or 'apart'
+ * @property {{ name: string, tiles: { x: number, y: number, w: number, h: number }, rect: CssRect, accent: string|null }[]} projects
+ * @property {{ id: string, name: string, project: string, bucket: string, needsYou: boolean, rect: CssRect|null }[]} agents
+ *   rect: the drawn sprite, null when the agent is indoors or off screen
+ * @property {{ text: string, cls: string, x: number, y: number }[]} labels
+ * @property {{ id: string, kind: string, rect: CssRect }[]} badges
+ * @property {string|null} selected
+ * @property {{ active: boolean, fps: number, engine: string, art: string, frames: number }} loop
  * @property {{ perf: object, step: (seconds: number) => object }} [dev]   only with ?debug in options.dev.search
  */
 
@@ -689,6 +706,31 @@ export function createVillage(host, options = {}) {
     // Accepts the engine's own { v: 2, x, y, z } (tiles); a classic camera (world px) only restores the zoom level.
     setCamera(c) { camera.set(c); try { store.set(CAM_KEY, camera.get()); } catch { /* storage unavailable */ } invalidate(); },
     setGridMode(m) { if (MODES.has(m)) { mode = m; invalidate(); } },
+    describe() {
+      const { w, h } = vp(), cam = camera.cam, css = toCss(cam, w, h), r1 = n => Math.round(n * 10) / 10;
+      const rect = (x, y, ww, hh) => ({ x: r1(x), y: r1(y), w: r1(ww), h: r1(hh) });
+      const drawn = new Map();
+      for (const hh of hits) {
+        if (hh.kind !== 'agent') continue;
+        const id = toServerId(hh.id) ?? hh.id;
+        if (!drawn.has(id)) { const [x0, y0, x1, y1] = hh.rect; drawn.set(id, rect(x0, y0, x1 - x0, y1 - y0)); }
+      }
+      const projects = (world?.villages ?? []).map(v => {
+        const b = v.block, pts = [css(b.x, b.y), css(b.x + b.w, b.y), css(b.x, b.y + b.h), css(b.x + b.w, b.y + b.h)];
+        const xs = pts.map(p => p.x), ys = pts.map(p => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
+        return { name: v.name, tiles: { x: b.x, y: b.y, w: b.w, h: b.h }, rect: rect(x0, y0, Math.max(...xs) - x0, Math.max(...ys) - y0),
+          accent: renderer?.accents?.().get(v.name) ?? v.accent ?? null };
+      });
+      const agents = (view?.agents ?? []).filter(a => !a.hidden).map(a => ({ id: a.id, name: a.name ?? a.id, project: a.project ?? null,
+        bucket: a.bucket, needsYou: !!a.needsYou, rect: drawn.get(a.id) ?? null }));
+      return {
+        v: 1, camera: { x: r1(cam.x), y: r1(cam.y), z: cam.z }, viewport: { w, h }, snapshotAt: view?.now ?? null,
+        layout: view?.layout ?? 'shared', projects, agents,
+        labels: placed.map(p => ({ text: p.text, cls: p.cls, x: r1(p.left), y: r1(p.top) })),
+        badges: badges.map(b => ({ id: b.id, kind: b.kind, rect: rect(b.l, b.t, b.r - b.l, b.b - b.t) })),
+        selected, loop: { active: active(), fps, engine: cv.dataset.engine, art: cv.dataset.art, frames: timing.frames },
+      };
+    },
     // parity: debug.villagedebug
     // The classic villageDebug() shape the e2e specs read (view, hits and badges in canvas css px, clusters, items in
     // tiles with wet, townWater, outdoors, homes, iso), plus the engine's own fields.

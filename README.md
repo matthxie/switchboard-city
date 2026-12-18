@@ -67,7 +67,8 @@ village.update({ agents: [{ id: 'a1', name: 'api-refactor', project: 'payments-s
 
 `Village`: `update(snapshot)`, `setSelected(id, { pan })`, `setActive(on)`, `setFps(n)`, `refit()`, `key(k)`, `showAllTags(on)`,
 `setBubbles(on)`, `camera()`, `setCamera(c)`, `saveLayout()`, `setGridMode(m)`, `addOverlay(o) -> remove`,
-`destroy()`, `debug()`, and `dev.{perf, step}` under `?debug`.
+`destroy()`, `debug()`, `describe()` (the drawn scene as JSON: projects, agents with screen rects, labels, badges,
+camera, loop state; computed only when called), and `dev.{perf, step}` under `?debug`.
 
 Other hosts' worlds: `registerWorlds([mod, ...])` before `createVillage`, same mod API as Agentville's `mods/<id>/`.
 

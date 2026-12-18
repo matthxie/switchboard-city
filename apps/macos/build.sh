@@ -26,12 +26,16 @@ BINS=""
 for a in $ARCHS; do
   xcrun swiftc -O -wmo -target "$a-apple-macos$MIN" -module-name SwitchboardCity \
     -Xlinker -dead_strip -Xlinker -dead_strip_dylibs \
-    "$HERE"/Sources/*.swift -o "$OUT/obj/SwitchboardCity-$a"
-  BINS="$BINS $OUT/obj/SwitchboardCity-$a"
+    "$HERE"/Sources/app/*.swift -o "$OUT/obj/SwitchboardCity-$a"
+  xcrun swiftc -O -wmo -target "$a-apple-macos$MIN" -module-name scity \
+    -Xlinker -dead_strip "$HERE"/Sources/scity/*.swift -o "$OUT/obj/scity-$a"
+  BINS="$BINS $OUT/obj/SwitchboardCity-$a"; CLIS="${CLIS:-} $OUT/obj/scity-$a"
 done
 # shellcheck disable=SC2086
 xcrun lipo -create $BINS -output "$APP/Contents/MacOS/SwitchboardCity"
-xcrun strip -x "$APP/Contents/MacOS/SwitchboardCity"
+# shellcheck disable=SC2086
+xcrun lipo -create $CLIS -output "$APP/Contents/MacOS/scity"
+xcrun strip -x "$APP/Contents/MacOS/SwitchboardCity" "$APP/Contents/MacOS/scity"
 
 sed "s/__VERSION__/$VERSION/g" "$HERE/Info.plist" > "$APP/Contents/Info.plist"
 cp "$HERE"/Resources/* "$APP/Contents/Resources/" 2>/dev/null || true

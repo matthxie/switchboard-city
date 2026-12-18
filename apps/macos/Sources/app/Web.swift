@@ -34,6 +34,7 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
 protocol VillageDelegate: AnyObject {
     func villageReady()
     func villageSelected(_ id: String?)
+    func villageStore(_ key: String, _ json: String)
 }
 
 /// Owns the web view. Created when the window opens and released when it closes, so a closed window costs no
@@ -46,13 +47,26 @@ final class Village: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private var lastEdges: [Exchange] = []
     private var active = true
 
-    init(fps: Int) {
+    let memoryStore: Bool
+
+    /// saved: the village store (key -> JSON) from the app's preferences; nil keeps the store in memory (fixtures).
+    init(fps: Int, scale: Int, saved: [String: String]?) {
+        memoryStore = saved == nil
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .nonPersistent()
         cfg.suppressesIncrementalRendering = true
         cfg.setURLSchemeHandler(BundleSchemeHandler(root: Bundle.main.resourceURL!.appendingPathComponent("web")),
                                 forURLScheme: BundleSchemeHandler.scheme)
         let ucc = WKUserContentController()
+        if let saved, let data = try? JSONSerialization.data(withJSONObject: saved), let json = String(data: data, encoding: .utf8) {
+            ucc.addUserScript(WKUserScript(source: "globalThis.sbStore = \(json);", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        if scale > 0 {
+            // Draw the canvas at `scale` device pixels per CSS pixel (the page upscales it, pixelated): 1 cuts the
+            // canvas, its cached layers and the sprite rasters to a quarter of a Retina build.
+            ucc.addUserScript(WKUserScript(source: "Object.defineProperty(globalThis, 'devicePixelRatio', { get: () => \(scale) });",
+                                           injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         cfg.userContentController = ucc
         view = WKWebView(frame: .zero, configuration: cfg)
         super.init()
@@ -60,7 +74,7 @@ final class Village: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         view.navigationDelegate = self
         view.setValue(false, forKey: "drawsBackground")
         view.allowsMagnification = false
-        view.load(URLRequest(url: URL(string: "\(BundleSchemeHandler.scheme)://app/index.html?fps=\(fps)")!))
+        view.load(URLRequest(url: URL(string: "\(BundleSchemeHandler.scheme)://app/index.html?fps=\(fps)\(saved == nil ? "&store=memory" : "")")!))
     }
 
     func teardown() {
@@ -73,6 +87,7 @@ final class Village: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         guard let body = m.body as? [String: Any] else { return }
         if body["ready"] != nil { ready = true; delegate?.villageReady() }
         if body.keys.contains("select") { delegate?.villageSelected(body["select"] as? String) }
+        if let st = body["store"] as? [String: Any], let k = st["k"] as? String, let v = st["v"] as? String { delegate?.villageStore(k, v) }
     }
 
     // A WebContent process that dies (memory pressure) is reloaded; the roster is sent again in full.
@@ -105,15 +120,29 @@ final class Village: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         if ready { view.evaluateJavaScript("sb.setActive(\(on))") }
     }
 
-    /// Build checks only (SBCITY_SNAPSHOT=<png path>): writes a picture of the village and prints the engine stats.
-    func snapshot(to path: String) {
-        view.evaluateJavaScript("sb.stats()") { r, _ in print("stats:", r ?? "none") }
-        view.takeSnapshot(with: nil) { img, err in
-            guard let img, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-                  let png = rep.representation(using: .png, properties: [:]) else { print("snapshot failed:", err as Any); return }
-            try? png.write(to: URL(fileURLWithPath: path))
-            print("snapshot:", path)
+    // MARK: scity
+
+    /// The village's pixels, straight from the view (no screen capture).
+    func png(width: CGFloat?, to path: String, _ done: @escaping (String?) -> Void) {
+        let c = WKSnapshotConfiguration()
+        if let width { c.snapshotWidth = NSNumber(value: Double(width / (view.window?.backingScaleFactor ?? 2))) }
+        view.takeSnapshot(with: c) { img, err in
+            guard let img, let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else {
+                return done(err?.localizedDescription ?? "snapshot failed")
+            }
+            do { try png.write(to: URL(fileURLWithPath: path)); done(nil) } catch { done(error.localizedDescription) }
         }
+    }
+
+    func eval(_ js: String, _ done: @escaping (Any?, String?) -> Void) {
+        view.evaluateJavaScript(js) { r, e in done(r, e.map { String(describing: $0) }) }
+    }
+
+    /// The WebContent process id (private WebKit key; nil when WebKit does not answer it).
+    var webPid: Int32? {
+        guard view.responds(to: Selector(("_webProcessIdentifier"))) else { return nil }
+        return (view.value(forKey: "_webProcessIdentifier") as? NSNumber)?.int32Value
     }
 
     func setFps(_ n: Int) { if ready { view.evaluateJavaScript("sb.setFps(\(n))") } }
