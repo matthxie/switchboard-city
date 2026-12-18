@@ -32,7 +32,9 @@ case "png":
     guard let out = args.first else { die("usage: scity png <out.png> [--width N]") }
     req["path"] = absolute(out)
     if let i = args.firstIndex(of: "--width"), i + 1 < args.count, let w = Double(args[i + 1]) { req["width"] = w }
-case "scene", "state": break
+case "scene": break
+case "state":
+    if let i = args.firstIndex(of: "--sample"), i + 1 < args.count, let n = Double(args[i + 1]) { req["sample"] = n }
 case "do":
     guard let action = args.first else { die(usage) }
     req["action"] = action
@@ -54,6 +56,7 @@ withUnsafeMutableBytes(of: &addr.sun_path) { p in p.copyBytes(from: bytes); p[by
 let connected = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
 guard connected == 0 else { die("scity: Switchboard City is not running (no \(path)). Open the app first.", 1) }
 var tv = timeval(tv_sec: (req["action"] as? String) == "edit-island" ? 180 : 30, tv_usec: 0)
+tv.tv_sec = 150
 setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 var data = try! JSONSerialization.data(withJSONObject: req)
 data.append(10)

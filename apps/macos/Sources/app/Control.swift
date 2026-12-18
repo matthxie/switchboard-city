@@ -89,12 +89,12 @@ final class ControlServer {
 
 /// RSS and CPU time of a process (this app or its WebContent process).
 enum ProcStats {
-    static func usage(_ pid: Int32) -> (rss: UInt64, cpuNs: UInt64)? {
+    static func usage(_ pid: Int32) -> (rss: UInt64, footprint: UInt64, cpuNs: UInt64)? {
         var info = rusage_info_v4()
         let r = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) } }
         guard r == 0 else { return nil }
         var tb = mach_timebase_info_data_t(); mach_timebase_info(&tb)
         let ns = (info.ri_user_time + info.ri_system_time) * UInt64(tb.numer) / UInt64(tb.denom)
-        return (info.ri_resident_size, ns)
+        return (info.ri_resident_size, info.ri_phys_footprint, ns)
     }
 }

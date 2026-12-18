@@ -315,7 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
                 reply(["ok": true, "scene": o])
             }
         case "state":
-            state(reply)
+            state(sample: min(120, max(1, (req["sample"] as? NSNumber)?.doubleValue ?? 1)), reply)
         case "do":
             let action = req["action"] as? String ?? "", arg = req["arg"] as? String ?? ""
             switch action {
@@ -393,7 +393,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         }
     }
 
-    private func state(_ reply: @escaping ([String: Any]) -> Void) {
+    private func state(sample: Double, _ reply: @escaping ([String: Any]) -> Void) {
         let iso = ISO8601DateFormatter()
         let stateName: String
         switch last.state {
@@ -425,11 +425,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         let pids: [(String, Int32?)] = [("app", getpid()), ("web", village?.webPid)]
         let before = pids.map { ($0.0, $0.1, $0.1.flatMap(ProcStats.usage)) }
         let finish = { (loop: [String: Any]?) in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + sample) {
                 var procs: [String: Any] = [:]
                 for (name, pid, b) in before {
                     guard let pid, let b, let a = ProcStats.usage(pid) else { continue }
-                    procs[name] = ["pid": pid, "rssMB": Double(a.rss) / 1_048_576, "cpuPct": Double(a.cpuNs - b.cpuNs) / 1e7]
+                    procs[name] = ["pid": pid, "rssMB": (Double(a.rss) / 104_857.6).rounded() / 10, "footprintMB": (Double(a.footprint) / 104_857.6).rounded() / 10,
+                                   "cpuPct": (Double(a.cpuNs - b.cpuNs) / 1e7 / sample * 100).rounded() / 100, "sampleS": sample]
                 }
                 let active = loop?["active"] as? Bool ?? false, fps = loop?["fps"] as? Int ?? 0
                 let renderState = !why.isEmpty || !active ? "paused" : fps > 0 ? "running" : "idle"
