@@ -6,6 +6,14 @@ import { createVillage, memoryStore, listWorlds } from './pkg/index.js';
 import switchboard, { trafficEdges } from './pkg/adapters/switchboard/index.js';
 import createTrafficOverlay from './pkg/overlays/message-traffic/index.js';
 
+
+// Every 2D canvas of this page is CPU-backed (willReadFrequently). In WebKit, a sprite raster (CPU-backed already) drawn
+// into a GPU canvas is copied and uploaded on each draw, and a Map tile bake drawing GPU ground chunks into a CPU tile
+// reads them back: measured at Map zoom, the GPU process went from 13-100% CPU to about 5%, at the same memory.
+for (const C of [globalThis.HTMLCanvasElement, globalThis.OffscreenCanvas]) {
+  const P = C?.prototype, get = P?.getContext;
+  if (get) P.getContext = function (kind, opts) { return get.call(this, kind, kind === '2d' ? { ...opts, willReadFrequently: true } : opts); };
+}
 const post = msg => globalThis.webkit?.messageHandlers?.sb?.postMessage(msg);
 const params = new URLSearchParams(location.search);
 const fps = Number(params.get('fps') ?? 4);
@@ -50,7 +58,7 @@ try {
     worlds() { return JSON.stringify(listWorlds().map(w => ({ id: w.id, name: w.name ?? w.id }))); },
   select(id) { village.setSelected(id, { pan: false }); post({ select: id ?? null }); },
     activate() {},
-  }, { fps, store, traffic: createTrafficOverlay({ edges: () => edges }) });
+  }, { fps, store, memory: 'low', traffic: createTrafficOverlay({ edges: () => edges }) });
 } catch (e) { warnings.push(`village failed to start: ${e.message}`); }
 
 globalThis.sb = {
@@ -64,6 +72,7 @@ globalThis.sb = {
   },
   setActive(on) { village?.setActive(on); },
   setFps(n) { village?.setFps(n); },
+  release() { village?.release?.(); },
 
   // scity (the app's inspection CLI). Computed only when asked.
   scene() {
@@ -77,6 +86,8 @@ globalThis.sb = {
       villagers: (d.agents ?? []).map(a => ({ id: a.id, handle: a.name, island: a.project, status: status(a.id), bucket: a.bucket,
         needsYou: a.needsYou, rect: a.rect })),
       labels: d.labels ?? [], badges: d.badges ?? [], edges, loop: d.loop ?? null, warnings,
+      caches: (() => { const r = village?.debug?.().sprites; return r ? { way: r.way, spriteMB: Math.round((r.bytes ?? 0) / 104857.6) / 10,
+        mapTilePages: r.mapTiles?.pages ?? 0, atlasPages: r.actorAtlas?.pages ?? 0 } : null; })(),
     });
   },
   worlds() { return JSON.stringify(listWorlds().map(w => ({ id: w.id, name: w.name ?? w.id }))); },

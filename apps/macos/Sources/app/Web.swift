@@ -47,12 +47,15 @@ final class Village: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private var lastEdges: [Exchange] = []
     private var lastIslands: String?, lastPRs: String?   // the JSON last sent, so an unchanged map is not sent again
     private var active = true
+    private var fps: Int
+    private let loadedFps: Int   // the rate in the page URL
 
     let memoryStore: Bool
 
     /// saved: the village store (key -> JSON) from the app's preferences; nil keeps the store in memory (fixtures).
     init(fps: Int, scale: Int, saved: [String: String]?) {
         memoryStore = saved == nil
+        self.fps = fps; loadedFps = fps
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .nonPersistent()
         cfg.suppressesIncrementalRendering = true
@@ -86,7 +89,13 @@ final class Village: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let body = m.body as? [String: Any] else { return }
-        if body["ready"] != nil { ready = true; delegate?.villageReady() }
+        if body["ready"] != nil {
+            ready = true
+            // what changed while the page loaded
+            if !active { view.evaluateJavaScript("sb.setActive(false)") }
+            if fps != loadedFps { view.evaluateJavaScript("sb.setFps(\(fps))") }
+            delegate?.villageReady()
+        }
         if body.keys.contains("select") { delegate?.villageSelected(body["select"] as? String) }
         if let st = body["store"] as? [String: Any], let k = st["k"] as? String, let v = st["v"] as? String { delegate?.villageStore(k, v) }
     }
@@ -155,7 +164,14 @@ final class Village: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         return (view.value(forKey: "_webProcessIdentifier") as? NSNumber)?.int32Value
     }
 
-    func setFps(_ n: Int) { if ready { view.evaluateJavaScript("sb.setFps(\(n))") } }
+    /// Drops the page's render caches (the window has been hidden a while); the next frame builds them again.
+    func release() { if ready { view.evaluateJavaScript("sb.release()") } }
+
+    func setFps(_ n: Int) {
+        guard n != fps else { return }
+        fps = n
+        if ready { view.evaluateJavaScript("sb.setFps(\(n))") }
+    }
 
     private func call(_ fn: String, _ arg: Any) {
         guard let data = try? JSONSerialization.data(withJSONObject: arg), let json = String(data: data, encoding: .utf8) else { return }

@@ -22,6 +22,27 @@ The detail strip under the village shows them for the selected villager or islan
 "On screen" means the window is open, not minimised, not covered, and the screen is not locked or asleep. A closed
 window releases the web view and its WebContent process.
 
+## Cost
+
+The village draws at 4 fps while its window is the key window, and only on a change (a roster poll, a click) while it
+shows behind another app's window. After 30 s off screen the page drops its render caches; after 10 minutes off screen
+the web view goes, as on close, and loads again when the window shows. The page uses the package's `memory: 'low'`
+budgets and CPU-backed canvases, at 1 canvas pixel per point. Settings (`defaults write com.matthxie.switchboard-city
+<key> <value>`):
+
+| Key | Default | What |
+|---|---|---|
+| `FPS` | 4 | frame rate while the window is key |
+| `FPSBackground` | 0 | frame rate while the window shows but is not key (at most `FPS`); 0: draw on a change only |
+| `ReleaseAfterS` | 30 | seconds off screen before the page drops its render caches |
+| `UnloadAfterS` | 600 | seconds off screen before the web view goes |
+| `PixelScale` | 1 | canvas pixels per point |
+
+Measured on Apple Silicon (74 sessions, window 1103x780; footprint, the memory the system charges): app 27 MB, WebContent
+about 210-230 MB, WebKit GPU process about 120 MB while it animates and 13 MB while it does not. CPU: about 7.5% in
+total while key at 4 fps, 0.1% behind another app, 0% hidden. A 720x460 window costs about 50 MB less. A blank page in
+the same web view costs about 87 MB in total: that is the floor of this stack.
+
 ## Edit My Island…
 
 The app menu and the menu-bar menu have "Edit My Island…": a name (up to 40 characters) and a world. It writes
@@ -48,7 +69,7 @@ scity state                     # roster source and poll timing, render loop, gi
 scity scene                     # what is drawn: islands (label, world, ships), villagers, labels, badges, camera
 scity png /tmp/v.png            # the village's pixels, from the web view
 scity do select <id>            # select a villager; the reply has the detail strip
-scity do zoom 0.5 | camera x,y | reload | show | hide
+scity do zoom 0.5 | camera x,y | reload | show | hide | minimize | deminimize
 scity do edit-island name=<n> world=<id> [--dry-run]   # --dry-run: the planned gh calls and the JSON, no writes
 scity fixture <file.json> | --live
 ```

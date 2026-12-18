@@ -1,9 +1,11 @@
 // Switchboard City: a native viewer of the live Switchboard roster as the shared village. AppKit shell, one WKWebView.
 //
 // Cost rules: the village draws only while the window is on screen (not closed, minimised, occluded, or behind a locked
-// or sleeping screen). A closed window releases the web view and its WebContent process. The roster is read every 15 s
-// while the window shows and every 60 s otherwise (the menu-bar count), with backoff after a failure. GitHub (island
-// files, pull request ships; GitHub.swift) is read once at launch and then only while the window is on screen.
+// or sleeping screen), at FPS while the window is key and FPSBackground (default 0: on a change only) behind another
+// app. Off screen 30 s, the page drops its render caches; 10 minutes, the web view goes. A closed window releases the web
+// view and its WebContent process. The roster is read every 15 s while the window shows and every 60 s otherwise (the
+// menu-bar count), with backoff after a failure. GitHub (island files, pull request ships; GitHub.swift) is read once at
+// launch and then only while the window is on screen.
 import AppKit
 
 let appName = "Switchboard City"
@@ -28,6 +30,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
     private var screenLocked = false, screensAsleep = false
     private var menuBarOnly: Bool { defaults.bool(forKey: "MenuBarOnly") }
     private var fps: Int { defaults.object(forKey: "FPS") as? Int ?? 4 }
+    /// Frame rate while the window shows but is not the key window (the user works in another app): 0 draws only on a
+    /// change (a roster poll, a click), which keeps a visible village near 0% CPU.
+    private var backgroundFps: Int { defaults.object(forKey: "FPSBackground") as? Int ?? 0 }
+    private var frameRate: Int { window.isKeyWindow && NSApp.isActive ? fps : min(fps, backgroundFps) }
     private var fixture: String?            // scity fixture: draw this file instead of the live roster
     private var lastPollAt: Date?, nextPollAt: Date?
     private var control: ControlServer?
@@ -106,8 +112,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
     }
 
     @objc func showWindow() {
+        makeVillage()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        visibilityChanged()
+    }
+
+    private func makeVillage() {
+        unloaded = false
         if village == nil {
-            let v = Village(fps: fps, scale: defaults.object(forKey: "PixelScale") as? Int ?? 1, saved: fixture == nil ? (defaults.dictionary(forKey: "VillageStore") as? [String: String] ?? [:]) : nil)
+            let v = Village(fps: frameRate, scale: defaults.object(forKey: "PixelScale") as? Int ?? 1, saved: fixture == nil ? (defaults.dictionary(forKey: "VillageStore") as? [String: String] ?? [:]) : nil)
             v.delegate = self
             v.view.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(v.view)
@@ -117,35 +131,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
             ])
             village = v
         }
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        visibilityChanged()
     }
 
     func windowWillClose(_ n: Notification) {
         village?.teardown()
         village = nil
+        unloaded = false; releaseWork?.cancel(); unloadWork?.cancel()
         selected = nil
         detail.isHidden = true
         DispatchQueue.main.async { self.visibilityChanged() }
     }
 
     func windowDidChangeOcclusionState(_ n: Notification) { visibilityChanged() }
+    func windowDidBecomeKey(_ n: Notification) { village?.setFps(frameRate) }
+    func windowDidResignKey(_ n: Notification) { village?.setFps(frameRate) }
     func windowDidMiniaturize(_ n: Notification) { visibilityChanged() }
     func windowDidDeminiaturize(_ n: Notification) { visibilityChanged() }
 
-    private var onScreen: Bool {
-        village != nil && window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
-            && !screenLocked && !screensAsleep
+    private var windowShows: Bool {
+        window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible) && !screenLocked && !screensAsleep
     }
+    private var onScreen: Bool { village != nil && windowShows }
 
     private var wasOnScreen = false
+    private var releaseWork: DispatchWorkItem?, unloadWork: DispatchWorkItem?
+    private var releaseAfter: TimeInterval { defaults.object(forKey: "ReleaseAfterS") as? Double ?? 30 }
+    private var unloadAfter: TimeInterval { defaults.object(forKey: "UnloadAfterS") as? Double ?? 600 }
+    private var unloaded = false   // the web view was released while the window stayed open (hidden a long while)
     private func visibilityChanged() {
+        if unloaded && village == nil && windowShows { makeVillage() }   // back on screen: load the village again
         let on = onScreen
         village?.setActive(on)
+        village?.setFps(frameRate)
         github.setVisible(on)
         guard on != wasOnScreen else { return }
         wasOnScreen = on
+        // Hidden a while (minimised, covered, locked): the page drops its render caches (showing it again rebuilds them);
+        // hidden a long while: the web view and its WebContent process go, as on close (showing it again reloads it).
+        releaseWork?.cancel(); releaseWork = nil; unloadWork?.cancel(); unloadWork = nil
+        if !on, village != nil {
+            let r = DispatchWorkItem { [weak self] in self?.village?.release() }
+            let u = DispatchWorkItem { [weak self] in
+                guard let self, self.village != nil, !self.windowShows else { return }
+                self.village?.teardown(); self.village = nil; self.unloaded = true
+                self.selected = nil; self.detail.isHidden = true
+            }
+            releaseWork = r; unloadWork = u
+            DispatchQueue.main.asyncAfter(deadline: .now() + releaseAfter, execute: r)
+            DispatchQueue.main.asyncAfter(deadline: .now() + unloadAfter, execute: u)
+        }
         if on { pushVillage() }
         schedule(after: on && backoff == 0 ? 0.3 : nil)
     }
@@ -321,6 +355,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
             switch action {
             case "show": showWindow(); reply(["ok": true])
             case "hide": window.performClose(nil); reply(["ok": true])
+            case "minimize": window.miniaturize(nil); reply(["ok": true])
+            case "deminimize": window.deminiaturize(nil); reply(["ok": true])
             case "reload":
                 reloadVillage()
                 if fixture == nil { backoff = 0; poll() }
@@ -366,7 +402,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
                         }
                     }
                 }
-            default: fail("do: select <id> | zoom <level> | camera x,y | reload | show | hide | edit-island name=<n> world=<id> [--dry-run]")
+            default: fail("do: select <id> | zoom <level> | camera x,y | reload | show | hide | minimize | deminimize | edit-island name=<n> world=<id> [--dry-run]")
             }
         case "fixture":
             if req["live"] as? Bool == true {
@@ -405,7 +441,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         case .unreachable(let w): stateName = "unreachable: \(w)"
         }
         var why: [String] = []
-        if village == nil { why.append("window closed") }
+        if village == nil { why.append(unloaded ? "unloaded (hidden \(Int(unloadAfter)) s)" : "window closed") }
         if window.isMiniaturized { why.append("minimised") }
         if village != nil && !window.isMiniaturized && !window.occlusionState.contains(.visible) { why.append("occluded") }
         if screenLocked { why.append("screen locked") }
@@ -435,7 +471,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
                 let active = loop?["active"] as? Bool ?? false, fps = loop?["fps"] as? Int ?? 0
                 let renderState = !why.isEmpty || !active ? "paused" : fps > 0 ? "running" : "idle"
                 out["render"] = ["state": renderState, "why": why.isEmpty ? (renderState == "idle" ? "fps 0: draws only on a change" : "on screen") : why.joined(separator: ", "),
-                                 "loop": loop as Any, "fps": self.fps,
+                                 "loop": loop as Any, "fps": self.fps, "fpsBackground": self.backgroundFps, "key": self.window.isKeyWindow && NSApp.isActive,
                                  "reduceMotion": NSWorkspace.shared.accessibilityDisplayShouldReduceMotion] as [String: Any]
                 out["process"] = procs
                 reply(out)

@@ -7,6 +7,11 @@
 // chunks than maxChunks, and when one count held both, a visit to Map zoom evicted every street-zoom bake, so the way
 // back in re-baked the whole view a few chunks a frame. LOD bounds: maxLodChunks (default 16 x maxChunks) and
 // maxLodBytes (default the 1x byte bound).
+// A canvas set to 0 x 0 gives its backing store back at once; anything else (an image, a test stub) is left alone.
+const zero = c => {
+  if (!c || !((typeof HTMLCanvasElement !== 'undefined' && c instanceof HTMLCanvasElement) || (typeof OffscreenCanvas !== 'undefined' && c instanceof OffscreenCanvas))) return;
+  c.width = 0; c.height = 0;
+};
 export function createGroundCache({ maxBytes, maxChunks = 64, bakesPerFrame = 2, budgetMs = 4, maxLodChunks = maxChunks * 16, maxLodBytes } = {}) {
   const m = new Map();   // insertion order = LRU order (oldest first)
   let hits = 0, misses = 0, evictions = 0, pinned = new Set();
@@ -47,6 +52,9 @@ export function createGroundCache({ maxBytes, maxChunks = 64, bakesPerFrame = 2,
     pin(keys) { pinned = new Set(keys); evict(null); },
     delete(key) { const e = m.get(key); if (!e) return false; drop(key, e); return true; },
     clear() { m.clear(); n[0] = n[1] = 0; b[0] = b[1] = 0; pinned = new Set(); },
+    /** clear(), and free each bake's pixels now (a 0 x 0 canvas): a hidden page runs no GC to free them. Only for a
+     *  caller that holds no bake (renderer.release). */
+    release() { for (const e of m.values()) zero(e.img); api.clear(); },
     /** Room for one more 1x chunk without evicting anything (idle pre-bakes only fill free space). */
     roomFor: (lod = false) => n[lod ? 1 : 0] < cap[lod ? 1 : 0] && b[lod ? 1 : 0] + (lod ? 128 * 64 : 512 * 256) * 4 <= capB[lod ? 1 : 0],
     keys: () => m.keys(),

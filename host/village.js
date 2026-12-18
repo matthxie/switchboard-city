@@ -65,6 +65,9 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {string} [assetsBase]          URL of the sprite-sheet folder (default: this package's render/assets/ninja-adventure/)
  * @property {number} [fps]                 frame rate of the ambient animation (default 8, at most 60); 0: no ambient
  *   animation, frames only on a change (snapshot, camera, input, sprites loading). Camera tweens still run at full rate.
+ * @property {'low' | { preset?: 'low', spriteMB?: number, groundMB?: number, tileMB?: number, atlasPages?: number,
+ *   prefetch?: boolean, tileStore?: boolean }} [memory]   render cache budgets (render/memory.js); default: the full
+ *   budgets. 'low': smaller caches, no idle prefetch, no Map tiles stored across sessions.
  *
  * @typedef {object} Village   what createVillage returns
  * @property {(snapshot?: import('../contract/types.js').SnapshotSource | import('../contract/types.js').SnapshotView) => void} update
@@ -75,6 +78,7 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {(id: string|null, opts?: { pan?: boolean }) => void} setSelected
  * @property {(on?: boolean) => void} setActive   start (true, default) or stop (false) the draw loop
  * @property {(fps: number) => void} setFps   change options.fps while the village runs
+ * @property {() => void} release   drop the render caches and kept layers now (a host whose village is hidden a while)
  * @property {() => void} refit
  * @property {(k: '+'|'='|'-'|'0') => void} key
  * @property {(on: boolean) => void} showAllTags
@@ -105,7 +109,7 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {{ text: string, cls: string, x: number, y: number }[]} labels
  * @property {{ id: string, kind: string, rect: CssRect }[]} badges
  * @property {string|null} selected
- * @property {{ active: boolean, fps: number, engine: string, art: string, frames: number }} loop
+ * @property {{ active: boolean, fps: number, engine: string, art: string, frames: number, released: number }} loop   released: how many times release() dropped the caches
  * @property {{ perf: object, step: (seconds: number) => object }} [dev]   only with ?debug in options.dev.search
  */
 
@@ -314,7 +318,7 @@ export function createVillage(host, options = {}) {
           { const v2 = venueSig(input, mod, persisted, ctxFor('')); sig = (v2 ? `${pv.sig}|${v2}` : pv.sig) + lsig; }   // after the build: persisted.venues now holds every venue
           lastError = null;
           // M2/M3: renderer, nav and sim follow the world; the sim keeps its actors across rebuilds
-          renderer ||= createRenderer({ canvas: cv, mod, debug: params.has('debug'), art: { search, base: assetsBase, store } });
+          renderer ||= createRenderer({ canvas: cv, mod, debug: params.has('debug'), art: { search, base: assetsBase, store }, memory: options.memory });
           renderer.setWorld(w);
           { const ids = new Set(w.objects.keys()); newObjects = prevObjIds ? [...ids].filter(id => !prevObjIds.has(id)).map(id => { const o = w.objects.get(id); return { id, project: o.project ?? null, kind: o.kind, model: o.model }; }) : []; prevObjIds = ids; }
           syncArt();
@@ -645,6 +649,7 @@ export function createVillage(host, options = {}) {
   // parity: camera.fit-waits-hidden
   const resizeObs = new win.ResizeObserver(() => { if (world) camera.onResize(); invalidate(); });
   resizeObs.observe(root);
+  let released = 0;   // release() calls (describe().loop)
   const onVis = () => invalidate();
   doc.addEventListener('visibilitychange', onVis);
 
@@ -694,6 +699,10 @@ export function createVillage(host, options = {}) {
     },
     setActive(on = true) { if (destroyed) return; wanted = !!on; if (active()) invalidate(); else { win.cancelAnimationFrame(raf); raf = 0; clearTimeout(timer); timer = 0; } },
     setFps(n) { fps = fpsOf(n); if (destroyed) return; clearTimeout(timer); timer = 0; invalidate(); },
+    /** Drops the renderer's caches and kept layers now (sprites, ground bakes, Map tiles, actor atlas); the world stays and
+     *  the next frame builds what it shows again. For a host whose village is hidden for a while (it cannot rely on a page
+     *  timer: WebKit suspends them in a hidden page). */
+    release() { if (destroyed || !renderer?.release) return; renderer.release(); released++; },
     /** Registers an overlay; returns its remove function. */
     addOverlay(o) {
       if (!o || typeof o.draw !== 'function') throw new TypeError('addOverlay(overlay): overlay.draw(frame) must be a function');
@@ -746,7 +755,7 @@ export function createVillage(host, options = {}) {
         layout: view?.layout ?? 'shared', projects, agents,
         labels: placed.map(p => ({ text: p.text, cls: p.cls, x: r1(p.left), y: r1(p.top) })),
         badges: badges.map(b => ({ id: b.id, kind: b.kind, rect: rect(b.l, b.t, b.r - b.l, b.b - b.t) })),
-        selected, loop: { active: active(), fps, engine: cv.dataset.engine, art: cv.dataset.art, frames: timing.frames },
+        selected, loop: { active: active(), fps, engine: cv.dataset.engine, art: cv.dataset.art, frames: timing.frames, released },
       };
     },
     // parity: debug.villagedebug

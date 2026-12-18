@@ -297,3 +297,23 @@ test('describe: each project has its label (contract 1.3) and the number of its 
   assert.deepEqual(JSON.parse(JSON.stringify(d)), d, 'serialisable');
   v.destroy();
 });
+
+test("options.memory and release(): the renderer takes the budgets; release() drops its caches and the next frame draws again", () => {
+  const { v, dom } = mount({ memory: 'low' });
+  v.release();   // before the first build: no renderer yet, nothing to drop
+  assert.equal(v.describe().loop.released, 0);
+  v.update(snap());
+  dom.flush();
+  assert.equal(v.debug().sprites.mapStore, null, "'low' opens no Map tile store");
+  const frames = v.describe().loop.frames;
+  v.setActive(false);
+  v.release();
+  assert.equal(v.describe().loop.released, 1);
+  assert.equal(v.debug().sprites.entries, 0, 'the sprite cache is empty');
+  v.setActive(true);
+  dom.flush();
+  assert.ok(v.describe().loop.frames > frames, 'shown again: it draws');
+  v.destroy();
+  v.release();   // after destroy: nothing
+  assert.equal(v.describe().loop.released, 1);
+});

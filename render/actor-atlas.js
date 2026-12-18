@@ -18,6 +18,7 @@
 //     resets: number                              how many times a full page started over (slots of it are gone)
 //     stats() -> { pages, slots, resets, made }
 //     clear()
+//     release()                                  clear(), and free the pages at once (no slot may be drawn after it)
 //   }
 //   slot = { img (the page), sx, sy, sw, sh (device px), w, h, pivot, head } (w, h, pivot, head: the 1x frame's)
 // A full page starts over: its slots are made again as they are next drawn. A caller that holds slots across puts
@@ -84,5 +85,7 @@ export function createActorAtlas({ createCanvas, size = ATLAS_PAGE, maxPages = 3
     get resets() { return resets; },
     stats: () => ({ pages: pages.size, slots: [...pages.values()].reduce((n, p) => n + p.slots.size, 0), resets, made }),
     clear() { pages.clear(); lastS = NaN; lastP = null; },
+    /** clear(), and free the pages now (0 x 0: a hidden page runs no GC). No slot may be drawn after it. */
+    release() { for (const p of pages.values()) { p.c.width = 0; p.c.height = 0; } pages.clear(); lastS = NaN; lastP = null; },
   };
 }
