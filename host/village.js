@@ -14,7 +14,7 @@ import { loadWorld, saveWorld, loadSalt, cityCapOf, createBuildCache, createRule
 import { drawGridDebug, createRenderer, runEvents, createEventFx, pick as pickHit, imageAlphaAt, worldToCss, labelCands,
   labelBlockers, layoutLabels, createLabelLayer, layoutBadges, drawBadges, nightFrame, ariaSummary, artState, nextFrame,
   bucketOrder, projectCounts, townWater, debugItems, debugHomes, debugOutdoors, debugHits, debugWalkers, debugClusters,
-  prNumber, devParams } from '../render/index.js';
+  prNumber, devParams, FPS } from '../render/index.js';
 import { createCameraCtl } from './camera-ctl.js';
 import { attachInput, bindZoomButtons, villageAtTile } from './input-ctl.js';
 import { memoryStore } from './store.js';
@@ -63,6 +63,8 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {Overlay[]} [overlays]
  * @property {Overlay|false} [traffic]      the message-traffic overlay (overlays/message-traffic); default off
  * @property {string} [assetsBase]          URL of the sprite-sheet folder (default: this package's render/assets/ninja-adventure/)
+ * @property {number} [fps]                 frame rate of the ambient animation (default 8, at most 60); 0: no ambient
+ *   animation, frames only on a change (snapshot, camera, input, sprites loading). Camera tweens still run at full rate.
  *
  * @typedef {object} Village   what createVillage returns
  * @property {(snapshot?: import('../contract/types.js').SnapshotSource | import('../contract/types.js').SnapshotView) => void} update
@@ -72,6 +74,7 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  *   setSelected(id) (adapters/agentville/README.md).
  * @property {(id: string|null, opts?: { pan?: boolean }) => void} setSelected
  * @property {(on?: boolean) => void} setActive   start (true, default) or stop (false) the draw loop
+ * @property {(fps: number) => void} setFps   change options.fps while the village runs
  * @property {() => void} refit
  * @property {(k: '+'|'='|'-'|'0') => void} key
  * @property {(on: boolean) => void} showAllTags
@@ -332,10 +335,12 @@ export function createVillage(host, options = {}) {
   // Frames run at 8 fps while visible and animating (a live sim), every animation frame during a camera tween or while
   // sprites stream in, and on demand otherwise (a pinned ?t, a stepped capture, reduced motion with nothing moving).
   let timer = 0;
+  const fpsOf = n => (typeof n === 'number' && Number.isFinite(n) ? Math.min(60, Math.max(0, n)) : FPS);
+  let fps = fpsOf(options.fps);
   function invalidate() { if (!destroyed && !raf && active()) { clearTimeout(timer); timer = 0; raf = win.requestAnimationFrame(frame); } }
   function schedule() {
     const animating = !!world && mode === 'town' && simT == null && !stepped && !reduceMotion();
-    const next = nextFrame({ active: active(), tweening: camera.tweening, streaming: !!world && streaming(), animating });
+    const next = nextFrame({ active: active(), tweening: camera.tweening, streaming: !!world && streaming(), animating, fps });
     clearTimeout(timer); timer = 0;
     if (next === 'raf') raf = win.requestAnimationFrame(frame);
     else if (next != null) timer = setTimeout(() => { timer = 0; if (!raf) raf = win.requestAnimationFrame(frame); }, next);
@@ -652,6 +657,7 @@ export function createVillage(host, options = {}) {
       invalidate();
     },
     setActive(on = true) { if (destroyed) return; wanted = !!on; if (active()) invalidate(); else { win.cancelAnimationFrame(raf); raf = 0; clearTimeout(timer); timer = 0; } },
+    setFps(n) { fps = fpsOf(n); if (destroyed) return; clearTimeout(timer); timer = 0; invalidate(); },
     /** Registers an overlay; returns its remove function. */
     addOverlay(o) {
       if (!o || typeof o.draw !== 'function') throw new TypeError('addOverlay(overlay): overlay.draw(frame) must be a function');
@@ -703,7 +709,7 @@ export function createVillage(host, options = {}) {
         selected: sim?.selected != null ? toS(sim.selected) ?? sim.selected : null, cursor, hover, stepped, sprites: renderer?.stats?.() ?? null,
         art: cv.dataset.art,
         // active: false means the village is not on screen (e.g. the panel is full width): nothing draws
-        active: active(), timing: { ...timing },
+        active: active(), fps, timing: { ...timing },
       // pick(x, y): what a CSS point on the canvas is ({ kind, id, ... } | null). Not enumerable, so the snapshot stays
       // serialisable (page.evaluate).
       }, 'pick', { value: (x, y) => pickAt(x, y), enumerable: false });

@@ -245,3 +245,17 @@ test("the OS reduced-motion setting applies at once, as in Agentville's engine (
   assert.notDeepEqual(at(), cam0, 'the pan to the agent is instant, not a tween');
   v.destroy();
 });
+
+test('options.fps and setFps: the host caps the ambient frame rate; bad values keep the default', () => {
+  const fpsOf = opts => { const { v } = mount(opts); const f = v.debug().fps; v.destroy(); return f; };
+  assert.equal(fpsOf({}), 8, 'default: 8 fps, as Agentville');
+  assert.equal(fpsOf({ fps: 4 }), 4);
+  assert.equal(fpsOf({ fps: 0 }), 0, '0: frames only on a change');
+  assert.equal(fpsOf({ fps: 'x' }), 8);
+  assert.equal(fpsOf({ fps: 120 }), 60);
+  const { v } = mount({ fps: 0 });
+  v.setFps(2);
+  assert.equal(v.debug().fps, 2);
+  v.destroy();
+  v.setFps(5);   // after destroy: no frame, no throw
+});

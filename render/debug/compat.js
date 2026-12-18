@@ -48,11 +48,12 @@ export function artState(stats) {
 
 export const FPS = 8;
 // parity: loop.fps-8-on-demand
-/** Next frame: 'raf' (a camera tween or sprites streaming in), a delay in ms (8 fps while animating), or null (on demand). */
-export function nextFrame({ active = true, tweening = false, streaming = false, animating = false } = {}) {
+/** Next frame: 'raf' (a camera tween or sprites streaming in), a delay in ms (`fps`, default 8, while animating), or null
+ *  (on demand). fps 0: no animation frames, so a still village draws only on a change. */
+export function nextFrame({ active = true, tweening = false, streaming = false, animating = false, fps = FPS } = {}) {
   if (!active) return null;
   if (tweening || streaming) return 'raf';
-  return animating ? 1000 / FPS : null;
+  return animating && fps > 0 ? 1000 / fps : null;
 }
 
 const ORDER = { stalled: 0, waiting: 1, building: 2, resting: 3 };

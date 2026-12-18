@@ -2,6 +2,16 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.3
+
+Additive host option. Hosts that do not pass it see no change.
+
+- Host: `options.fps` caps the ambient animation (0 to 60, default 8, the old fixed rate). `fps: 0` stops the
+  ambient frames, so a still village draws only on a change (snapshot, camera, input, sprites loading).
+  `village.setFps(n)` changes it at run time; `debug().fps` reports it. Camera tweens still run at the display rate.
+  `render` exports `FPS` and `nextFrame` takes an optional `fps`. Tests: `host/test/village.test.mjs`,
+  `engine/test/engine-int-m4.test.mjs`.
+
 ## 0.1.2
 
 Fixes from a review. Hosts that pinned 0.1.1 see no change in layout or drawing, except an agent with the new

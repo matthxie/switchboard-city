@@ -63,8 +63,9 @@ village.update({ agents: [{ id: 'a1', name: 'api-refactor', project: 'payments-s
 | `overlays` | `Overlay[]` (`{ id, draw(frame) }`), see `overlays/`. |
 | `traffic` | the message-traffic overlay (`overlays/message-traffic`). Default off. |
 | `icon`, `assetsBase` | label icon markup; sprite-sheet URL. |
+| `fps` | frame rate of the ambient animation, 0 to 60 (default 8). `0`: no ambient animation; the village draws only on a change (snapshot, camera, input, sprites loading). Camera tweens still run at the display rate. |
 
-`Village`: `update(snapshot)`, `setSelected(id, { pan })`, `setActive(on)`, `refit()`, `key(k)`, `showAllTags(on)`,
+`Village`: `update(snapshot)`, `setSelected(id, { pan })`, `setActive(on)`, `setFps(n)`, `refit()`, `key(k)`, `showAllTags(on)`,
 `setBubbles(on)`, `camera()`, `setCamera(c)`, `saveLayout()`, `setGridMode(m)`, `addOverlay(o) -> remove`,
 `destroy()`, `debug()`, and `dev.{perf, step}` under `?debug`.
 
