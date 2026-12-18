@@ -85,11 +85,12 @@ window releases the web view and its WebContent process.
 
 ## Cost
 
-The village draws at 4 fps while its window is the key window, and only on a change (a roster poll, a click) while it
-shows behind another app's window. After 30 s off screen the page drops its render caches; after 10 minutes off screen
-the web view goes, as on close, and loads again when the window shows. The page uses the package's `memory: 'low'`
-budgets and CPU-backed canvases, at 1 canvas pixel per point. Settings (`defaults write com.matthxie.switchboard-city
-<key> <value>`):
+The village animates at 4 fps while its window is the key window and someone is looking: for 30 s after the last
+pointer, wheel or key input, focus, or a roster change that shows (a status, a session, a ship). After that, and while
+the window shows behind another app, it draws only on a change. After 30 s off screen the page drops its render
+caches; after 10 minutes off screen the web view goes, as on close, and loads again when the window shows. The page
+uses the package's `memory: 'low'` budgets and CPU-backed canvases, at 1 canvas pixel per point. Settings
+(`defaults write com.matthxie.switchboard-city <key> <value>`):
 
 | Key | Default | What |
 |---|---|---|
@@ -99,10 +100,17 @@ budgets and CPU-backed canvases, at 1 canvas pixel per point. Settings (`default
 | `UnloadAfterS` | 600 | seconds off screen before the web view goes |
 | `PixelScale` | 1 | canvas pixels per point |
 
-Measured on Apple Silicon (74 sessions, window 1103x780; footprint, the memory the system charges): app 27 MB, WebContent
-about 210-230 MB, WebKit GPU process about 120 MB while it animates and 13 MB while it does not. CPU: about 7.5% in
-total while key at 4 fps, 0.1% behind another app, 0% hidden. A 720x460 window costs about 50 MB less. A blank page in
-the same web view costs about 87 MB in total: that is the floor of this stack.
+Measured on Apple Silicon with `scity state --sample 60` and `footprint` (live roster of 74 sessions on 3 islands,
+window 1103x780; footprint is the memory the system charges, RSS counts shared framework pages in each process):
+
+| State | App | WebContent | WebKit GPU | CPU total |
+|---|---|---|---|---|
+| Key window, animating (4 fps) | 27 MB | 225 MB | 116 MB | about 9.5% |
+| Key window, idle (no input for 30 s) | 26 MB | 207 MB | 19 MB | 0.12% |
+| Window closed (menu bar only) | 26 MB | (gone) | (gone) | 0.01% |
+
+A blank page in the same web view already costs about 87 MB footprint in total: that is the floor of this stack. A
+720x460 window costs about 50 MB less than 1103x780.
 
 ## Edit My Island…
 
