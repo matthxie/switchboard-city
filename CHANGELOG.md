@@ -41,6 +41,15 @@ Additive and off by default for every existing world: the fantasy and Agentville
   name). A saved island that now stands closer than the gap to another looks for a new centre once (`apart.js`); after
   that nothing moves it. An archipelago of 20 costs about 25% more tiles; the fit still shows it whole at 3/32 (one level above the 1/16 floor) in a
   720x460 window. Goldens: every `switchboard-islands-*` scene updated (intended: the wider sea).
+- Quay berths sit one tile of open water off the quay edge, with a one-tile ring of open water round each bay (the
+  quay's wall face no longer covers the hull); the cyberpunk barges get a waterline, a reflection and a hover-wash.
+- Line cars are sliced per 16-px strip at the front-most tile of their body there (`render/slice.js` `sliceSegment`,
+  `sliceBody`; actors may give `body`), so a train draws over its own track and still sorts against towers by strip.
+- Panning: the night light map is anchored to the world and its flicker follows sim time; the camera offset is whole
+  device pixels at every zoom (`worldToDevice`, now in `render/camera.js`), and labels, badges, click areas, overlays
+  and the gesture hold use the same rounded transform. The flying birds are a world-anchored flock (they moved with the
+  screen before). New pan pixel test `tools/visual/pan.check.mjs` (run by `npm run test:visual`). Goldens: 22 scenes
+  updated (intended: a V of birds is now in view in most town scenes, about 35 pixels each).
 - Zoom: an optional finer ladder `FINE_ZOOMS` (1/16 to 6; every old level included), opt-in with
   `createVillage(host, { zooms: 'fine' })`; the default stays the old ladder (Agentville unchanged). Pinch and
   trackpad zoom scale continuously round the cursor, drawing the last frame scaled with no rebuild, and snap to the
