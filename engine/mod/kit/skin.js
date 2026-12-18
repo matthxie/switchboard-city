@@ -33,6 +33,9 @@ const merge = (p, c) => {
 /** A tint the engine can use, or null. */
 const tintOf = t => (isPlain(t) && typeof t.toward === 'string' && HEX.test(t.toward) && Number.isFinite(t.amount) && t.amount >= 0 && t.amount <= 1 ? t : null);
 
+/** The tint a world's own skin applies to what it inherits ({ toward, amount }), or null. */
+export const tintOfSkin = s => (isPlain(s) ? tintOf(s.tint) : null);
+
 /** The skin of a child laid over its parent's resolved skin (null when neither has one). `tint` is applied, not kept. */
 export function applySkin(parent, child) {
   if (!isPlain(child)) return parent ?? null;

@@ -61,7 +61,7 @@ const defaultCanvas = (w, h) => {
  *   peek(ix, iy, scale): the same with no touch
  *   store(ix, iy, scale, sig, src, srcSize = TILE, sx = 0, sy = 0) -> entry | null: `src` (its srcSize square at sx, sy:
  *     the 1x tile, or a bake at a larger scale) box-filtered down by halving into a slot; src null stores open sea
- *   pin(keys): this frame's tiles survive eviction; stats()
+ *   pin(keys): this frame's tiles survive eviction; clear(); release(): clear and free the pages now; stats()
  * The byte bound is on pages (maxBytes / page bytes of them); a full set of pages evicts the least recently used tiles.
  */
 export function createMapTiles({ maxBytes = 48 << 20, createCanvas = defaultCanvas, page: PAGE = 1024 } = {}) {
@@ -149,6 +149,14 @@ export function createMapTiles({ maxBytes = 48 << 20, createCanvas = defaultCanv
     },
     pin(keys) { pinned = new Set(keys); },
     clear() { m.clear(); classes.clear(); nPages = 0; pinned = new Set(); },
+    /** clear(), and free the pages and scratch canvases now (0 x 0: a hidden page runs no GC). No entry may be drawn
+     *  after it (renderer.release drops them all). */
+    release() {
+      for (const c of classes.values()) for (const p of c.pages) { p.c.width = 0; p.c.height = 0; }
+      for (const c of scratch) if (c) { c.width = 0; c.height = 0; }
+      scratch.length = 0;
+      m.clear(); classes.clear(); nPages = 0; pinned = new Set();
+    },
     stats: () => {
       let n = 0; for (const e of m.values()) if (e.img) n++;
       return { tiles: m.size, land: n, pages: nPages, maxPages, bytes: nPages * PAGE * PAGE * 4, maxBytes, bakes, evictions, pinned: pinned.size };

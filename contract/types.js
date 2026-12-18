@@ -52,6 +52,9 @@
  * @property {string} [world]  contract 1.1: the id of the world whose skin draws this project (e.g. 'agentville.dusk').
  *   Looks only: the layout stays the village's world. An unknown id, or a world whose skin does not fit the village's
  *   world, draws with the village's own skin.
+ * @property {string} [label]  contract 1.3: the text of the project's sign, in place of its name (e.g. an island's own
+ *   name). Display only: `name` stays the key. The view keeps its first line, whitespace collapsed, at most 40
+ *   characters; an empty label is dropped.
  */
 
 /**
@@ -74,6 +77,8 @@
  * @property {boolean} [reduceMotion]
  * @property {Record<string, number>} [counts]   per-bucket totals for the canvas aria label
  * @property {boolean} [demo]
+ * @property {'apart'|'shared'} [layout]   1.3: 'apart' gives every project its own area, apart from the others (the
+ *   fantasy world draws each as an island with sea between). Absent or 'shared': every project round one square.
  */
 
 /**
@@ -89,6 +94,7 @@
  * @property {boolean} reduceMotion
  * @property {boolean} demo
  * @property {Record<string, number>} [counts]
+ * @property {'apart'} [layout]          1.3: set only when the source asks for the separate layout
  */
 
 export {};

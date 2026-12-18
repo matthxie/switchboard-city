@@ -5,6 +5,7 @@
 //   dock.js   the harbour site, waterfront clearing, footpath, bounds for the harbour, the `dock` venue site
 //   land.js   the island, specks and lakes, the distance over the sea, wave glints
 //   terrain-rule.js  the per-tile sea/shore rule (terrain classes; owned by the terrain piece)
+//   islands.js the separate layout (LayoutInput.apart): an island per settlement, sea between, a jetty each
 import { ROAD, LAYOUT_GROUND, LOT, inRect } from '#agentville/mod';
 import { RULES } from '../rules.js';
 import { createTown, stampBlocks, buildRoads, PATH, RING, LANE, FOOT, LAND, DOCKC } from './roads.js';
@@ -12,6 +13,7 @@ import { buildLandSteps } from './land.js';
 import { dockSite, dockShore, dockVenue } from './dock.js';
 import { squareVenue } from './square.js';
 import { terrainAt } from './terrain-rule.js';
+import { islandsSteps } from './islands.js';
 
 export { SEA_MARGIN } from './land.js';
 
@@ -42,6 +44,8 @@ const ROWS_PER_STEP = 96;
 /** layout as a step generator (PERF M7): the same passes in the same order, yielding between them and every
  *  ROWS_PER_STEP rows of the per-tile pass. Returns the LayoutResult. */
 export function* layoutSteps(input) {
+  // the separate layout (LayoutInput.apart): an island per settlement (islands.js)
+  if (input.apart) return yield* islandsSteps(input, pathsOf(input));
   const { settlements, square } = input;
   const G = createTown(settlements, square);
   stampBlocks(G, settlements, pathsOf(input));

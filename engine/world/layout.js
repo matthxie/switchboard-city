@@ -30,17 +30,20 @@ function layoutHookOf(mod) {
 }
 
 /** The LayoutInput a hook sees: plain copies of what it may read, so the memo key covers everything. */
-function inputOf(placed, mod) {
-  return {
+function inputOf(placed, mod, apart = false) {
+  const input = {
     settlements: placed.villages.map(v => ({
       index: v.index, name: v.name, block: { x: v.block.x, y: v.block.y, w: v.block.w, h: v.block.h }, plaza: v.plaza,
       cx: v.cx, cy: v.cy, accent: v.accent, plan: v.plan,
+      ...(apart && v.area ? { area: { x: v.area.x, y: v.area.y, w: v.area.w, h: v.area.h } } : {}),
     })),
     square: placed.square,
     parks: placed.parks.map(r => ({ x: r.x, y: r.y, w: r.w, h: r.h })),
     // the plan ground codes that are walkable path (mod.rules.layout.paths, else terrain types tagged street/walk)
     paths: [...pathsOf(mod)],
   };
+  if (apart) input.apart = true;   // the separate layout (world/apart.js): each settlement has its own `area`
+  return input;
 }
 
 /** Validates a LayoutResult. Bad parts are dropped or zeroed with a lint entry; bounds grow to hold every block and
@@ -118,10 +121,11 @@ function deepFreeze(o) {
 /**
  * Runs the mod's layout over placed blocks: `placed` = sites.js placeBlocks(...) → { villages, square, parks }.
  * Memoised in `cache` on the mod, the square, the parks and each block's index, rect, accent and plan key (a rebuild
- * that moved no block runs no hook); validated; never given ctx.time.
+ * that moved no block runs no hook); validated; never given ctx.time. opts.apart: the separate layout (LayoutInput.apart and
+ * each settlement's `area`, world/apart.js).
  * @param {{ villages: object[], square: object, parks: object[] }} placed
  * @param {object} mod a ResolvedMod
- * @param {{ seed?: number, cache?: object|null }} [opts]
+ * @param {{ seed?: number, cache?: object|null, apart?: boolean }} [opts]
  * @returns {Sites}
  */
 export function runLayout(placed, mod, opts) {
@@ -132,7 +136,7 @@ export function runLayout(placed, mod, opts) {
  * may carry `hook.steps`: a generator function with the hook's arguments whose return value is the hook's LayoutResult
  * (the same result; it only yields between its passes). When it does, the hook's passes become steps here; otherwise the
  * hook is one step. Either way the result, the memo and the validation are runLayout's. */
-export function* runLayoutSteps(placed, mod, { seed = 0, cache = null } = {}) {
+export function* runLayoutSteps(placed, mod, { seed = 0, cache = null, apart = false } = {}) {
   const hook = layoutHookOf(mod);
   let key = null, res = null;
   if (cache) {
@@ -140,12 +144,12 @@ export function* runLayoutSteps(placed, mod, { seed = 0, cache = null } = {}) {
     if (pk.every(Boolean)) {
       const S = placed.square;
       key = `layout|${cache.modKey(mod)}|${JSON.stringify([[S.x, S.y, S.w, S.h], placed.villages.map((v, i) => [v.index, v.block.x, v.block.y, v.block.w, v.block.h, v.accent, pk[i]]),
-        placed.parks.map(r => [r.x, r.y, r.w, r.h])])}`;
+        placed.parks.map(r => [r.x, r.y, r.w, r.h])])}${apart ? `|apart|${JSON.stringify(placed.villages.map(v => v.area && [v.area.x, v.area.y, v.area.w, v.area.h]))}` : ''}`;
       res = cache.get(key) || null;
     }
   }
   if (!res) {
-    const input = inputOf(placed, mod);
+    const input = inputOf(placed, mod, apart);
     const ctx = modCtx(mod, { seed });
     delete ctx.time;   // the result is cached across polls: a layout may not depend on the clock
     const out = typeof hook.steps === 'function' ? yield* hook.steps(input, ctx) : hook(input, ctx);

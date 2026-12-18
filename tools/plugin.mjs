@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The plugin commands, one for every kind in tools/kinds.mjs (docs/plugins.md):
 //   npm run new -- <kind> <id> [--extends <id>] [--skin-only]       make <folder>/<id> from the kind's template
+//   npm run new -- island <handle> [--github <login>]               an island file, islands/<handle>.json (tools/islands.mjs)
 //   npm run plugin -- check <kind> <id|all>                         validator + boundary lint + the plugin's own tests
 //   npm run plugin -- list [kind]                                   the registered plugins
 //   npm run preview -- <kind> <id> [--fixtures a,b] [--zoom z] [--base <id>]   render it beside its base
@@ -17,12 +18,26 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const kinds = kindNames().join('|');
 export const USAGE = `usage:
   npm run new -- <${kinds}> <id> [--extends <world id>] [--skin-only]
+  npm run new -- island <handle> [--github <login>]
   npm run plugin -- check <${kinds}> <id|all>
   npm run plugin -- list [${kinds}]
   npm run preview -- <${kinds}> <id> [--fixtures a,b] [--zoom 0.25|0.5|1|2] [--base <world id>]
   npm run preview -- gallery [--zoom 0.25|0.5|1|2]`;
 
+// An island is a file, not a plugin folder (no entry, index, lint or preview), so it is not a kind in tools/kinds.mjs.
+async function cmdNewIsland(argv) {
+  const { opts, positional } = parseArgs(argv, { values: ['github'], positionals: 2 }, USAGE);
+  const [, handle, ...extra] = positional;
+  if (extra.length) throw new Error(USAGE);
+  const { newIsland } = await import('./islands.mjs');
+  const file = newIsland(handle, { github: opts.github });
+  console.log(`created ${path.relative(ROOT, file)} and its line in .github/CODEOWNERS`);
+  console.log('next: add a name or a world if you like (islands/README.md), then run: npm run check');
+  return 0;
+}
+
 async function cmdNew(argv) {
+  if (argv[0] === 'island') return cmdNewIsland(argv);
   const { opts, positional } = parseArgs(argv, { values: ['extends'], flags: ['skin-only'], positionals: 2 }, USAGE);
   const [kindName, id, ...extra] = positional;
   if (!kindName || extra.length) throw new Error(USAGE);

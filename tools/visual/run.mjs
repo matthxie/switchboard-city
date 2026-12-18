@@ -29,11 +29,16 @@ export const PIXEL_THRESHOLD = 0.1;
 export const goldenDir = (platform = process.platform) => path.join(ROOT, 'tools/visual/goldens', platform);
 const RESULTS = path.join(ROOT, 'test-results/visual');
 
-/** The fixed scenes. The Switchboard roster scene exists only when adapters/switchboard/fixtures/fake-roster.json does. */
+/** The fixed scenes. The Switchboard roster scene exists only when adapters/switchboard/fixtures/fake-roster.json does;
+ *  the island scenes (the adapter's `islands` option, snapshot `layout: 'apart'`) only when their fixtures/islands/islands-*.json do. */
 export function scenes(root = ROOT) {
   const list = ['busy', 'citydemo', 'harbour-6', 'six-styles', 'two-skins'].map(name => ({ name, file: path.join(root, 'fixtures/engine', `${name}.json`), ...(name.startsWith('harbour') ? { focus: 'dock' } : {}) }));
   const roster = path.join(root, 'adapters/switchboard/fixtures/fake-roster.json');
   if (fs.existsSync(roster)) list.push({ name: 'switchboard-roster', file: roster, adapter: 'switchboard' });
+  for (const n of ['1', '3', '8', '20', 'join', 'ships', 'skins']) {
+    const file = path.join(root, `adapters/switchboard/fixtures/islands/islands-${n}.json`);
+    if (fs.existsSync(file)) list.push({ name: `switchboard-islands-${n}`, file, adapter: 'switchboard', opts: { islands: true } });
+  }
   return list;
 }
 
@@ -45,7 +50,7 @@ export async function loadScene(scene) {
   const a = index[scene.adapter];
   if (typeof a?.toSnapshot !== 'function') throw new Error(`adapters/${scene.adapter}: no toSnapshot(input, opts) export (see adapters/README.md) for ${path.relative(ROOT, scene.file)}`);
   // a SnapshotView holds a Map (byId); the page gets plain JSON, so send it back as a SnapshotSource
-  return viewToSource(a.toSnapshot(data, { now: data.now ?? 1794484800000 }));
+  return viewToSource(a.toSnapshot(data, { now: data.now ?? 1794484800000, ...scene.opts }));
 }
 
 /** { pixels, diff } between two PNG buffers; pixels is Infinity when the sizes differ. */

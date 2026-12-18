@@ -63,10 +63,13 @@ village.update({ agents: [{ id: 'a1', name: 'api-refactor', project: 'payments-s
 | `overlays` | `Overlay[]` (`{ id, draw(frame) }`), see `overlays/`. |
 | `traffic` | the message-traffic overlay (`overlays/message-traffic`). Default off. |
 | `icon`, `assetsBase` | label icon markup; sprite-sheet URL. |
+| `fps` | frame rate of the ambient animation, 0 to 60 (default 8). `0`: no ambient animation; the village draws only on a change (snapshot, camera, input, sprites loading). Camera tweens still run at the display rate. |
+| `memory` | render cache budgets (`render/memory.js`). Default: full budgets. `'low'`: sprite cache 16 MB, ground bakes 8 MB, Map tile pages 8 MB, 2 actor-atlas pages, no idle prefetch, no Map tiles stored in IndexedDB. Or `{ preset?: 'low', spriteMB?, groundMB?, tileMB?, atlasPages?, prefetch?, tileStore? }`. With `village.release()` a host drops the caches while the village is hidden. |
 
-`Village`: `update(snapshot)`, `setSelected(id, { pan })`, `setActive(on)`, `refit()`, `key(k)`, `showAllTags(on)`,
+`Village`: `update(snapshot)`, `setSelected(id, { pan })`, `setActive(on)`, `setFps(n)`, `release()`, `refit()`, `key(k)`, `showAllTags(on)`,
 `setBubbles(on)`, `camera()`, `setCamera(c)`, `saveLayout()`, `setGridMode(m)`, `addOverlay(o) -> remove`,
-`destroy()`, `debug()`, and `dev.{perf, step}` under `?debug`.
+`destroy()`, `debug()`, `describe()` (the drawn scene as JSON: projects, agents with screen rects, labels, badges,
+camera, loop state; computed only when called), and `dev.{perf, step}` under `?debug`.
 
 Other hosts' worlds: `registerWorlds([mod, ...])` before `createVillage`, same mod API as Agentville's `mods/<id>/`.
 
@@ -84,11 +87,18 @@ Other hosts' worlds: `registerWorlds([mod, ...])` before `createVillage`, same m
   projects: [{ name, prs: [{ id, live }], transcriptBytes, agentsEver, world? }],
   dock: { loading, sailed, total, level } | null,
   hideQuiet, reduceMotion, counts,
+  layout,                  // optional (contract 1.3): 'apart' | 'shared' (default)
 }
 ```
 
 - `bucket`: `building` (working), `waiting` (needs a person), `stalled` (an error or a prompt), `resting` (idle).
 - `project.world` (contract 1.1): the world whose skin draws that project's island. The layout stays the page world's.
+- `project.label` (contract 1.3): optional; the text of the project's sign in place of its name (display only: `name`
+  stays the key). The Switchboard adapter sets it from an engineer's island file (`islands/`).
+- `layout` (contract 1.3): optional. `'apart'` gives every project an area of its own, apart from the others (the
+  fantasy world draws each as an island with sea between: an archipelago). Absent or `'shared'`: every project round
+  one square, as before. Placement is seeded by the project name, and a project never moves when another one comes or
+  goes. The Switchboard adapter sets it with `toSnapshot(input, { islands: true })`.
 - `agent.needsYou` (contract 1.2): optional boolean; `true` means the agent waits on the person looking at the village.
   It wears a "needs you" badge instead of its status badge (an error or a notice still comes first).
 - An Agentville `/api/agents` payload passes the validator, but as it is it shows hidden agents and does not hide quiet
@@ -99,7 +109,7 @@ Other hosts' worlds: `registerWorlds([mod, ...])` before `createVillage`, same m
 - `validateSnapshot(src) -> { ok, errors }` and `assertSnapshot(src)` check a source at the boundary. Each error
   names the path and the fix. `update()` throws a `SnapshotError` for an invalid source.
 
-**Versioning.** `SNAPSHOT_VERSION` (major, now 1), `SNAPSHOT_MINOR` (now 2), `CONTRACT_VERSION` (`'1.2.0'`). Within
+**Versioning.** `SNAPSHOT_VERSION` (major, now 1), `SNAPSHOT_MINOR` (now 3), `CONTRACT_VERSION` (`'1.3.0'`). Within
 a major, fields are only added and are optional. A renamed or removed field bumps the major and adds an upgrade step
 to `contract/upgrade.js`, so old inputs keep working. Every contract change gets a CHANGELOG and a `compat/` test.
 
@@ -111,10 +121,11 @@ to `contract/upgrade.js`, so old inputs keep working. Every contract change gets
 | `engine/` | `engine/index.js` | layout, nav, sim, mod API (`engine/mod/public.js` = `#agentville/mod`). Pure, no DOM. |
 | `render/` | `render/index.js` | Canvas2D renderer, sprites, labels, effects, camera math. |
 | `host/` | `host/index.js` | `createVillage`, input, camera control, stores. |
-| `worlds/<id>/` | `index.js` | worlds (mods): `agentville.base`, `agentville.fantasy`, `agentville.dusk` (a skin). |
+| `worlds/<id>/` | `index.js` | worlds (mods): `agentville.base`, `agentville.fantasy`, `agentville.dusk` and `agentville.frost` (skins). |
 | `adapters/<id>/` | `index.js` | `toSnapshot(input, opts) -> SnapshotView`: `agentville`, `switchboard`. |
 | `overlays/<id>/` | `index.js` | drawing hooks: `message-traffic`. |
 | `fixtures/engine/` | | frozen snapshots; the tests' and goldens' inputs. |
+| `islands/` | `schema.js` | one file per engineer (`<handle>.json`: island name, world); `islands/README.md`. |
 | `tools/`, `compat/`, `demo/`, `docs/` | | tooling, compatibility tests, demo page, guides. |
 
 Layers are one-way: `contract <- engine <- render <- host`. Plugins import only `contract/index.js` (adapters,
@@ -130,6 +141,7 @@ overlays) or `#agentville/mod` (worlds). `npm run lint:boundary` enforces it.
 | `npm run test:visual` / `npm run goldens:update` | headless renders against goldens |
 | `npm run render -- <snapshot.json> <out.png>` | render any snapshot to a PNG |
 | `npm run new -- <kind> <id>` | scaffold a world, adapter or overlay |
+| `npm run new -- island <handle> [--github <login>]` | add your island file and its CODEOWNERS line |
 | `npm run plugin -- check <kind> <id\|all>` | validate, lint and test one plugin |
 | `npm run preview -- <kind> <id>` | render fixtures with a plugin beside its base, with a diff |
 | `npm run gallery` | every world and overlay times every fixture (`out/`, gitignored) |

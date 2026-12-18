@@ -9,8 +9,8 @@
 //   4. stamps the objects (kind 'venue' unless the plan says 'prop'/'decal'/'tree'); a walk 'floor' object with deck: true
 //      also makes its footprint walkable ground: LAYOUT_GROUND.VENUE (over-water) where the ground is empty and ROAD.PATH
 //      where there is no road, so actors and the road graph reach it;
-//   5. sets world.venues[id] = { id, kind, tx, ty, rect, level, nodes, berths } (frozen; tx/ty = the site anchor, which
-//      is where resolvePlace('venue:<id>') goes).
+//   5. sets world.venues[id] = { id, kind, tx, ty, rect, level, nodes, berths, owner? } (frozen; tx/ty = the site anchor,
+//      which is where resolvePlace('venue:<id>') goes; owner: the site's project key, when the layout gave one).
 // Berths are assigned per poll with no rebuild (assignBerths / venueAssignments); def.assign may replace the default,
 // which is stable first-free with open PRs first (def.assign gets a 5th argument: prId -> { model?, state? }). Mod output is untrusted: read through own data properties only,
 // copied into engine-built objects; lints never echo a mod-supplied value.
@@ -287,7 +287,9 @@ export function buildVenues(world, sites, input, mod, persisted, ctx = {}, { see
       if (inGrid(grid, b.tx, b.ty)) berths.push({ ...b });
       else lint.push({ kind: 'venue-berth', venue: id, reason: 'a berth lies outside the world; dropped' });
     }
-    venues[id] = deepFreeze({ id, kind, tx: anchor.tx, ty: anchor.ty, rect, level, nodes, berths });
+    // owner (additive): the project key a site belongs to; that venue berths only this project's PRs (venueAssignments)
+    const owner = typeof site.owner === 'string' && site.owner ? site.owner : null;
+    venues[id] = deepFreeze({ id, kind, tx: anchor.tx, ty: anchor.ty, rect, level, nodes, berths, ...(owner ? { owner } : {}) });
     const p = persisted.venues[id];
     persisted.venues[id] = { kind, level, ...(p && p.kind === kind && plainObj(p.assign) ? { assign: p.assign } : {}), ...(low != null ? { low } : {}) };
   }
@@ -322,18 +324,27 @@ export function defaultAssign(prIds, berths, prev = {}) {
   return out;
 }
 
+/** The PrSpec venue kinds a venue of `kind` berths: its own, plus def.takes (additive: a kind that stands in for another,
+ *  e.g. where a layout has no venue of that kind). */
+function kindsFor(mod, kind) {
+  const out = new Set([kind]), takes = own(defOf(mod, kind), 'takes');
+  if (Array.isArray(takes)) for (const k of takes) if (typeof k === 'string') out.add(k);
+  return out;
+}
+
 /**
  * Which berth each PR at this venue takes.
  * @param {{ id?: string, kind: string, berths: Array<{ id: string }> }} venue a world.venues entry
  * @param {Array<{ id: string, spec: object, state?: string }>|Record<string, object>} prSpecs PR specs in priority order (prSpecsOf), or
- *   a prId -> PrSpec record; only `as: 'venue'` specs naming this venue's kind count
+ *   a prId -> PrSpec record; only `as: 'venue'` specs naming this venue's kind (or a kind its def `takes`) count
  * @param {Record<string, string>} [prev] last assignment (prId -> berth id)
  * @param {{ mod?: object, ctx?: object, lint?: object[] }} [opts] mod: for def.assign; ctx: the ModCtx it gets
  * @returns {Record<string, string>} prId -> berth id
  */
 export function assignBerths(venue, prSpecs, prev = {}, { mod = null, ctx = {}, lint = null } = {}) {
   const list = Array.isArray(prSpecs) ? prSpecs : Object.entries(prSpecs || {}).map(([id, spec]) => ({ id, spec }));
-  const here = list.filter(p => p?.spec?.as === 'venue' && p.spec.venue === venue?.kind && typeof p.id === 'string');
+  const kinds = kindsFor(mod, venue?.kind);
+  const here = list.filter(p => p?.spec?.as === 'venue' && kinds.has(p.spec.venue) && typeof p.id === 'string');
   const prIds = here.map(p => p.id);
   const berths = Array.isArray(venue?.berths) ? venue.berths : [];
   const prevClean = plainObj(prev) ? prev : {};
@@ -358,7 +369,8 @@ export function assignBerths(venue, prSpecs, prev = {}, { mod = null, ctx = {}, 
 
 /**
  * Every venue's berth assignment for this poll; persisted.venues[id].assign keeps it stable across polls and rebuilds.
- * Venues are filled in id order; a PR takes a berth at the first venue of its kind that has one free.
+ * Venues are filled in id order; a PR takes a berth at the first venue of its kind that has one free. A venue whose site
+ * has an `owner` (a project key) takes only the PRs of that project (WorldInput prs[].project).
  * @returns {{ venues: Record<string, Record<string, string>>,
  *   prs: Record<string, { venue: string, berth: string, tx: number, ty: number, face: number, model?: string, tint?: string, flag?: string, load?: number }> }}
  */
@@ -369,10 +381,14 @@ export function venueAssignments(world, input, mod, persisted, ctx = {}) {
   const lint = Array.isArray(ctx.lint) ? ctx.lint : null;
   const specs = prSpecsOf(input, mod, lint ? { ...ctx, lint } : ctx);
   const taken = new Set();
+  const projectOf = new Map();
+  if (Object.values(vs).some(v => v?.owner)) for (const p of Array.isArray(input?.prs) ? input.prs : []) if (typeof p?.id === 'string') projectOf.set(p.id, p.project);
   let specOf = null;   // PR id -> spec (the last spec for an id, as before), built once and only when a venue assigned any
   for (const id of Object.keys(vs).sort()) {
     const v = vs[id], pv = persisted?.venues?.[id];
-    const a = assignBerths(v, taken.size ? specs.filter(p => !taken.has(p.id)) : specs, pv?.assign, { mod, ctx, lint });
+    // a venue with an owner berths only that project's PRs; the others go on to the next venue
+    const mine = v.owner ? specs.filter(p => projectOf.get(p.id) === v.owner) : specs;
+    const a = assignBerths(v, taken.size ? mine.filter(p => !taken.has(p.id)) : mine, pv?.assign, { mod, ctx, lint });
     out.venues[id] = a;
     if (pv) pv.assign = { ...a };
     if (!Object.keys(a).length) continue;

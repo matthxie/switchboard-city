@@ -71,6 +71,6 @@ test('registry: persist is top-only, venues is merged data, no classicImport fla
   assert.equal(b.persist, null);
   assert.equal('classicImport' in f, false); assert.equal('classicImport' in b, false);
   assert.deepEqual([...f.lint], []); assert.deepEqual([...b.lint], []);
-  assert.deepEqual(Object.keys(f.venues), ['harbour', 'square']);   // P6: the fantasy harbour venue
+  assert.deepEqual(Object.keys(f.venues), ['harbour', 'square', 'jetty']);   // P6: the fantasy harbour venue; 0.1.4: an island's jetty
   assert.ok(Object.isFrozen(f.venues));
 });

@@ -12,7 +12,8 @@ export const badgeOf = a => a.badge || null;
 
 // labelCands -> Cand[] = { key, pri, cls, text, x, y, dy, center, accent?, counts?, parts?, cw? } (x,y = CSS px anchor).
 // agents: [{id (server id), name, bucket, severity, prompt, since, rect:{x,y,w,h}, badge?:{l,t,r,b}}]
-// villages: [{name, accent, x, y, counts?:{prompt,error,need,wait}}]  x,y = sign anchor (plaza top-centre, CSS px)
+// villages: [{name, label?, accent, x, y, counts?:{prompt,error,need,wait}}]  x,y = sign anchor (plaza top-centre, CSS px);
+//   label (contract 1.3 Project.label): the sign's text in place of the name; the name stays the key
 // prs: [{id, pr, x, y}]  indoorsSel: {id, name, x, y} | null
 export function labelCands({ zoom = 1, agents = [], villages = [], prs = [], indoorsSel = null,
   selected = null, cursor = null, hover = null, hoverVil = null, alt = false, bubbles = true } = {}) {
@@ -27,7 +28,7 @@ export function labelCands({ zoom = 1, agents = [], villages = [], prs = [], ind
     const c = zoom < 1 && vil.counts, parts = c ? PLATE_ORDER.map(([k, f]) => [k, c[f] | 0]).filter(p => p[1]) : [];
     const pri = vil.name === hoverVil ? 0
       : parts.length ? 3 - Math.min(0.9, ((c.error + c.prompt) * 1e6 + c.need * 1e3 + c.wait) / 1e7) : 3.95;
-    const cand = add(`v:${vil.name}`, pri, parts.length ? 'sign plate' : 'sign', vil.name, vil.x, vil.y,
+    const cand = add(`v:${vil.name}`, pri, parts.length ? 'sign plate' : 'sign', vil.label || vil.name, vil.x, vil.y,
       { center: true, accent: vil.accent, dy: -(zoom < 1 ? 40 : 20) });
     if (parts.length) Object.assign(cand, { counts: c, parts, cw: parts.reduce((w, [, n]) => w + 30 + String(n).length * 9, 0) });
   }

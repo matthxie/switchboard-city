@@ -21,12 +21,16 @@ const DAY = 864e5;
 export const ACCENT = ['#e4572e', '#2e86de', '#f2b134', '#9b59b6', '#16a085', '#e84393', '#27ae60', '#d35400'];
 export const RESTING_HOMES = 2, PR_LIVE_CAP = 6, PR_DONE_CAP = 3;
 export const MAX_CROWNS = 3;
+// Open sea between two islands in the separate layout (snapshot layout 'apart'): the least gap in tiles, and the most
+// extra tiles a newcomer adds on top, drawn from its name, so the gaps vary. Tune the archipelago's spacing here.
+export const SEA_GAP = 5, SEA_GAP_SPREAD = 2;
 
 export const RULES = {
   layout: {
     square: { x: -4, y: -3, w: 9, h: 5 },  // the town square, tiles
     // parity: world.shared-streets-2-wide
     gap: 2,                                 // tiles between blocks (and round the square)
+    apart: { gap: SEA_GAP, spread: SEA_GAP_SPREAD },   // the separate layout: sea between islands (engine/world/apart.js)
     accents: ACCENT,                        // block accent colours; neighbours differ
     searchX: 120, searchY: 90,              // classic findSpot window (±tiles); the engine grows it only when full
     aspect: 1.25,                           // classic score: the town grows a little wider than tall

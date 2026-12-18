@@ -14,7 +14,7 @@ import { loadWorld, saveWorld, loadSalt, cityCapOf, createBuildCache, createRule
 import { drawGridDebug, createRenderer, runEvents, createEventFx, pick as pickHit, imageAlphaAt, worldToCss, labelCands,
   labelBlockers, layoutLabels, createLabelLayer, layoutBadges, drawBadges, nightFrame, ariaSummary, artState, nextFrame,
   bucketOrder, projectCounts, townWater, debugItems, debugHomes, debugOutdoors, debugHits, debugWalkers, debugClusters,
-  prNumber, devParams } from '../render/index.js';
+  prNumber, devParams, FPS } from '../render/index.js';
 import { createCameraCtl } from './camera-ctl.js';
 import { attachInput, bindZoomButtons, villageAtTile } from './input-ctl.js';
 import { memoryStore } from './store.js';
@@ -63,6 +63,11 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {Overlay[]} [overlays]
  * @property {Overlay|false} [traffic]      the message-traffic overlay (overlays/message-traffic); default off
  * @property {string} [assetsBase]          URL of the sprite-sheet folder (default: this package's render/assets/ninja-adventure/)
+ * @property {number} [fps]                 frame rate of the ambient animation (default 8, at most 60); 0: no ambient
+ *   animation, frames only on a change (snapshot, camera, input, sprites loading). Camera tweens still run at full rate.
+ * @property {'low' | { preset?: 'low', spriteMB?: number, groundMB?: number, tileMB?: number, atlasPages?: number,
+ *   prefetch?: boolean, tileStore?: boolean }} [memory]   render cache budgets (render/memory.js); default: the full
+ *   budgets. 'low': smaller caches, no idle prefetch, no Map tiles stored across sessions.
  *
  * @typedef {object} Village   what createVillage returns
  * @property {(snapshot?: import('../contract/types.js').SnapshotSource | import('../contract/types.js').SnapshotView) => void} update
@@ -72,6 +77,8 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  *   setSelected(id) (adapters/agentville/README.md).
  * @property {(id: string|null, opts?: { pan?: boolean }) => void} setSelected
  * @property {(on?: boolean) => void} setActive   start (true, default) or stop (false) the draw loop
+ * @property {(fps: number) => void} setFps   change options.fps while the village runs
+ * @property {() => void} release   drop the render caches and kept layers now (a host whose village is hidden a while)
  * @property {() => void} refit
  * @property {(k: '+'|'='|'-'|'0') => void} key
  * @property {(on: boolean) => void} showAllTags
@@ -83,6 +90,26 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {(overlay: Overlay) => () => void} addOverlay   returns the remove function
  * @property {() => void} destroy
  * @property {() => object} debug   layout and perf facts for tests (shape kept from Agentville's villageDebug())
+ * @property {() => VillageScene} describe   what the last frame drew, for tools and agents that check a host without
+ *   screen capture. Computed only when called.
+ *
+ * @typedef {{ x: number, y: number, w: number, h: number }} CssRect   canvas CSS px
+ * @typedef {object} VillageScene
+ * @property {1} v
+ * @property {{ x: number, y: number, z: number }} camera   tiles and zoom
+ * @property {{ w: number, h: number }} viewport
+ * @property {number|null} snapshotAt   the snapshot's `now` (ms)
+ * @property {string} layout             'shared' or 'apart'
+ * @property {{ name: string, label: string|null, tiles: { x: number, y: number, w: number, h: number }, rect: CssRect,
+ *   accent: string|null, prs: number }[]} projects   label: the sign's text when the snapshot gives one (contract 1.3
+ *   Project.label), else null (the sign shows the name). prs: that project's PRs drawn as ships (they hold a venue berth
+ *   this poll; a merged PR sailing away is not counted), 0 when none
+ * @property {{ id: string, name: string, project: string, bucket: string, needsYou: boolean, rect: CssRect|null }[]} agents
+ *   rect: the drawn sprite, null when the agent is indoors or off screen
+ * @property {{ text: string, cls: string, x: number, y: number }[]} labels
+ * @property {{ id: string, kind: string, rect: CssRect }[]} badges
+ * @property {string|null} selected
+ * @property {{ active: boolean, fps: number, engine: string, art: string, frames: number, released: number }} loop   released: how many times release() dropped the caches
  * @property {{ perf: object, step: (seconds: number) => object }} [dev]   only with ?debug in options.dev.search
  */
 
@@ -272,7 +299,9 @@ export function createVillage(host, options = {}) {
       // a venue level change rebuilds too (its plan changes); berths are reassigned every poll without a rebuild
       toServerId = serverId; toOpaqueId = opaqueId;
       const vsig = venueSig(input, mod, persisted, ctxFor(''));
-      const fullSig = vsig ? `${pv.sig}|${vsig}` : pv.sig;
+      // the separate layout (snapshot `layout: 'apart'`) builds another world from the same rules: a switch rebuilds
+      const lsig = input.layout ? `|layout:${input.layout}` : '';
+      const fullSig = (vsig ? `${pv.sig}|${vsig}` : pv.sig) + lsig;
       if (fullSig === sig && world) {
         berths = venueAssignments(world, input, mod, persisted, ctxFor('')); sim?.applySnapshot(input, { berths: berths.prs }); syncSelection();
         perf.pollMs = +(perfNow() - r0).toFixed(2);
@@ -286,10 +315,10 @@ export function createVillage(host, options = {}) {
         createNav, createSim: (w, n) => createSim({ world: w, nav: n, seed, mod, serverId, clock: simT != null ? () => (simT / 480) % 1 : undefined }),
         onWorld: (w, ms) => {
           perf.buildMs = Math.round(ms);
-          { const v2 = venueSig(input, mod, persisted, ctxFor('')); sig = v2 ? `${pv.sig}|${v2}` : pv.sig; }   // after the build: persisted.venues now holds every venue
+          { const v2 = venueSig(input, mod, persisted, ctxFor('')); sig = (v2 ? `${pv.sig}|${v2}` : pv.sig) + lsig; }   // after the build: persisted.venues now holds every venue
           lastError = null;
           // M2/M3: renderer, nav and sim follow the world; the sim keeps its actors across rebuilds
-          renderer ||= createRenderer({ canvas: cv, mod, debug: params.has('debug'), art: { search, base: assetsBase, store } });
+          renderer ||= createRenderer({ canvas: cv, mod, debug: params.has('debug'), art: { search, base: assetsBase, store }, memory: options.memory });
           renderer.setWorld(w);
           { const ids = new Set(w.objects.keys()); newObjects = prevObjIds ? [...ids].filter(id => !prevObjIds.has(id)).map(id => { const o = w.objects.get(id); return { id, project: o.project ?? null, kind: o.kind, model: o.model }; }) : []; prevObjIds = ids; }
           syncArt();
@@ -332,10 +361,12 @@ export function createVillage(host, options = {}) {
   // Frames run at 8 fps while visible and animating (a live sim), every animation frame during a camera tween or while
   // sprites stream in, and on demand otherwise (a pinned ?t, a stepped capture, reduced motion with nothing moving).
   let timer = 0;
+  const fpsOf = n => (typeof n === 'number' && Number.isFinite(n) ? Math.min(60, Math.max(0, n)) : FPS);
+  let fps = fpsOf(options.fps);
   function invalidate() { if (!destroyed && !raf && active()) { clearTimeout(timer); timer = 0; raf = win.requestAnimationFrame(frame); } }
   function schedule() {
     const animating = !!world && mode === 'town' && simT == null && !stepped && !reduceMotion();
-    const next = nextFrame({ active: active(), tweening: camera.tweening, streaming: !!world && streaming(), animating });
+    const next = nextFrame({ active: active(), tweening: camera.tweening, streaming: !!world && streaming(), animating, fps });
     clearTimeout(timer); timer = 0;
     if (next === 'raf') raf = win.requestAnimationFrame(frame);
     else if (next != null) timer = setTimeout(() => { timer = 0; if (!raf) raf = win.requestAnimationFrame(frame); }, next);
@@ -484,7 +515,8 @@ export function createVillage(host, options = {}) {
     const villages = world.villages.map(v => {
       const pz = v.plaza || { x: v.block.x, y: v.block.y, w: v.block.w };
       const p = css(pz.x + pz.w / 2, pz.y + 1);
-      return { name: v.name, accent: renderer?.accents?.().get(v.name) ?? v.accent, x: p.x, y: p.y, ...(counts ? { counts: counts.get(v.name) } : {}) };
+      const label = labelsOf().get(v.name);
+      return { name: v.name, ...(label ? { label } : {}), accent: renderer?.accents?.().get(v.name) ?? v.accent, x: p.x, y: p.y, ...(counts ? { counts: counts.get(v.name) } : {}) };
     });
     const prs = [];
     // tags on the hulls at zoom 3 (the PR number of the item a token carries), at the top of its sprite: a hull drawn in
@@ -524,6 +556,19 @@ export function createVillage(host, options = {}) {
     const cands = labelCands({ zoom: z, agents, villages, prs, indoorsSel, selected, cursor, hover, hoverVil, alt, bubbles });
     placed = layoutLabels(cands, labelBlockers(agents, z), { w, h, measure });
     labelLayer?.render(placed);
+  }
+
+  // contract 1.3 Project.label by project name, kept per view (the label pass runs every drawn frame)
+  let labelsView = null, labelsMap = new Map();
+  function labelsOf() {
+    if (labelsView !== view) { labelsView = view; labelsMap = new Map((view?.projects ?? []).filter(p => p.label).map(p => [p.name, p.label])); }
+    return labelsMap;
+  }
+  /** PRs that hold a venue berth (drawn as ships) per project name, from this poll's assignment. */
+  function berthedByProject() {
+    const out = new Map();
+    for (const id of Object.keys(berths?.prs ?? {})) { const k = id.slice(0, id.lastIndexOf('#')); out.set(k, (out.get(k) || 0) + 1); }
+    return out;
   }
 
   // parity: aria.summary-label
@@ -604,6 +649,7 @@ export function createVillage(host, options = {}) {
   // parity: camera.fit-waits-hidden
   const resizeObs = new win.ResizeObserver(() => { if (world) camera.onResize(); invalidate(); });
   resizeObs.observe(root);
+  let released = 0;   // release() calls (describe().loop)
   const onVis = () => invalidate();
   doc.addEventListener('visibilitychange', onVis);
 
@@ -652,6 +698,11 @@ export function createVillage(host, options = {}) {
       invalidate();
     },
     setActive(on = true) { if (destroyed) return; wanted = !!on; if (active()) invalidate(); else { win.cancelAnimationFrame(raf); raf = 0; clearTimeout(timer); timer = 0; } },
+    setFps(n) { fps = fpsOf(n); if (destroyed) return; clearTimeout(timer); timer = 0; invalidate(); },
+    /** Drops the renderer's caches and kept layers now (sprites, ground bakes, Map tiles, actor atlas); the world stays and
+     *  the next frame builds what it shows again. For a host whose village is hidden for a while (it cannot rely on a page
+     *  timer: WebKit suspends them in a hidden page). */
+    release() { if (destroyed || !renderer?.release) return; renderer.release(); released++; },
     /** Registers an overlay; returns its remove function. */
     addOverlay(o) {
       if (!o || typeof o.draw !== 'function') throw new TypeError('addOverlay(overlay): overlay.draw(frame) must be a function');
@@ -681,6 +732,32 @@ export function createVillage(host, options = {}) {
     // Accepts the engine's own { v: 2, x, y, z } (tiles); a classic camera (world px) only restores the zoom level.
     setCamera(c) { camera.set(c); try { store.set(CAM_KEY, camera.get()); } catch { /* storage unavailable */ } invalidate(); },
     setGridMode(m) { if (MODES.has(m)) { mode = m; invalidate(); } },
+    describe() {
+      const { w, h } = vp(), cam = camera.cam, css = toCss(cam, w, h), r1 = n => Math.round(n * 10) / 10;
+      const rect = (x, y, ww, hh) => ({ x: r1(x), y: r1(y), w: r1(ww), h: r1(hh) });
+      const drawn = new Map();
+      for (const hh of hits) {
+        if (hh.kind !== 'agent') continue;
+        const id = toServerId(hh.id) ?? hh.id;
+        if (!drawn.has(id)) { const [x0, y0, x1, y1] = hh.rect; drawn.set(id, rect(x0, y0, x1 - x0, y1 - y0)); }
+      }
+      const labels = labelsOf(), ships = berthedByProject();
+      const projects = (world?.villages ?? []).map(v => {
+        const b = v.block, pts = [css(b.x, b.y), css(b.x + b.w, b.y), css(b.x, b.y + b.h), css(b.x + b.w, b.y + b.h)];
+        const xs = pts.map(p => p.x), ys = pts.map(p => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
+        return { name: v.name, label: labels.get(v.name) ?? null, tiles: { x: b.x, y: b.y, w: b.w, h: b.h }, rect: rect(x0, y0, Math.max(...xs) - x0, Math.max(...ys) - y0),
+          accent: renderer?.accents?.().get(v.name) ?? v.accent ?? null, prs: ships.get(v.name) ?? 0 };
+      });
+      const agents = (view?.agents ?? []).filter(a => !a.hidden).map(a => ({ id: a.id, name: a.name ?? a.id, project: a.project ?? null,
+        bucket: a.bucket, needsYou: !!a.needsYou, rect: drawn.get(a.id) ?? null }));
+      return {
+        v: 1, camera: { x: r1(cam.x), y: r1(cam.y), z: cam.z }, viewport: { w, h }, snapshotAt: view?.now ?? null,
+        layout: view?.layout ?? 'shared', projects, agents,
+        labels: placed.map(p => ({ text: p.text, cls: p.cls, x: r1(p.left), y: r1(p.top) })),
+        badges: badges.map(b => ({ id: b.id, kind: b.kind, rect: rect(b.l, b.t, b.r - b.l, b.b - b.t) })),
+        selected, loop: { active: active(), fps, engine: cv.dataset.engine, art: cv.dataset.art, frames: timing.frames, released },
+      };
+    },
     // parity: debug.villagedebug
     // The classic villageDebug() shape the e2e specs read (view, hits and badges in canvas css px, clusters, items in
     // tiles with wet, townWater, outdoors, homes, iso), plus the engine's own fields.
@@ -703,7 +780,7 @@ export function createVillage(host, options = {}) {
         selected: sim?.selected != null ? toS(sim.selected) ?? sim.selected : null, cursor, hover, stepped, sprites: renderer?.stats?.() ?? null,
         art: cv.dataset.art,
         // active: false means the village is not on screen (e.g. the panel is full width): nothing draws
-        active: active(), timing: { ...timing },
+        active: active(), fps, timing: { ...timing },
       // pick(x, y): what a CSS point on the canvas is ({ kind, id, ... } | null). Not enumerable, so the snapshot stays
       // serialisable (page.evaluate).
       }, 'pick', { value: (x, y) => pickAt(x, y), enumerable: false });

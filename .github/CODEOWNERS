@@ -14,6 +14,14 @@
 /adapters/agentville/        @qin2500 @matthxie
 /adapters/switchboard/       @matthxie
 /overlays/message-traffic/   @matthxie
+/apps/macos/                 @matthxie
+
+# Island files: one per engineer. The folder line comes first (the last matching pattern wins), then one line per file
+# that adds its engineer, so you own your island. `npm run new -- island <handle> --github <login>` adds your line.
+/islands/ @qin2500 @matthxie
+/islands/don.json @Don-Osipov @qin2500 @matthxie
+/islands/matt.json @matthxie @qin2500
+/islands/qin.json @qin2500 @matthxie
 
 # Contributed plugins: add your own line in your first PR.
 # /worlds/<your-id>/ @your-handle

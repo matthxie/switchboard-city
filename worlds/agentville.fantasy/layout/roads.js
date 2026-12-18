@@ -37,18 +37,25 @@ export function stampBlocks(G, settlements, walk) {
   }
 }
 
+/** A one-tile street ring round every block (also the separate layout's only roads, layout/islands.js). */
+export function ringRoads(G, settlements) {
+  const { R } = G, { at } = R;
+  const ring = i => { R.add(PATH, G.path, i); R.add(STREET, null, i); R.add(RING, null, i); };
+  // parity: world.ring-roads
+  for (const v of settlements) {
+    const b = v.block;
+    for (let i = b.x - 1; i <= b.x + b.w; i++) { ring(at(i, b.y - 1)); ring(at(i, b.y + b.h)); }
+    for (let j = b.y; j < b.y + b.h; j++) { ring(at(b.x - 1, j)); ring(at(b.x + b.w, j)); }
+  }
+}
+
 /** classic buildRoads: the square is path, a ring road round every block, then (nearest block first) a 2-wide A* road
  *  from each ring to the square. */
 export function buildRoads(G, settlements) {
   const { R, square: SQ, box, inBlock } = G, { at } = R;
   const street = i => { R.add(PATH, G.path, i); R.add(STREET, null, i); };
   for (let j = SQ.y; j < SQ.y + SQ.h; j++) for (let i = SQ.x; i < SQ.x + SQ.w; i++) R.add(PATH, G.path, at(i, j));
-  // parity: world.ring-roads
-  for (const v of settlements) {
-    const b = v.block, ring = i => { street(i); R.add(RING, null, i); };
-    for (let i = b.x - 1; i <= b.x + b.w; i++) { ring(at(i, b.y - 1)); ring(at(i, b.y + b.h)); }
-    for (let j = b.y; j < b.y + b.h; j++) { ring(at(b.x - 1, j)); ring(at(b.x + b.w, j)); }
-  }
+  ringRoads(G, settlements);
   // parity: world.astar-roads-to-square
   const sq = [SQ.x + SQ.w / 2, SQ.y + SQ.h / 2];
   for (const v of [...settlements].sort((a, b) => Math.hypot(a.cx, a.cy) - Math.hypot(b.cx, b.cy))) {

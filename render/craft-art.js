@@ -1,7 +1,8 @@
 // Sprites for the waterside actors (M5): a hull on a berth (token), a tug, a rowboat, a gull; and the crate a carrier holds.
 // Each is the engine prop art (art/props/{vessel,tug,rowboat}.js) drawn once into a small canvas and cached by what changes
 // it (kind, class, heading, oars, night). The 1 px bob is applied by the renderer as an offset, so frames stay few.
-//   createCraftArt({ createCanvas }) -> { frame(actor, { lit }) -> { img, pivot, len? } | null, kinds: Set }
+//   createCraftArt({ createCanvas }) -> { frame(actor, { lit, hl, tints, tag }) -> { img, pivot, len? } | null, kinds: Set }
+//   tints/tag: a tinted skin's mix (skin-tint.js), applied to the frame once; tag keys the frame's cache entry
 //   len: the hull's keel length in tiles (classic px / 16), for a hull the renderer slices per strip (slice.js sliceHull)
 import { createCanvas as rasterCanvas } from './art/raster.js';
 import * as vessel from './art/props/vessel.js';
@@ -9,6 +10,7 @@ import * as tug from './art/props/tug.js';
 import * as rowboat from './art/props/rowboat.js';
 import { hash } from '../engine/index.js';
 import { VESSEL_CLASSES } from './art-classic/engine-art-bridge.js';
+import { tintCanvas } from './skin-tint.js';
 
 /** Actor kinds this module draws. */
 export const CRAFT_KINDS = new Set(['token', 'tug', 'rowboat', 'gull']);
@@ -23,7 +25,9 @@ export const HULL_LEN = Object.freeze({ ...Object.fromEntries(vessel.CLASSES.map
 
 export function createCraftArt({ createCanvas = rasterCanvas } = {}) {
   const memo = new Map();
-  function paint(m, p, lit, key, len) {
+  let tints = null, tag = '';   // the look of the frame being made (frame() sets them)
+  function paint(m, p, lit, key0, len) {
+    const key = tag ? `${key0}|${tag}` : key0;
     let e = memo.get(key);
     if (e) return e;
     const ext = m.extent(p, null);
@@ -32,12 +36,13 @@ export function createCraftArt({ createCanvas = rasterCanvas } = {}) {
     const c = createCanvas(cw, ch), g = c.getContext('2d');
     const fx = PAD - Math.floor(ext[0]), fy = PAD - Math.floor(ext[1]);
     m.draw(g, p, fx, fy, 0.25, !!lit, null);
+    if (tints?.length) tintCanvas(c, tints);
     e = { img: c, pivot: { x: fx, y: fy }, len };
     memo.set(key, e);
     return e;
   }
   function gull(a) {
-    const f = Math.floor((a.frame | 0)) & 1, key = `gull|${(a.face | 0) & 3}|${f}`;
+    const f = Math.floor((a.frame | 0)) & 1, key = `gull|${(a.face | 0) & 3}|${f}`;   // a gull flies over every skin
     let e = memo.get(key);
     if (e) return e;
     const c = createCanvas(11, 7), g = c.getContext('2d');
@@ -51,8 +56,9 @@ export function createCraftArt({ createCanvas = rasterCanvas } = {}) {
   }
   /** hl: the hovered hull, drawn with the highlight outline (classic: the hull under the pointer lights up).
    * @returns {{ img: any, pivot: {x:number,y:number} } | null} */
-  function frame(a, { lit = false, hl = false } = {}) {
+  function frame(a, { lit = false, hl = false, tints: t = null, tag: g = '' } = {}) {
     const h = headOf(a), n = lit ? 1 : 0;
+    tints = t?.length ? t : null; tag = tints ? String(g || '') : '';
     switch (a.kind) {
       case 'token': {
         const cls = a.model === 'brig' || a.model === 'dinghy' ? a.model : 'cutter';

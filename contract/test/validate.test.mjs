@@ -35,8 +35,8 @@ test('a SnapshotView from a newer contract major is a SnapshotError, not relabel
 
 test('contract 1.2: agents[].needsYou is an optional boolean, copied into the view', async () => {
   const { CONTRACT_VERSION, SNAPSHOT_MINOR } = await import('../version.js');
-  assert.equal(SNAPSHOT_MINOR, 2);
-  assert.equal(CONTRACT_VERSION, '1.2.0');
+  assert.equal(SNAPSHOT_MINOR, 3);   // 1.3 added layout
+  assert.equal(CONTRACT_VERSION, '1.3.0');
   const src = { agents: [{ id: 'a', bucket: 'waiting', needsYou: true }, { id: 'b' }] };
   assert.deepEqual(validateSnapshot(src), { ok: true, errors: [] });
   const view = toSnapshotView(src, { now: 0 });
@@ -45,4 +45,16 @@ test('contract 1.2: agents[].needsYou is an optional boolean, copied into the vi
   const bad = validateSnapshot({ agents: [{ id: 'a', needsYou: 'yes' }] });
   assert.equal(bad.ok, false);
   assert.match(bad.errors[0], /^agents\[0\]\.needsYou: expected a boolean/);
+});
+
+test("contract 1.3: layout is 'apart' or 'shared', optional; the view carries it only when it is 'apart'", () => {
+  for (const layout of ['apart', 'shared', undefined, null]) assert.deepEqual(validateSnapshot({ agents: [], layout }), { ok: true, errors: [] }, String(layout));
+  for (const layout of ['islands', 1, true]) {
+    const r = validateSnapshot({ agents: [], layout });
+    assert.equal(r.ok, false);
+    assert.match(r.errors[0], /^layout: expected 'apart' or 'shared'/);
+  }
+  assert.equal(toSnapshotView({ agents: [], layout: 'apart' }, { now: 0 }).layout, 'apart');
+  assert.equal('layout' in toSnapshotView({ agents: [], layout: 'shared' }, { now: 0 }), false);
+  assert.equal('layout' in toSnapshotView({ agents: [] }, { now: 0 }), false);
 });

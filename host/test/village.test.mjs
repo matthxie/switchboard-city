@@ -245,3 +245,75 @@ test("the OS reduced-motion setting applies at once, as in Agentville's engine (
   assert.notDeepEqual(at(), cam0, 'the pan to the agent is instant, not a tween');
   v.destroy();
 });
+
+test('options.fps and setFps: the host caps the ambient frame rate; bad values keep the default', () => {
+  const fpsOf = opts => { const { v } = mount(opts); const f = v.debug().fps; v.destroy(); return f; };
+  assert.equal(fpsOf({}), 8, 'default: 8 fps, as Agentville');
+  assert.equal(fpsOf({ fps: 4 }), 4);
+  assert.equal(fpsOf({ fps: 0 }), 0, '0: frames only on a change');
+  assert.equal(fpsOf({ fps: 'x' }), 8);
+  assert.equal(fpsOf({ fps: 120 }), 60);
+  const { v } = mount({ fps: 0 });
+  v.setFps(2);
+  assert.equal(v.debug().fps, 2);
+  v.destroy();
+  v.setFps(5);   // after destroy: no frame, no throw
+});
+
+test('describe: the drawn scene as plain JSON (projects, agents, labels, badges, camera, loop)', () => {
+  const { v, dom } = mount();
+  assert.deepEqual(v.describe().projects, [], 'nothing built yet');
+  v.update(snap({ agents: [...agents(2), { id: 'n1', name: 'needs-1', project: 'alpha-service', bucket: 'waiting', needsYou: true }] }));
+  dom.flush();
+  const d = v.describe();
+  assert.equal(d.v, 1);
+  assert.equal(d.layout, 'shared');
+  assert.equal(d.snapshotAt, NOW);
+  assert.deepEqual(d.projects.map(p => p.name), ['alpha-service']);
+  assert.ok(d.projects[0].tiles.w > 0 && d.projects[0].rect.w > 0);
+  assert.equal(d.projects[0].label, null, 'no label: the sign shows the name');
+  assert.equal(d.projects[0].prs, 0, 'no ships');
+  assert.deepEqual(d.agents.map(a => [a.id, a.needsYou]), [['a0', false], ['a1', false], ['n1', true]]);
+  assert.equal(d.loop.engine, 'ready');
+  assert.equal(d.loop.fps, 8);
+  assert.deepEqual(JSON.parse(JSON.stringify(d)), d, 'serialisable');
+  v.destroy();
+});
+
+test('describe: each project has its label (contract 1.3) and the number of its PRs drawn as ships at its own jetty', () => {
+  const { v, dom } = mount();
+  const crew = (p, n) => agents(n, p).map(a => ({ ...a, id: `${p}-${a.id}` }));
+  v.update(snap({
+    layout: 'apart', agents: [...crew('ana', 2), ...crew('ben', 3), ...crew('cy', 2)],
+    projects: [{ name: 'ana' }, { name: 'ben', label: 'Ben Rock' }, { name: 'cy', label: 'Cy\nsecond line' }],
+    dock: { loading: [7, 8].map(id => ({ id, agentId: 'ben-a0' })).concat([1, 2, 3, 4, 5].map(id => ({ id, agentId: 'cy-a1' }))),
+      sailed: [{ id: 9, agentId: 'cy-a0' }] },
+  }));
+  dom.flush();
+  const d = v.describe();
+  assert.equal(d.layout, 'apart');
+  const by = Object.fromEntries(d.projects.map(p => [p.name, [p.label, p.prs]]));
+  assert.deepEqual(by, { ana: [null, 0], ben: ['Ben Rock', 2], cy: ['Cy', 5] }, 'a merged PR is not a ship');
+  assert.deepEqual(JSON.parse(JSON.stringify(d)), d, 'serialisable');
+  v.destroy();
+});
+
+test("options.memory and release(): the renderer takes the budgets; release() drops its caches and the next frame draws again", () => {
+  const { v, dom } = mount({ memory: 'low' });
+  v.release();   // before the first build: no renderer yet, nothing to drop
+  assert.equal(v.describe().loop.released, 0);
+  v.update(snap());
+  dom.flush();
+  assert.equal(v.debug().sprites.mapStore, null, "'low' opens no Map tile store");
+  const frames = v.describe().loop.frames;
+  v.setActive(false);
+  v.release();
+  assert.equal(v.describe().loop.released, 1);
+  assert.equal(v.debug().sprites.entries, 0, 'the sprite cache is empty');
+  v.setActive(true);
+  dom.flush();
+  assert.ok(v.describe().loop.frames > frames, 'shown again: it draws');
+  v.destroy();
+  v.release();   // after destroy: nothing
+  assert.equal(v.describe().loop.released, 1);
+});

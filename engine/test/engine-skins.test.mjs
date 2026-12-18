@@ -70,3 +70,32 @@ test('skinFor: a project draws with its own world skin only when that world shar
   assert.equal(worldSkin('agentville.dusk'), dusk.skin);
   assert.equal(worldSkin('acme.nowhere'), null);
 });
+
+test('skinTints: the tints a skin applied along extends, root first; worldTints for the renderer', async () => {
+  const { worldTints } = await import('../index.js');
+  assert.deepEqual(resolveMod('agentville.fantasy').skinTints, [], 'a root skin applies no tint');
+  assert.deepEqual(resolveMod('agentville.dusk').skinTints, [{ toward: '#3a3466', amount: 0.4 }]);
+  assert.deepEqual(worldTints('agentville.frost'), [{ toward: '#dbe7f0', amount: 0.45 }]);
+  assert.deepEqual(worldTints('no.such.world'), []);
+  assert.deepEqual(worldTints('agentville.base'), [], 'a world without a skin has none');
+});
+
+test('per-island skins: each island file world reaches its own village (skinWorld), the others keep the page skin', async () => {
+  await import('../../tools/test-support/ensure-mods-index.mjs');
+  const fs = await import('node:fs');
+  const { toWorldInput } = await import('../index.js');
+  const { buildWorld } = await import('../world/build.js');
+  const adapters = (await import('../../adapters/index.js')).default;
+  const data = JSON.parse(fs.readFileSync(new URL('../../adapters/switchboard/fixtures/islands/islands-skins.json', import.meta.url), 'utf8'));
+  const view = adapters.switchboard.toSnapshot(data, { now: data.now, islands: true });
+  const { input, serverId } = toWorldInput(view, { seed: 1, salt: 'skins' });
+  const w = buildWorld(input, { seed: 1, blocks: {}, lots: {} }, { mod: resolveMod('agentville.fantasy'), now: data.now, seed: 1, serverId });
+  const by = Object.fromEntries(w.villages.map(v => [v.name, v]));
+  assert.equal(by.ana.skinWorld, undefined, 'fantasy on a fantasy page: the page skin');
+  assert.equal(by.ben.skinWorld, 'agentville.dusk');
+  assert.equal(by.cal.skinWorld, 'agentville.frost');
+  // the style of each island is made with its own skin: the dusk and frost roofs are their skins' colours
+  const roofs = v => JSON.stringify(v.style.roof ?? v.style.pal?.roof ?? v.style);
+  assert.notEqual(roofs(by.ben), roofs(by.cal));
+  for (const v of w.villages) assert.ok(v.area, `${v.name}: an area (the skin covers it)`);
+});

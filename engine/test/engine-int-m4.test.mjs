@@ -55,6 +55,9 @@ test('[loop.fps-8-on-demand] 8 fps while animating, rAF for a tween or streaming
   assert.equal(nextFrame({ streaming: true, animating: true }), 'raf');
   assert.equal(nextFrame({}), null, 'on demand');
   assert.equal(nextFrame({ active: false, animating: true, tweening: true }), null, 'hidden: no frames');
+  assert.equal(nextFrame({ animating: true, fps: 4 }), 250, 'a host cap');
+  assert.equal(nextFrame({ animating: true, fps: 0 }), null, 'fps 0: on demand only');
+  assert.equal(nextFrame({ tweening: true, fps: 0 }), 'raf', 'a camera tween still runs at fps 0');
 });
 
 test('[night.amount-by-local-time] 20:00-06:00 full, ramps 18-20 and 06-08, day 0', () => {

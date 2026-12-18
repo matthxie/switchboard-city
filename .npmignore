@@ -10,3 +10,5 @@ test/
 !/adapters/_template/test/
 !/overlays/_template/test/
 /compat/*.test.mjs
+# The macOS app is built from the repo, not installed from npm.
+/apps/

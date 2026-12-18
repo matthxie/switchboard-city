@@ -2,6 +2,126 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.4
+
+Additive and off by default: a snapshot without the new field builds and draws as before (every existing golden is
+unchanged), except that a project in a tinted skin now tints all of its art (golden `two-skins`, below).
+
+- Snapshot contract 1.3.0 (`SNAPSHOT_MINOR` 3), additive: optional top-level `layout`, `'apart'` or `'shared'` (the
+  default). With `'apart'` every project gets an area of its own, with open ground between areas, instead of a block
+  round the shared square. The view carries `layout: 'apart'` only when it is set; a 1.2 snapshot has no `layout` in its
+  view or its WorldInput. Compat: `compat/layout-apart.test.mjs` (every frozen fixture builds the same with no layout
+  and with `'shared'`), `compat/skins.test.mjs` (version).
+- Engine: the separate layout (`engine/world/apart.js`). Placement is seeded by the project name: a newcomer takes
+  the free centre nearest the origin on a 2-tile lattice, ties broken by its name, newcomers in name order. A project
+  keeps its centre once it has one (stored with its block), so nobody moves when another project joins or leaves; a
+  project that leaves holds its area for `reserveMs` and comes back to it. An area is the block plus a reach that grows
+  with the project's homes (4 to 7 tiles), each side 26 to 60 tiles, with 4 tiles between areas
+  (`mod.rules.layout.apart` may change these). There is no shared square: it is a zero rect. Mod API (additive, no
+  `API_VERSION` change): `WorldInput.layout`, `LayoutInput.apart` and each settlement's `area`.
+- agentville.fantasy: with `LayoutInput.apart` each project is an island: its own land with a shore, its ring road,
+  trees, and a jetty (new venue kind `jetty`: a plank pier, two bollards and a skiff) in a cove south of the town,
+  with sea between the islands. No roads between islands, no shared harbour or square. The grid is the islands plus
+  8 tiles of sea (3 engineers: 74x76 tiles against 84x93 for the shared town; 8 engineers: 124x111 against
+  110x113), and the wave glints are thinned so an archipelago has about as many as the shared town.
+- Switchboard adapter 0.5.0: `toSnapshot(input, { islands: true })` sets `layout: 'apart'`, so every engineer is an
+  island of their own. Default off: the roster draws as before.
+- Host: switching `layout` rebuilds the world (it is part of the rebuild signature).
+- Visual: new scenes `switchboard-islands-1`, `-3`, `-8` and `-join` (the 3-engineer roster plus one) from
+  `adapters/switchboard/fixtures/islands/` (fake handles). Darwin goldens rendered; the Linux goldens are copies of
+  them, as the earlier Linux goldens matched macOS pixel for pixel. Tests: `engine/test/engine-apart.test.mjs`
+  (determinism, join and leave stability, size caps, one island per project).
+- Host: `village.describe()` returns what the last frame drew as plain JSON (projects with tile and screen bounds,
+  agents with `needsYou` and sprite rects, labels, badges, camera, loop state), for hosts and agents that check a
+  village without screen capture. Computed only when called. Test: `host/test/village.test.mjs`.
+- Snapshot contract 1.3 (no new minor: 1.3 is unreleased), additive: optional `projects[].label`, the text of a
+  project's sign in place of its name. Display only: `name` stays the key and world hooks never see it (WorldInput is
+  unchanged). The view keeps its first line, whitespace collapsed, at most 40 characters, and has no `label` key without
+  one. Compat: `compat/project-label.test.mjs` (every frozen fixture has the same view and WorldInput; a label changes
+  neither the WorldInput nor the world).
+- Engine (mod API, additive, no `API_VERSION` change): a `VenueSite` may name an `owner` (a project key); that venue then
+  berths only the owner's PRs, and `world.venues[id].owner` carries it. A `VenueDef` may list `takes: [kind]`, other
+  venue kinds whose PRs it also berths. Test: `engine/test/mod-venue.test.mjs`.
+- agentville.fantasy: each island's jetty has 6 berths (one along the pier, five at anchor in the open water south of the
+  island), `takes: ['harbour']`, and its site's `owner` is the island's project. So an open PR that would be a ship at
+  the harbour is a ship at its own island's jetty in the separate layout. The ships are the harbour's ships (moored,
+  bobbing, sailing away when the PR merges); the jetty adds no tug, boats or gulls and nothing to the static layer.
+- Switchboard adapter 0.6.0: `input.islands` (`{ [engineerHandle]: { name?, world? } }`, from the island files): `name`
+  becomes `project.label`, `world` the island's look (`worlds[engineer]` still wins, then `islands[engineer].world`,
+  then `session.world`). `input.prs` (`{ [engineerHandle]: [{ id, title?, state?: 'open'|'merged' }] }`): the first 6
+  open PRs per engineer become `dock.loading` entries (ships at that engineer's jetty), merged ones `dock.sailed` (not
+  drawn). Titles are dropped. A PR that cannot be drawn is skipped with an `onWarning` message. Without `prs` the dock
+  stays empty, as before. Test: `adapters/switchboard/test/islands-prs.test.mjs`.
+- Render and host: a village sign shows its project's `label` when it has one. `village.describe()` gives each project
+  `label` (or null) and `prs`, the number of its PRs drawn as ships (they hold a berth this poll).
+- Island files: `islands/<handle>.json` (`{ v: 1, handle, github?, name?, world?, decor?: [] }`), one per engineer, seeded
+  for don, matt and qin. `islands/schema.js` holds the rules (pure, for apps too: `validateIsland`, `islandsInput`);
+  `npm run check` checks every file and its CODEOWNERS line (`tools/islands.mjs`); `npm run new -- island <handle>
+  [--github <login>]` writes a file and its CODEOWNERS line. `.github/CODEOWNERS`: `/islands/` for the maintainers, then
+  one line per file that adds its engineer. Test: `tools/test/islands.test.mjs`.
+- Visual: new scene `switchboard-islands-ships` (`adapters/switchboard/fixtures/islands/islands-ships.json`: 3 islands
+  with 0, 2 and 5 ships). Darwin goldens rendered; the Linux goldens are copies of them, as for the other island scenes.
+  Every other golden is unchanged.
+- Separate layout, a natural archipelago (engine `world/apart.js`, agentville.fantasy `layout/islands.js`). Placement:
+  a newcomer looks along 24 rays from the middle of the areas already taken, at angles and with an extra gap (0 to
+  `spread` tiles) drawn from its name, takes the first free centre on each ray, and of those the nearest (plus 0.5 per
+  tile it widens the cluster's box, plus a jitter from its name). So islands form a loose round cluster with uneven gaps
+  and offsets, not a lattice. Stability is as before: a placed area is stored and never moves when another project joins
+  or leaves; only the newcomer looks. Defaults now `reach` 5 to 8 (room for the coast), `gap` 3, new `spread` 1
+  (`mod.rules.layout.apart.spread`, additive, no `API_VERSION` change). The coast: past the ring road the land reaches a
+  share of the room to the area's edge that four slow waves round the island (seeded by the name) and a fine noise vary,
+  so each island has headlands and bays, at least 1.5 tiles of beach and both banks of its jetty's cove. Sandbars:
+  islets of 1 to 2 tiles' radius, one at most per 7x7 cell (a draw from the cell), in water 4 to 10 tiles from an
+  island and out of each jetty's lane; static ground only (no objects, no animation; wave glints stay about as many).
+  The sea margin is 6 tiles. Grids (tiles, 3 / 8 / 20 engineers of the visual fixtures): 76x75 / 124x125 / 183x184,
+  against 74x76 / 124x111 / 172x175 before (+1%, +13%, +12% in area). Tests: `engine/test/engine-apart.test.mjs`
+  (a 3-cluster is a triangle, uneven gaps, the size caps, an uneven coast, islets small, clear of the islands and
+  independent of the input order; the join and leave tests unchanged).
+- Skins per island follow everything (docs/skins.md "A skin per project"). Found: the island's ground took its skin only
+  inside the block (beach, meadow and the ring road's edge kept the page skin), and every sprite without a style
+  (trees, bushes, props, the jetty, skiff and bollards, ships) and the fixed colours of building art (a windmill's stone
+  and sails, barns, granaries) were the page world's on every island, cached under one key. Fixed: the resolved world
+  keeps its skin's tints (`skinTints`; `worldTints(id)` from `engine/index.js`); the ground paints every land tile of an
+  area with that project's skin and mixes the engine-reserved ground colours through its tints; the renderer rasters a
+  project's sprites from its style with the tints taken out and mixes each pixel through them once per sprite build
+  (`render/skin-tint.js`; the tint joins the sprite key), and does the same for its ships (`render/craft-art.js`) and
+  windmill sails. A page world with a tint now tints all its art too. Stay page-wide: `sea`, `light` (one veil over the
+  map), the islets, and `events` effect colours (the host passes the page skin to the events hook; `host/village.js`
+  would need to pass one per project). `agentville.base` cannot be an island skin on a fantasy page (another
+  `skinRoot`: other terrain codes and look code); it falls back to the page skin, as before. A skin without a `tint`
+  changes only what its keys colour.
+- New skin-only world `agentville.frost` (a pale winter tint), the third look for the skins scene. Test:
+  `worlds/agentville.frost/test/skin.test.mjs`.
+- Visual: new scenes `switchboard-islands-20` (`islands-20.json`, 20 fake handles) and `switchboard-islands-skins`
+  (`islands-skins.json`: fantasy, dusk and frost islands, two ships each). Goldens changed on purpose: every
+  `switchboard-islands-*` (new placement, coast and sandbars) and `two-skins` (the dusk block's trees, props and fixed
+  building colours now take its tint). Linux goldens are copies of the darwin ones, as before (they matched pixel for
+  pixel). Every other golden is unchanged.
+- Host and render, additive: `createVillage(host, { memory })` sets the render cache budgets (`render/memory.js`):
+  `'low'` (sprite cache 16 MB, ground bakes 8 MB per class, Map tile pages 8 MB, 2 actor-atlas pages, no idle prefetch,
+  no Map tiles stored in IndexedDB) or an object of `spriteMB`, `groundMB`, `tileMB`, `atlasPages`, `prefetch`,
+  `tileStore` (with `preset: 'low'` to start from low). No option: the old budgets, the same pixels.
+  `village.release()` drops the render caches and kept layers now and frees the ground, Map tile and atlas canvases at
+  once (0 x 0: a hidden WebKit page runs no GC, so dropped canvases otherwise stay); the next frame builds them again.
+  `describe().loop.released` counts the calls. Tests: `render/test/render-memory.test.mjs`, `host/test/village.test.mjs`.
+- macOS app: `memory: 'low'`; every 2D canvas CPU-backed (at Map zoom the GPU process went from 13-100% CPU to about
+  5%); 4 fps while the window is key, 0 (draw on a change only) while it shows but another app is active
+  (`FPSBackground`); after 30 s hidden the page drops its caches (`ReleaseAfterS`), after 10 minutes the web view goes
+  as on close and comes back when the window shows (`UnloadAfterS`); `scity do minimize | deminimize`; `scity scene`
+  has a `caches` block.
+- agentville.fantasy: `SEA_GAP` (5 tiles) and `SEA_GAP_SPREAD` (2) in `rules.js` set the open sea between islands
+  (`rules.layout.apart.gap` and `.spread`), so each island reads as its own; tune the archipelago's spacing there.
+
+## 0.1.3
+
+Additive host option. Hosts that do not pass it see no change.
+
+- Host: `options.fps` caps the ambient animation (0 to 60, default 8, the old fixed rate). `fps: 0` stops the
+  ambient frames, so a still village draws only on a change (snapshot, camera, input, sprites loading).
+  `village.setFps(n)` changes it at run time; `debug().fps` reports it. Camera tweens still run at the display rate.
+  `render` exports `FPS` and `nextFrame` takes an optional `fps`. Tests: `host/test/village.test.mjs`,
+  `engine/test/engine-int-m4.test.mjs`.
+
 ## 0.1.2
 
 Fixes from a review. Hosts that pinned 0.1.1 see no change in layout or drawing, except an agent with the new

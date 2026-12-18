@@ -5,6 +5,7 @@
 //                                             the cache's), else queue and return null
 //     pump(budgetMs) -> number                build queued items within budgetMs (by the injected clock); returns builds done
 //     cancel() -> number                      drop the queue (the view no longer needs it: Map zoom draws no sprite)
+//     clear()                                 drop every entry and the queue (release while hidden)
 //     trim() -> number                        evict down to maxBytes now (stale, then prefetched); returns how many went
 //     prefetch(key, make) -> 'hit' | 'built' | 'full' | 'failed'
 //                                             build a sprite the view does not show yet (idle time: the next zoom step,
@@ -178,6 +179,9 @@ export class SpriteCache {
     this.winStart = -Infinity; // a new frame window starts after the pump
     return done;
   }
+
+  /** Drop every entry and queued build (a host releasing memory while hidden); the counters stay. */
+  clear() { this.map.clear(); this.queue.clear(); this.bytes = 0; }
 
   /** Drop every queued build (nothing is cached for them; a later get() queues them again). Returns how many. */
   cancel() {

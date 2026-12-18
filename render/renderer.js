@@ -28,12 +28,14 @@ import * as EVFX from './event-fx.js';
 import * as MAPTILES from './map-tiles.js';
 import * as TILESTORE from './map-tile-store.js';
 import * as ATLAS from './actor-atlas.js';
+import { memoryBudget } from './memory.js';
 import { styleKeyFor } from './art/style-key.js';
 import * as CRAFT from './craft-art.js';
 import { venueOutlines } from './venue-outline.js';
 import { anchors as lampAnchors } from './art/props/lighthouse.js';
 import { DECK as PLANK_TOP } from './art/props/pier.js';
-import { hash } from '../engine/index.js';
+import { hash, worldTints } from '../engine/index.js';
+import * as TINT from './skin-tint.js';
 import { CARRIER_KIND } from '../contract/index.js';
 const DEFAULTS = {
   sortKey: DEPTH.sortKey, LAYER: DEPTH.LAYER, mergeSorted: DEPTH.mergeSorted, feetKey: DEPTH.feetKey, chunkOf: DEPTH.chunkOf,
@@ -103,10 +105,12 @@ function upscale(r) {
   return { ...r, img: c, bounds, pivot: P(r.pivot), anchors, classic: true, scaled: k };
 }
 
-export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {} } = {}) {
+export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}, memory } = {}) {
+  // cache caps and build-ahead (memory.js): undefined keeps the defaults, 'low' or an object lowers them
+  const M = memoryBudget(memory);
   const D = { ...DEFAULTS, ...(deps || {}) };
   const g = gfx || D.createGfx(canvas);
-  const cache = deps?.cache || new D.SpriteCache({ maxBytes: SPRITE_CACHE_BYTES, budgetMs: FRAME_RASTER_MS });
+  const cache = deps?.cache || new D.SpriteCache({ maxBytes: Math.round(M.spriteMB * 1048576), budgetMs: FRAME_RASTER_MS });
   const LAYER = D.LAYER || { GROUND_PROP: 0, OBJECT: 1, ACTOR: 2, CARRIED: 3, EFFECT: 4 };
   const view_ = o => (D.artView ? D.artView(o) : o);
   const F = D.FLAGS || {};
@@ -118,7 +122,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   const craftArt = D.createCraftArt ? D.createCraftArt() : null;
   // One ground chunk cache for the renderer's lifetime: keys are content hashes (ground.js), so a rebuilt world reuses
   // every chunk whose tiles did not change. Its presence opts the ground into the budgeted path (bakes per frame, baked Map LOD).
-  const groundCache = deps?.groundCache ?? D.createGroundCache?.() ?? null;
+  const groundCache = deps?.groundCache ?? (M.ground ? D.createGroundCache?.(M.ground) : D.createGroundCache?.()) ?? null;
   let artFailed = false, groundPending = 0, world = null, ground = null, lighting = null, xray = null, artReady = !D.loadClassicArt || !!(deps?.rasterize && !deps?.loadClassicArt), artLoading = null;
   // Slices depend on the object's position as well as its sprite, so they cannot live on the shared SpriteEntry
   // (one entry serves every cottage with the same look). Cache them per object id, valid while the object's slice inputs
@@ -168,7 +172,9 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
         if (obj.kind === 'decal') return { ...EMPTY };
         const p = placeholderOf(obj); return { ...p, failed: true };
       }
-      return r.classic === true && !deps?.rasterize ? upscale(r) : r;
+      const out = r.classic === true && !deps?.rasterize ? upscale(r) : r, look = lookOf(obj);
+      if (look.tints.length) TINT.tintCanvas(out.img, look.tints);
+      return out;
     };
   }
   const keys = new Map(); // obj.id -> sprite key, per world (keys are rebuilt by setWorld)
@@ -181,10 +187,49 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   // style.accent) and in the sprite key, so each village's banners and trims wear its own colour.
   let accents = new Map();
   const accentOf = obj => (obj?.project != null ? accents.get(obj.project) ?? null : null);
+  // A tinted skin (skin-tint.js): the project's own, else the page world's. Every sprite on its ground is rastered from
+  // its style with the tints taken out and then mixed pixel by pixel, so the art's own colours follow the skin too.
+  // { tints, tag } per object: by its project, else the project that owns its venue, else the area it stands in.
+  let looks = new Map(), lookAreas = [], pageLook = null;
+  const NO_LOOK = { tints: [], tag: '' };
+  const lookOfProject = name => (name != null ? looks.get(name) : null) ?? pageLook ?? NO_LOOK;
+  const tintMemo = new Map();   // obj.id -> look
+  function lookOf(obj) {
+    if (!obj) return NO_LOOK;
+    let l = tintMemo.get(obj.id);
+    if (l) return l;
+    const owner = obj.project ?? (obj.data?.venue != null ? world?.venues?.[obj.data.venue]?.owner : null);
+    if (owner != null && looks.has(owner)) l = looks.get(owner);
+    else { const a = lookAreas.find(r => obj.tx >= r.x && obj.tx < r.x1 && obj.ty >= r.y && obj.ty < r.y1); l = a ? a.look : lookOfProject(owner); }
+    if (obj.id != null) tintMemo.set(obj.id, l);
+    return l;
+  }
+  function setLooks(w) {
+    tintMemo.clear(); looks = new Map(); lookAreas = [];
+    const pt = mod?.skinTints ?? [];
+    pageLook = pt.length ? { tints: pt, tag: TINT.tintTag(pt) } : NO_LOOK;
+    for (const v of w?.villages || []) {
+      const t = v?.skinWorld ? worldTints(v.skinWorld) : null, look = t ? (t.length ? { tints: t, tag: TINT.tintTag(t) } : NO_LOOK) : pageLook;
+      if (look === pageLook) continue;
+      looks.set(v.name, look);
+      const r = v.area ?? v.block;
+      if (r) lookAreas.push({ x: r.x, y: r.y, x1: r.x + r.w, y1: r.y + r.h, look });
+    }
+  }
+  const untinted = new WeakMap();   // style object -> Map(tag -> the style with the tints taken out)
+  function untintOf(base, look) {
+    if (!look.tints.length) return base;
+    if (!base || typeof base !== 'object') return base;
+    let m = untinted.get(base);
+    if (!m) untinted.set(base, m = new Map());
+    let u = m.get(look.tag);
+    if (!u) m.set(look.tag, u = TINT.untintStyle(base, look.tints));
+    return u;
+  }
   function styleOf(obj) {
     if (!styled(obj)) return null;
     const m = mod?.styles?.[obj.styleKey];
-    const base = m && typeof m === 'object' ? m : styles.get(obj.project) ?? (deps?.rasterize ? obj.styleKey : null);
+    const base = untintOf(m && typeof m === 'object' ? m : styles.get(obj.project) ?? (deps?.rasterize ? obj.styleKey : null), lookOf(obj));
     const acc = accentOf(obj);
     return acc && base && typeof base === 'object' ? { ...base, accent: acc } : acc && !base ? { accent: acc } : base;
   }
@@ -192,11 +237,12 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   // re-rastered exactly when something it draws changes (a neighbour-rule recolour, a tier change), never otherwise.
   const styleReads = Array.isArray(mod?.rules?.styleReads) ? mod.rules.styleReads : null;
   function styleKey(obj) {
-    if (!styled(obj)) return null;
+    const tag = lookOf(obj).tag, k = tag ? `~t:${tag}` : '';   // spriteKey has no look field: it rides on the style key
+    if (!styled(obj)) return k || null;
     const st = styleReads && D.styleKeyFor ? styleOf(obj) : null;
-    if (st && typeof st === 'object') return `${obj.styleKey}~${D.styleKeyFor(st, styleReads)}`;
+    if (st && typeof st === 'object') return `${obj.styleKey}~${D.styleKeyFor(st, styleReads)}${k}`;
     const acc = accentOf(obj);   // spriteKey has no accent field: it rides on the style key
-    return acc ? `${obj.styleKey}~${acc}` : obj.styleKey;
+    return (acc ? `${obj.styleKey}~${acc}` : obj.styleKey) + k;
   }
   // parity: bld.lit-windows-night
   // Classic (world.js): every building but a PR site is drawn with its windows lit once night passes 0.5. The sprite key
@@ -302,6 +348,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     }
     actorArt?.load?.();
     world = w; chunks = new Map(); worldSeq++;
+    setLooks(w);
     accents = D.accentsOf ? D.accentsOf(w) : new Map();
     edges = D.accentEdges ? D.accentEdges(w, accents) : [];
     edgesSig = MAPTILES.sigHash(JSON.stringify(edges));
@@ -356,7 +403,12 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   // People and critters: the classic character sheets as engine-scale stickers (actor-art.js); carts: the engine's cart
   // prop; anything else (or before the sheets load): a small cached placeholder box.
   function actorSprite(a, x, y, hl = false) {
-    if (craftArt && CRAFT.CRAFT_KINDS.has(a.kind)) { const c = craftArt.frame(a, { lit: dark, hl }); if (c) return c; }
+    if (craftArt && CRAFT.CRAFT_KINDS.has(a.kind)) {
+      // a hull wears the look of the project whose venue it lies at (a jetty's owner), else the page world's
+      const look = lookOfProject(a.venue != null ? world?.venues?.[a.venue]?.owner : null);
+      const c = craftArt.frame(a, { lit: dark, hl, tints: look.tints, tag: look.tag });
+      if (c) return c;
+    }
     // a carrier wears the look of the agent it works for, else a townsperson look by its own seed
     const who = a.kind === CARRIER_KIND ? carrierLook(a) : a;
     const f = actorArt?.frame?.(who, { selected: hasFlag(a, 'SELECTED') || !!a.selected });
@@ -753,11 +805,11 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   let mapKey = null, lastMap = null, edgesSig = '', tileG = null, tileCv = null;
   // canvases for the tiles: deps.createCanvas (tests), else the raster's factory
   const canvasOf = (w, h) => { try { return (D.createCanvas ?? RASTER.createCanvas)(w, h); } catch { return null; } };
-  const mapTiles = D.createMapTiles ? D.createMapTiles({ createCanvas: canvasOf }) : null;
+  const mapTiles = D.createMapTiles ? D.createMapTiles({ createCanvas: canvasOf, maxBytes: Math.round(M.tileMB * 1048576) }) : null;
   // baked tiles kept across sessions (map-tile-store.js): null with no IndexedDB (node tests) or on a dev page
-  const tileStore = mapTiles && D.createTileStore ? D.createTileStore() : null;
+  const tileStore = mapTiles && M.tileStore && D.createTileStore ? D.createTileStore() : null;
   // Map zoom's actor frames, pre-scaled to the device scale (actor-atlas.js); debugNoAtlas: the direct draw (A/B)
-  const atlas = D.createActorAtlas ? D.createActorAtlas({ createCanvas: canvasOf }) : null;
+  const atlas = D.createActorAtlas ? D.createActorAtlas({ createCanvas: canvasOf, maxPages: M.atlasPages }) : null;
   let slotScale = 1, debugNoAtlas = false;
   const tileSigs = new Map();   // tile key -> signature, for the current world and lit state (mapSigAt)
   let mapSigAt = null;
@@ -1149,6 +1201,14 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   // Classic ambient.js overlay(): the windmill's four lattice sails turn round the hub anchor, the smithy's forge mouth
   // flickers at its door. Drawn per frame over the (static) building sprite, at engine scale (classic 0.8 px x 1.25).
   let frameStill = false;
+  // the sails' colours, mixed once per look (a tinted skin's sails match its sprites)
+  const SAILS = { ink: '#140f1c', cloth: 'rgba(236,222,186,0.92)', spar: 'rgba(122,82,48,0.9)', hub: '#c98a4a' };
+  const sailMemo = new Map([['', SAILS]]);
+  const sailColours = look => {
+    let c = sailMemo.get(look.tag);
+    if (!c) sailMemo.set(look.tag, c = Object.fromEntries(Object.entries(SAILS).map(([k, v]) => [k, TINT.tintColour(v, look.tints)])));
+    return c;
+  };
   function animParts(objs, t, fade) {
     for (const o of objs) {
       if (o.kind !== 'building' || (o.model !== 'windmill' && o.model !== 'smithy') || fade.has(o.id)) continue;
@@ -1156,16 +1216,16 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       if (!e?.pivot) continue;
       const n = toScreen(o.tx, o.ty), ox = n.sx - e.pivot.x, oy = n.sy - e.pivot.y;
       if (o.model === 'windmill' && e.anchors?.hub) {
-        const hx = ox + e.anchors.hub.x, hy = oy + e.anchors.hub.y, a0 = frameStill ? 0.5 : t * 0.45, L = 32, ink = '#140f1c';
+        const hx = ox + e.anchors.hub.x, hy = oy + e.anchors.hub.y, a0 = frameStill ? 0.5 : t * 0.45, L = 32, C = sailColours(lookOf(o));
         for (let i = 0; i < 4; i++) {
           const a = a0 + i * Math.PI / 2, ca = Math.cos(a), sa = Math.sin(a);
           const pt = (r, q) => { const u = ca * r - sa * q, w = sa * r + ca * q; return [hx + u * 0.8, hy + u * 0.4 - w]; };
           const p0 = pt(2, 0), p1 = pt(L, 0);
-          g.poly([p0, p1, [p1[0], p1[1] + 2], [p0[0], p0[1] + 2]], ink);
-          g.poly([pt(9, 1), pt(L, 1), pt(L, 8), pt(9, 8)], 'rgba(236,222,186,0.92)');
-          g.poly([pt(9, 4), pt(L, 4), pt(L, 5), pt(9, 5)], 'rgba(122,82,48,0.9)');
+          g.poly([p0, p1, [p1[0], p1[1] + 2], [p0[0], p0[1] + 2]], C.ink);
+          g.poly([pt(9, 1), pt(L, 1), pt(L, 8), pt(9, 8)], C.cloth);
+          g.poly([pt(9, 4), pt(L, 4), pt(L, 5), pt(9, 5)], C.spar);
         }
-        g.rect(Math.round(hx) - 2, Math.round(hy) - 2, 5, 5, ink); g.rect(Math.round(hx) - 1, Math.round(hy) - 1, 3, 3, '#c98a4a');
+        g.rect(Math.round(hx) - 2, Math.round(hy) - 2, 5, 5, C.ink); g.rect(Math.round(hx) - 1, Math.round(hy) - 1, 3, 3, C.hub);
       } else if (o.model === 'smithy') {
         const d = e.anchors?.glow ?? e.anchors?.door;
         if (!d) continue;
@@ -1187,6 +1247,19 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   function setKeep(on) { keepOn = !!on; layerKey = null; mapKey = null; }
   /** Debug: false draws Map zoom's actors from their own frames (no actor atlas), true (default) from the atlas. */
   function setAtlas(on) { debugNoAtlas = !on; }
+  /**
+   * Drop every cache and kept layer: the sprites and their slices, the ground bakes, the Map tiles and atlas pages, and
+   * the gfx's kept layers. The world stays; the next frame builds what it shows again (as after a world change). The host
+   * calls it (village.release) when its view has been hidden a while.
+   */
+  function release() {
+    g.dropLayers?.();
+    layerKey = null; mapKey = null; stat = null; lastCamKey = null; lastMap = null; pre = null; lastTown = null;
+    sliceCache.clear();
+    for (const c of chunks.values()) { c.built = false; c.list = []; c.pending = new Map(); }
+    cache.clear?.(); groundCache?.release?.(); mapTiles?.release?.(); atlas?.release?.();
+    tileCv = null; tileG = null; visPending = 0;
+  }
   /** Build queued sprites for up to `ms` outside a frame; returns how many were built (the caller redraws if any). */
   /** Between frames: the view's queued sprites, then its flat ground chunks. Returns how many were built (> 0: draw). */
   function rasterIdle(ms = 8) {
@@ -1257,6 +1330,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   }
   /** True while the view has prefetch work left (the host keeps asking for idle time). */
   function wantsPrefetch() {
+    if (!M.prefetch) return false;
     if (lastMap) return artReady && !groundPending && !(cache.stats?.().queued > 0) && ringLeft(lastMap);
     return !!pre && !pre.done && artReady && !visPending && !groundPending && !(cache.stats?.().queued > 0);
   }
@@ -1317,5 +1391,5 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     if (!more && v.groundDone) v.done = true;
     return { built, baked, more };
   }
-  return { setWorld, draw, stats, setKeep, setAtlas, rasterIdle, prefetchIdle, wantsPrefetch, entryOf, noteSeen: ids => actorArt?.noteSeen?.(ids), accents: () => accents };
+  return { setWorld, draw, stats, setKeep, setAtlas, release, memory: M, rasterIdle, prefetchIdle, wantsPrefetch, entryOf, noteSeen: ids => actorArt?.noteSeen?.(ids), accents: () => accents };
 }
