@@ -24,6 +24,8 @@ depend on it through a git tag.
 | `tools/` | maintainers | tests runner, boundary lint, render, preview, plugin tooling | `tools/README.md` |
 | `compat/` | maintainers | backward-compatibility tests with Agentville | `compat/README.md` |
 | `demo/`, `docs/` | maintainers | demo page, guides | |
+| `islands/` | each engineer (CODEOWNERS per file) | `islands/<handle>.json`: island name, world, GitHub login | `islands/schema.js` |
+| `apps/macos/` | @matthxie | native macOS viewer of the live Switchboard roster (Swift, one WKWebView); not in the npm package | `apps/macos/README.md` |
 
 Each area has a README and its tests in `<area>/test/`.
 
@@ -90,6 +92,22 @@ In short:
 **Change the snapshot contract:** add an optional field only. Update `contract/types.js` and the validator, bump
 `SNAPSHOT_MINOR` in `contract/version.js`, add a `compat/` test that an older snapshot still renders the same, and a
 CHANGELOG entry. A rename or removal bumps `SNAPSHOT_VERSION` and adds an upgrade step in `contract/upgrade.js`.
+
+## The macOS app (`apps/macos/`)
+
+Swift + AppKit with one WKWebView that loads this package from the app bundle. Build: `apps/macos/build.sh --arm64`
+(universal without the flag); release: `apps/macos/release.sh [--publish]`. Details, install and Gatekeeper steps:
+[apps/macos/README.md](apps/macos/README.md).
+
+- **Verify the app with `scity`, not screenshots of the screen.** `SwitchboardCity.app/Contents/MacOS/scity` talks to
+  the running app over an owner-only socket: `scity state [--sample S]` (data source, poll timing, render loop state
+  and why, footprint and CPU), `scity scene` (islands, villagers, labels, badges, ships, camera, warnings),
+  `scity png <out.png>` (pixels from the web view; no Screen Recording permission), `scity do select|zoom|camera|reload|show|hide`,
+  `scity fixture <file.json>` / `--live`. The scene comes from `village.describe()`.
+- The app is read only towards Switchboard (GET on the daemon's `agent.sock`), keeps summaries and PR titles in memory
+  only, and must not open a path a caller names (a path under `~/Documents` blocks the app on a privacy prompt).
+- Cost rules: nothing draws or polls faster than 60 s while the window is off screen; measure with
+  `scity state --sample 30` before and after a change that could cost RAM or CPU.
 
 ## Do not
 
