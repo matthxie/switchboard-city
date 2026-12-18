@@ -190,7 +190,7 @@ export async function main() {
   console.log('check 4/4 tests: npm test');
   const r = spawnSync(process.execPath, [path.join(ROOT, 'tools/run-tests.mjs')], { cwd: ROOT, stdio: 'inherit' });
   if (r.status !== 0) return fail('4 (tests)', '  npm test failed; the report is above.');
-  console.log(`\ncheck: all 4 steps passed in ${Math.round((Date.now() - t0) / 1000)} s`);
+  console.log(`\ncheck: the index check and all 4 steps passed in ${Math.round((Date.now() - t0) / 1000)} s`);
   return 0;
 }
 

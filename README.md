@@ -13,12 +13,12 @@ created by Anthony Qin (MIT), so that Agentville and other hosts (first Switchbo
 Pin a tag with an npm git dependency:
 
 ```json
-"dependencies": { "@matthxie/switchboard-city": "github:matthxie/switchboard-city#v0.1.1" }
+"dependencies": { "@matthxie/switchboard-city": "github:matthxie/switchboard-city#v0.1.2" }
 ```
 
-npm runs the package's `prepare` script on install. It writes the generated plugin indexes (`worlds/index.js`,
-`adapters/index.js`, `overlays/index.js`). If your npm blocks install scripts, run
-`node node_modules/@matthxie/switchboard-city/tools/plugins-index.mjs` once after install.
+The generated plugin indexes (`worlds/index.js`, `adapters/index.js`, `overlays/index.js`) are committed, so the
+package loads with no install scripts (`npm ci --ignore-scripts` works). After you add or remove a plugin, run
+`npm run plugins`; `npm run check` fails while a committed index is out of date.
 
 A bundling host (Vite, webpack) serves `render/assets/ninja-adventure/` itself and passes its URL as
 `options.assetsBase`. Worlds import `#agentville/mod`; the package maps it in its own `package.json` `imports`.
@@ -78,7 +78,7 @@ Other hosts' worlds: `registerWorlds([mod, ...])` before `createVillage`, same m
 {
   v: 1,                    // optional; the contract major
   now: 1794484800000,      // optional; ms. The host clock when missing
-  agents: [{ id, name, project, bucket, severity, prompt, role, parentId, prs, live, hidden, important,
+  agents: [{ id, name, project, bucket, severity, prompt, needsYou, role, parentId, prs, live, hidden, important,
              since, lastActivityAt, ... }],
   everyone: [...],         // optional; every agent, for parent lookups
   projects: [{ name, prs: [{ id, live }], transcriptBytes, agentsEver, world? }],
@@ -89,6 +89,8 @@ Other hosts' worlds: `registerWorlds([mod, ...])` before `createVillage`, same m
 
 - `bucket`: `building` (working), `waiting` (needs a person), `stalled` (an error or a prompt), `resting` (idle).
 - `project.world` (contract 1.1): the world whose skin draws that project's island. The layout stays the page world's.
+- `agent.needsYou` (contract 1.2): optional boolean; `true` means the agent waits on the person looking at the village.
+  It wears a "needs you" badge instead of its status badge (an error or a notice still comes first).
 - An Agentville `/api/agents` payload passes the validator, but as it is it shows hidden agents and does not hide quiet
   projects (the payload has no `hideQuiet`). Pass it through `adapters/agentville`
   (`toSnapshot(payload, { showHidden, hideQuiet, reduceMotion, selected })`), which filters it as Agentville's list does.
@@ -97,7 +99,7 @@ Other hosts' worlds: `registerWorlds([mod, ...])` before `createVillage`, same m
 - `validateSnapshot(src) -> { ok, errors }` and `assertSnapshot(src)` check a source at the boundary. Each error
   names the path and the fix. `update()` throws a `SnapshotError` for an invalid source.
 
-**Versioning.** `SNAPSHOT_VERSION` (major, now 1), `SNAPSHOT_MINOR` (now 1), `CONTRACT_VERSION` (`'1.1.0'`). Within
+**Versioning.** `SNAPSHOT_VERSION` (major, now 1), `SNAPSHOT_MINOR` (now 2), `CONTRACT_VERSION` (`'1.2.0'`). Within
 a major, fields are only added and are optional. A renamed or removed field bumps the major and adds an upgrade step
 to `contract/upgrade.js`, so old inputs keep working. Every contract change gets a CHANGELOG and a `compat/` test.
 

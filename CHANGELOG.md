@@ -2,7 +2,10 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
-## Unreleased
+## 0.1.2
+
+Fixes from a review. Hosts that pinned 0.1.1 see no change in layout or drawing, except an agent with the new
+`needsYou` field.
 
 - Snapshot contract 1.2.0 (`SNAPSHOT_MINOR` 2), additive: optional `agents[].needsYou` (boolean). An agent with
   `needsYou: true` wears a "needs you" badge (a question mark on magenta) instead of its status badge; an error or a
@@ -13,6 +16,20 @@ Semver. Hosts pin a tag. Contract and mod API changes name their version bump an
   view from a newer contract major (was relabelled as the current one).
 - Switchboard adapter 0.4.0: sets `needsYou` for `needs_human` and pending exchanges; sets `shortName` to the handle;
   an unknown `status` draws as idle and a bad `lastHeartbeat` as 0, each reported through `opts.onWarning`.
+- Packaging: the plugin indexes are committed and `prepare` is gone, so `npm ci --ignore-scripts` loads the package;
+  `npm run check` fails on a stale index (`npm run plugins` rewrites it). The tarball leaves out tests and goldens
+  (9.9 MB to 1.0 MB) and keeps every path Agentville imports.
+- Tools run through a symlinked path now work (they compared argv[1] with the real path and exited 0 silently).
+- Boundary lint: M5 also catches `crypto` and `Date(`; M5/M7 catch `globalThis.`, `self.` and `window.` prefixes;
+  adapters and overlays get M5 and M7, and `engine/` gets M7. `--host <dir>` accepts Agentville's deprecated stub
+  `<dir>/web/src/engine/mod/public.js` as `#agentville/mod`.
+- Host: `destroy()` removes every listener and timer and stops a running build; `update()` after `destroy()` does
+  nothing. With no store passed, the seed and salt are fixed, so a host without storage gets the same town on every
+  load (a host store keeps the old keys and values). The actor art writes its first-seen order to the host store.
+  `update(source)` builds the view once. The OS reduced-motion setting is read when needed again, as the original
+  engine did.
+- Docs: a host that sends a built view rebuilds it with `selected` before `setSelected`; a raw `/api/agents` payload
+  does not hide hidden agents or quiet projects (use `adapters/agentville`).
 
 ## 0.1.1
 
