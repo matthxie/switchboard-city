@@ -5,12 +5,14 @@ import Foundation
 let usage = """
 usage: scity <command>
   png <out.png> [--width N]      the village's pixels, from the web view (no Screen Recording permission)
-  scene                          JSON of what is drawn: islands, villagers, labels, badges, camera, warnings
-  state                          data source, poll timing, render loop state and why, RSS and CPU
+  scene                          JSON of what is drawn: islands (label, world, ships), villagers, labels, badges, camera
+  state                          data source, poll timing, render loop, GitHub reads (no token), RSS and CPU
   do select <id>                 select a villager (id: sb:<engineer>:<handle>; see scene)
   do zoom <level>                set the zoom (e.g. 0.5, 1, 2)
   do camera <x>,<y>              centre the camera on a tile
   do reload | show | hide        reload the village and the roster; open or close the window
+  do edit-island name=<n> world=<id> [--dry-run]
+                                 write your islands/<handle>.json and open a PR with your gh (--dry-run: plan only)
   fixture <file.json>            draw a roster fixture ({ sessions, exchanges? }) instead of live data
   fixture --live                 back to live data
 """
@@ -34,7 +36,7 @@ case "scene", "state": break
 case "do":
     guard let action = args.first else { die(usage) }
     req["action"] = action
-    if args.count > 1 { req["arg"] = args[1] }
+    if args.count > 1 { req["arg"] = args[1]; req["args"] = Array(args.dropFirst()) }
 case "fixture":
     guard let f = args.first else { die("usage: scity fixture <file.json> | --live") }
     if f == "--live" { req["live"] = true } else { req["path"] = absolute(f) }
@@ -51,7 +53,7 @@ guard fd >= 0, bytes.count < MemoryLayout.size(ofValue: addr.sun_path) else { di
 withUnsafeMutableBytes(of: &addr.sun_path) { p in p.copyBytes(from: bytes); p[bytes.count] = 0 }
 let connected = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
 guard connected == 0 else { die("scity: Switchboard City is not running (no \(path)). Open the app first.", 1) }
-var tv = timeval(tv_sec: 30, tv_usec: 0)
+var tv = timeval(tv_sec: (req["action"] as? String) == "edit-island" ? 180 : 30, tv_usec: 0)
 setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 var data = try! JSONSerialization.data(withJSONObject: req)
 data.append(10)

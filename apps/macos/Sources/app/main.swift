@@ -2,7 +2,8 @@
 //
 // Cost rules: the village draws only while the window is on screen (not closed, minimised, occluded, or behind a locked
 // or sleeping screen). A closed window releases the web view and its WebContent process. The roster is read every 15 s
-// while the window shows and every 60 s otherwise (the menu-bar count), with backoff after a failure.
+// while the window shows and every 60 s otherwise (the menu-bar count), with backoff after a failure. GitHub (island
+// files, pull request ships; GitHub.swift) is read once at launch and then only while the window is on screen.
 import AppKit
 
 let appName = "Switchboard City"
@@ -11,6 +12,8 @@ let repoURL = URL(string: "https://github.com/matthxie/switchboard-city")!
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, VillageDelegate {
     private let defaults = UserDefaults.standard
     private let source = RosterSource()
+    private let github = GitHubSource()
+    private var editingIsland = false
     private var window: NSWindow!
     private var village: Village?
     private let container = NSView()
@@ -35,6 +38,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         buildWindow()
         setupStatusItem()
         observe()
+        github.onChange = { [weak self] in
+            guard let self else { return }
+            if self.onScreen { self.pushVillage() }
+            self.render()
+        }
+        github.start()
         showWindow()
         poll()
         control = ControlServer { [weak self] req, reply in self?.command(req, reply) ?? reply(["ok": false]) }
@@ -67,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         statusLine.lineBreakMode = .byTruncatingTail
         detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         detail.isSelectable = true
-        detail.maximumNumberOfLines = 4
+        detail.maximumNumberOfLines = 9
         detail.isHidden = true
         notice.font = .systemFont(ofSize: 13)
         notice.isSelectable = true
@@ -134,9 +143,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
     private func visibilityChanged() {
         let on = onScreen
         village?.setActive(on)
+        github.setVisible(on)
         guard on != wasOnScreen else { return }
         wasOnScreen = on
-        if on { village?.apply(last.sessions, last.exchanges) }
+        if on { pushVillage() }
         schedule(after: on && backoff == 0 ? 0.3 : nil)
     }
 
@@ -178,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         case .ok:
             backoff = 0
             last = r
-            if onScreen { village?.apply(r.sessions, r.exchanges) }
+            if onScreen { pushVillage() }
         default:
             backoff = min(300, max(15, backoff * 2))
             last.state = r.state
@@ -222,6 +232,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         case .unreachable(let why):
             statusLine.stringValue = "\(why) Retrying in \(Int(backoff)) s." + (n > 0 ? " Showing the last roster." : "")
         }
+        if github.tokenChecked && !github.hasToken && fixture == nil {
+            statusLine.stringValue += " · Ships off: sign in with `gh auth login`"
+        }
         notice.stringValue = noticeText ?? ""
         notice.isHidden = noticeText == nil
         updateStatusItem()
@@ -234,7 +247,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
 
     func villageReady() {
         visibilityChanged()
-        village?.apply(last.sessions, last.exchanges)
+        pushVillage()
+    }
+
+    /// The roster, island files and ships to the page; Village.apply sends only what changed.
+    private func pushVillage() {
+        village?.apply(last.sessions, last.exchanges, islands: github.drawnIslands, prs: github.drawnPRs)
     }
 
     func villageStore(_ key: String, _ json: String) {
@@ -249,11 +267,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         if let id { showDetail(id) } else { detail.isHidden = true }
     }
 
+    /// A villager (sb:<engineer>:<handle>) or an island (an engineer handle). PR titles appear only here, for a selection.
     private func showDetail(_ id: String) {
-        guard let s = last.sessions.first(where: { $0.id == id }) else { detail.isHidden = true; return }
-        let where_ = [s.repo, s.branch].filter { !$0.isEmpty }.joined(separator: " · ")
-        let head = "@\(s.engineer) / \(s.handle) — \(s.status.replacingOccurrences(of: "_", with: " "))" + (where_.isEmpty ? "" : "  (\(where_))")
-        detail.stringValue = s.summary.isEmpty ? head : head + "\n" + s.summary
+        var lines: [String] = [], engineer: String
+        if let s = last.sessions.first(where: { $0.id == id }) {
+            engineer = s.engineer
+            let where_ = [s.repo, s.branch].filter { !$0.isEmpty }.joined(separator: " · ")
+            lines.append("@\(s.engineer) / \(s.handle) — \(s.status.replacingOccurrences(of: "_", with: " "))" + (where_.isEmpty ? "" : "  (\(where_))"))
+            if !s.summary.isEmpty { lines.append(s.summary) }
+        } else if github.islands[id] != nil || last.sessions.contains(where: { $0.engineer == id }) {
+            engineer = id
+            let i = github.islands[id]
+            lines.append("@\(id)'s island" + (i?.name.map { " “\($0)”" } ?? "") + (i?.world.map { " · \($0)" } ?? ""))
+        } else { detail.isHidden = true; return }
+        let ships = github.prs[engineer] ?? []
+        for p in ships.prefix(5) { lines.append("\(p.state == "open" ? "○" : "●") \(p.repo)#\(p.number) \(p.title)") }
+        if ships.count > 5 { lines.append("+ \(ships.count - 5) more pull requests") }
+        detail.stringValue = lines.joined(separator: "\n")
         detail.isHidden = false
     }
 
@@ -312,7 +342,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
                 guard xy.count == 2 else { return fail("camera needs x,y in tiles, e.g. 40,38") }
                 guard let v = needVillage() else { return }
                 v.eval("sb.camera(\(xy[0]), \(xy[1]))") { r, err in r != nil ? reply(["ok": true, "camera": r!]) : fail(err ?? "camera failed") }
-            default: fail("do: select <id> | zoom <level> | camera x,y | reload | show | hide")
+            case "edit-island":
+                var name: String?, world: String?, dry = false
+                for a in req["args"] as? [String] ?? [arg] {
+                    if a == "--dry-run" { dry = true }
+                    else if a.hasPrefix("name=") { name = String(a.dropFirst(5)); if name!.isEmpty { name = nil } }
+                    else if a.hasPrefix("world=") { world = String(a.dropFirst(6)); if world!.isEmpty { world = nil } }
+                    else if !a.isEmpty { return fail("edit-island: unknown argument \(a) (name=<n> world=<id> [--dry-run])") }
+                }
+                worlds { list in
+                    let ids = list.map(\.id)
+                    if let err = IslandEditor.validate(handle: self.source.me, name: name, world: world, worlds: ids) {
+                        return reply(["ok": false, "error": err, "worlds": ids])
+                    }
+                    let draft = IslandEditor.Draft(handle: self.source.me!, github: nil, name: name, world: world,
+                                                   decorJSON: self.github.islands[self.source.me!]?.decorJSON)
+                    IslandEditor.submit(draft, dryRun: dry) { out in
+                        switch out {
+                        case .dryRun(let plan): reply(["ok": true, "dryRun": plan])
+                        case .opened(let url): reply(["ok": true, "pr": url.absoluteString])
+                        case .needsGh(let json): reply(["ok": false, "error": "gh is missing or not signed in; run: \(IslandEditor.fix)", "json": json])
+                        case .failed(let why): fail(why)
+                        }
+                    }
+                }
+            default: fail("do: select <id> | zoom <level> | camera x,y | reload | show | hide | edit-island name=<n> world=<id> [--dry-run]")
             }
         case "fixture":
             if req["live"] as? Bool == true {
@@ -330,7 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
                 fixture = path
                 timer?.invalidate(); nextPollAt = nil
                 last = r
-                if !wasFixture { reloadVillage() } else { village?.apply(r.sessions, r.exchanges) }
+                if !wasFixture { reloadVillage() } else { pushVillage() }
                 render()
                 reply(["ok": true, "mode": "fixture", "sessions": r.sessions.count])
             } catch { fail("fixture: \(error.localizedDescription)") }
@@ -366,6 +420,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
                 "intervalS": fixture != nil ? 0 : (onScreen ? 15 : 60), "backoffS": backoff,
             ] as [String: Any],
             "status": statusLine.stringValue,
+            "github": github.state(),
         ]
         let pids: [(String, Int32?)] = [("app", getpid()), ("web", village?.webPid)]
         let before = pids.map { ($0.0, $0.1, $0.1.flatMap(ProcStats.usage)) }
@@ -401,6 +456,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         item.button?.toolTip = appName
         let m = NSMenu()
         m.addItem(withTitle: "Show Village", action: #selector(showWindow), keyEquivalent: "")
+        m.addItem(withTitle: "Edit My Island…", action: #selector(editIsland), keyEquivalent: "")
         m.addItem(.separator())
         m.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         m.addItem(withTitle: "Quit \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -422,6 +478,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         let app = NSMenu()
         app.addItem(withTitle: "About \(appName)", action: #selector(about), keyEquivalent: "")
         app.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Edit My Island…", action: #selector(editIsland), keyEquivalent: "")
         app.addItem(.separator())
         let mb = app.addItem(withTitle: "Menu Bar Only (No Dock Icon)", action: #selector(toggleMenuBarOnly(_:)), keyEquivalent: "")
         mb.state = menuBarOnly ? .on : .off
@@ -458,6 +516,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         item.state = on ? .on : .off
         NSApp.setActivationPolicy(on ? .accessory : .regular)
         if window.isVisible { DispatchQueue.main.async { self.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) } }
+    }
+
+    // MARK: Edit My Island
+
+    /// The village's worlds: from the page when it is open, else the bundled list.
+    private func worlds(_ done: @escaping ([(id: String, name: String)]) -> Void) {
+        let fallback = IslandEditor.bundledWorlds().map { (id: $0, name: $0) }
+        guard let v = village, v.ready else { return done(fallback) }
+        v.eval("sb.worlds()") { r, _ in
+            guard let s = r as? String, let arr = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [[String: Any]] else { return done(fallback) }
+            let list = arr.compactMap { w in (w["id"] as? String).map { (id: $0, name: w["name"] as? String ?? $0) } }
+            done(list.isEmpty ? fallback : list)
+        }
+    }
+
+    @objc func editIsland() {
+        guard !editingIsland else { return }
+        editingIsland = true
+        worlds { [self] list in
+            let me = source.me, mine = me.flatMap { github.islands[$0] }
+            var name = mine?.name, world = mine?.world, error: String?
+            if me == nil { error = "Your Switchboard handle is not known yet (is Switchboard set up and running?)." }
+            while true {
+                guard let picked = IslandEditor.ask(name: name, world: world, worlds: list, error: error) else { editingIsland = false; return }
+                (name, world) = picked
+                error = IslandEditor.validate(handle: source.me, name: name, world: world, worlds: list.map(\.id))
+                if error == nil { break }
+            }
+            let handle = source.me!
+            let draft = IslandEditor.Draft(handle: handle, github: nil, name: name, world: world, decorJSON: mine?.decorJSON)
+            let before = statusLine.stringValue
+            statusLine.stringValue = "Opening a pull request for your island…"
+            IslandEditor.submit(draft, dryRun: false) { [self] out in
+                editingIsland = false
+                statusLine.stringValue = before
+                render()
+                let a = NSAlert()
+                switch out {
+                case .opened(let url):
+                    a.messageText = "Pull request opened"
+                    a.informativeText = "\(url.absoluteString)\n\nYour island changes when it is merged."
+                    a.addButton(withTitle: "Open in Browser"); a.addButton(withTitle: "Close")
+                    NSApp.activate(ignoringOtherApps: true)
+                    if a.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(url) }
+                case .needsGh(let json): IslandEditor.showNeedsGh(handle: handle, json: json)
+                case .failed(let why):
+                    a.messageText = "Could not open the pull request"; a.informativeText = why; a.alertStyle = .warning
+                    NSApp.activate(ignoringOtherApps: true); a.runModal()
+                case .dryRun: break
+                }
+            }
+        }
     }
 
     @objc func checkForUpdates() {

@@ -1,6 +1,8 @@
 // The page side of the macOS app: keeps the roster the app sends (only changes), runs the Switchboard adapter and the
-// village. Summaries, branches and repos never reach the page; a click sends the agent id back to the app.
-import { createVillage, memoryStore } from './pkg/index.js';
+// village. Summaries, branches and repos never reach the page; a click sends the agent id back to the app. Island files
+// come as { handle: { name?, world? } } and ships as { handle: [{ id, state }] }: pull request titles and repos stay in
+// the app (its detail strip shows them for a selection).
+import { createVillage, memoryStore, listWorlds } from './pkg/index.js';
 import switchboard, { trafficEdges } from './pkg/adapters/switchboard/index.js';
 import createTrafficOverlay from './pkg/overlays/message-traffic/index.js';
 
@@ -22,11 +24,17 @@ const store = params.get('store') === 'memory' ? memoryStore() : appStore(global
 
 const sessions = new Map();   // id -> { id, e, h, s, b }
 let exchanges = [], edges = [], warnings = [], village = null, lastNow = null;
+let islands = {}, prs = {};   // from the app's GitHub reads
 
-const input = () => ({
-  sessions: [...sessions.values()].map(s => ({ engineerHandle: s.e, handle: s.h, status: s.s, lastHeartbeat: s.b })),
-  exchanges,
-});
+// worlds: the island files' worlds through the adapter's existing input, for adapters that do not read islands yet.
+const input = () => {
+  const worlds = {};
+  for (const [h, i] of Object.entries(islands)) if (typeof i?.world === 'string' && i.world) worlds[h] = i.world;
+  return {
+    sessions: [...sessions.values()].map(s => ({ engineerHandle: s.e, handle: s.h, status: s.s, lastHeartbeat: s.b })),
+    exchanges, worlds, islands, prs,
+  };
+};
 
 function draw() {
   const roster = input(), w = [];
@@ -39,7 +47,8 @@ function draw() {
 
 try {
   village = createVillage({
-    select(id) { village.setSelected(id, { pan: false }); post({ select: id ?? null }); },
+    worlds() { return JSON.stringify(listWorlds().map(w => ({ id: w.id, name: w.name ?? w.id }))); },
+  select(id) { village.setSelected(id, { pan: false }); post({ select: id ?? null }); },
     activate() {},
   }, { fps, store, traffic: createTrafficOverlay({ edges: () => edges }) });
 } catch (e) { warnings.push(`village failed to start: ${e.message}`); }
@@ -49,6 +58,8 @@ globalThis.sb = {
     for (const id of d.remove ?? []) sessions.delete(id);
     for (const s of d.upsert ?? []) sessions.set(s.id, s);
     if (d.exchanges) exchanges = d.exchanges;
+    if (d.islands) islands = d.islands;
+    if (d.prs) prs = d.prs;
     draw();
   },
   setActive(on) { village?.setActive(on); },
@@ -60,12 +71,15 @@ globalThis.sb = {
     const status = id => sessions.get(id)?.s ?? null;
     return JSON.stringify({
       v: 1, camera: d.camera, viewport: d.viewport, layout: d.layout, lastSnapshotAt: lastNow, selected: d.selected ?? null,
-      islands: (d.projects ?? []).map(p => ({ handle: p.name, tiles: p.tiles, rect: p.rect, accent: p.accent })),
+      islands: (d.projects ?? []).map(p => ({ handle: p.name, tiles: p.tiles, rect: p.rect, accent: p.accent,
+        label: p.label ?? null, world: p.world ?? islands[p.name]?.world ?? null,
+        ships: typeof p.prs === 'number' ? p.prs : (prs[p.name]?.length ?? 0), shipsFrom: typeof p.prs === 'number' ? 'describe' : 'sent' })),
       villagers: (d.agents ?? []).map(a => ({ id: a.id, handle: a.name, island: a.project, status: status(a.id), bucket: a.bucket,
         needsYou: a.needsYou, rect: a.rect })),
       labels: d.labels ?? [], badges: d.badges ?? [], edges, loop: d.loop ?? null, warnings,
     });
   },
+  worlds() { return JSON.stringify(listWorlds().map(w => ({ id: w.id, name: w.name ?? w.id }))); },
   select(id) { village?.setSelected(id, { pan: true }); post({ select: id }); return !!sessions.get(id); },
   zoom(z) { const c = village.camera(); village.setCamera({ ...c, z }); return JSON.stringify(village.camera()); },
   camera(x, y) { const c = village.camera(); village.setCamera({ ...c, x, y }); return JSON.stringify(village.camera()); },

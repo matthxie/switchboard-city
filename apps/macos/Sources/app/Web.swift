@@ -45,6 +45,7 @@ final class Village: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private(set) var ready = false
     private var lastSent: [String: Session] = [:]
     private var lastEdges: [Exchange] = []
+    private var lastIslands: String?, lastPRs: String?   // the JSON last sent, so an unchanged map is not sent again
     private var active = true
 
     let memoryStore: Bool
@@ -92,12 +93,13 @@ final class Village: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
 
     // A WebContent process that dies (memory pressure) is reloaded; the roster is sent again in full.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        ready = false; lastSent = [:]; lastEdges = []
+        ready = false; lastSent = [:]; lastEdges = []; lastIslands = nil; lastPRs = nil
         webView.reload()
     }
 
-    /// Sends the sessions that changed, the removed ids and the edges if they changed. Nothing when nothing changed.
-    func apply(_ sessions: [Session], _ edges: [Exchange]) {
+    /// Sends the sessions that changed, the removed ids, and the edges, islands and ships if they changed. Nothing when
+    /// nothing changed. islands: { handle: { name?, world? } }; prs: { handle: [{ id, state }] } (no titles, no repos).
+    func apply(_ sessions: [Session], _ edges: [Exchange], islands: [String: [String: String]] = [:], prs: [String: [[String: Any]]] = [:]) {
         guard ready else { return }
         var upsert: [[String: Any]] = [], next: [String: Session] = [:]
         for s in sessions {
@@ -107,11 +109,19 @@ final class Village: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         }
         let remove = lastSent.keys.filter { next[$0] == nil }
         let edgesChanged = edges != lastEdges
+        let islandsJSON = Self.json(islands), prsJSON = Self.json(prs)
+        let islandsChanged = islandsJSON != lastIslands, prsChanged = prsJSON != lastPRs
         lastSent = next
-        guard !upsert.isEmpty || !remove.isEmpty || edgesChanged else { return }
+        guard !upsert.isEmpty || !remove.isEmpty || edgesChanged || islandsChanged || prsChanged else { return }
         var diff: [String: Any] = ["upsert": upsert, "remove": remove]
         if edgesChanged { diff["exchanges"] = edges.map { ["id": $0.id, "from": $0.from, "to": $0.to] }; lastEdges = edges }
+        if islandsChanged { diff["islands"] = islands; lastIslands = islandsJSON }
+        if prsChanged { diff["prs"] = prs; lastPRs = prsJSON }
         call("apply", diff)
+    }
+
+    private static func json(_ o: Any) -> String? {
+        (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) }
     }
 
     func setActive(_ on: Bool) {
