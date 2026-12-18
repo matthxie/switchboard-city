@@ -1,0 +1,13 @@
+import * as holotree from './holotree.js';
+import * as antenna from './antenna.js';
+import * as streetlamp from './streetlamp.js';
+import * as neonsign from './neonsign.js';
+import * as billboard from './billboard.js';
+import * as kiosk from './kiosk.js';
+import * as vent from './vent.js';
+import * as barrier from './barrier.js';
+import * as cargo from './cargo.js';
+import * as floorglow from './floorglow.js';
+import * as pad from './pad.js';
+import * as seawall from './seawall.js';
+export const PROPS = Object.freeze({ holotree, antenna, streetlamp, neonsign, billboard, kiosk, vent, barrier, cargo, floorglow, pad, seawall });
