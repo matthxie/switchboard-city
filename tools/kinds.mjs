@@ -18,9 +18,9 @@ export const SIMPLE_ID = { re: /^[a-z][a-z0-9-]*$/, help: 'Use lower-case letter
  * @property {string} template    the folder `new` copies (<folder>/<template>/)
  * @property {string} templateId  the id written in the template; `new` replaces it, check expects it in the template
  * @property {{ re: RegExp, help: string } | null} id   the id rule of a new plugin; null: the kind's scaffold checks it
- * @property {{ mod?: boolean, contractOnly?: boolean, engineImport?: string }} lint   boundary rules (tools/mod-lint.mjs) for
- *   <folder>/<id>/ besides L4 and L5, which hold for every kind. mod: rules M1-M7 (a world); contractOnly: L3 (only
- *   contract/index.js and own files); engineImport: the one engine file that may import <folder>/index.js (E1)
+ * @property {{ mod?: boolean, contractOnly?: boolean, pure?: boolean, engineImport?: string }} lint   boundary rules
+ *   (tools/mod-lint.mjs) for <folder>/<id>/ besides L4 and L5, which hold for every kind. mod: rules M1-M7 (a world);
+ *   contractOnly: L3 (only contract/index.js and own files); pure: M5 and M7 (no clock, random or I/O); engineImport: the one engine file that may import <folder>/index.js (E1)
  * @property {'world'|'overlay'|'source'} picture   how it changes a render. world: render option `world: id`; overlay:
  *   render option `overlays: [{ id, options }]`; source: it turns its own input into the snapshot that is rendered
  * @property {boolean} gallery    a row per plugin in `npm run gallery`
@@ -46,13 +46,13 @@ export const KINDS = [
   },
   {
     kind: 'adapter', folder: 'adapters', entry: 'index.js', index: 'byId', template: '_template', templateId: '__ID__',
-    id: SIMPLE_ID, lint: { contractOnly: true }, picture: 'source', gallery: false,
+    id: SIMPLE_ID, lint: { contractOnly: true, pure: true }, picture: 'source', gallery: false,
     tests: 'test', fixtures: 'fixtures', newOptions: [],
     scaffold: null, validate: adapter.validate, previewPlan: adapter.previewPlan,
   },
   {
     kind: 'overlay', folder: 'overlays', entry: 'index.js', index: 'byId', template: '_template', templateId: '__ID__',
-    id: SIMPLE_ID, lint: { contractOnly: true }, picture: 'overlay', gallery: true,
+    id: SIMPLE_ID, lint: { contractOnly: true, pure: true }, picture: 'overlay', gallery: true,
     tests: 'test', fixtures: 'fixtures', newOptions: [],
     scaffold: null, validate: overlay.validate, previewPlan: overlay.previewPlan,
   },

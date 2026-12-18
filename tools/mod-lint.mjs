@@ -8,8 +8,9 @@
 // Mod rules (a world or a host mod), the same as Agentville's:
 //   M1 only own files, the public barrel and grandfathered files   M2 no bare/node:/URL specifier, no import(<variable>)
 //   M3 no other mod                                                 M4 folder name equals mod.id, `agentville.` is reserved
-//   M5 no clock or random                                           M6 only first-party mods may declare `ambient`
+//   M5 no clock or random (crypto too)                              M6 only first-party mods may declare `ambient`
 //   M7 no fetch/XMLHttpRequest/WebSocket/localStorage/sessionStorage/indexedDB/document/window/navigator
+//   (M5 and M7 also match these names as properties of globalThis, self and window.)
 // Package rules:
 //   E1 engine/** never imports a plugin folder, except engine/mod/registry.js importing worlds/index.js
 //   L1 layers go one way: contract <- engine <- render <- host. A file never imports a layer above it.
@@ -17,7 +18,8 @@
 //   L3 adapters/<id>/ and overlays/<id>/ import only contract/index.js and their own files
 //   L4 plugins (worlds, adapters, overlays) never import each other
 // Which plugin folders get which rules comes from the kind table (tools/kinds.mjs, field `lint`): M1-M7 for a kind with
-// lint.mod (worlds), L3 for a kind with lint.contractOnly (adapters, overlays), E1's one exception from lint.engineImport.
+// lint.mod (worlds), L3 for a kind with lint.contractOnly (adapters, overlays), M5 and M7 for a kind with lint.pure
+// (adapters, overlays), E1's one exception from lint.engineImport. engine/** gets M7 (pure, no DOM; it reads its own clock).
 //   L5 the layers never import plugins, demo/, fixtures/, tools/ or compat/
 //   L6 layer files import no package and no node: module (the engine has no runtime dependencies)
 // Comments never count. JSDoc `import('...')` types live in comments, so they are allowed. Test files are not linted
@@ -43,10 +45,13 @@ export const LAYER_GRANDFATHERED = {
 /** Same as MOD_ID_RE in engine/mod/registry.js (copied: this tool imports no engine code; a test keeps them equal). */
 export const MOD_ID_RE = /^[a-z0-9]+(\.[a-z0-9][a-z0-9-]*)+$/;
 export const WORLD_WORDS = /dock|harbou?r|ship|sloop|island|shore|sea_?deep|forest|porter|palace|villager|townsfolk/gi;
-export const NONDETERMINISTIC = /Math\.random|Date\.now|performance\.now|new\s+Date\s*\(/;
+/** Where a global name is read: bare, or as a property of globalThis, self or window (never of another object). */
+const GLOBAL_AT = String.raw`(?:(?<![\w$.])|(?<=(?<![\w$.])(?:globalThis|self|window)\s*\??\.\s*))`;
+/** M5: clocks and random draws, including crypto (randomUUID, getRandomValues) and a bare Date() call (today's date). */
+export const NONDETERMINISTIC = new RegExp(String.raw`Math\.random|Date\.now|performance\.now|new\s+Date\s*\(|${GLOBAL_AT}Date\s*\(|${GLOBAL_AT}crypto(?![\w$])`);
 
 /** M7: browser/network/storage globals. Ownership hygiene (a mod owns no I/O), not a sandbox: mods are trusted code. */
-export const HOST_GLOBALS = /(?<![\w$.])(fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|document|window|navigator)(?![\w$])/;
+export const HOST_GLOBALS = new RegExp(String.raw`${GLOBAL_AT}(fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|document|window|navigator)(?![\w$])`);
 
 /** The layers, lowest first. */
 export const LAYERS = ['contract', 'engine', 'render', 'host'];
@@ -171,6 +176,41 @@ const inside = (dir, file) => { const r = path.relative(dir, file); return r !==
 const rel = (root, f) => path.relative(root, f).split(path.sep).join('/');
 const isTestFile = (r) => /(^|\/)(test|test-support)\//.test(r) || /\.test\.mjs$/.test(r);
 
+// ---- M5 and M7: purity -------------------------------------------------------------------------------------------
+
+const PURITY_FIX = {
+  mod: {
+    M5: 'A world must be deterministic. Use hash(), ctx.rng(stream) and ctx.time.now instead of clocks and random.',
+    M7: 'A mod owns no I/O or browser globals. It draws from its input; the host does the I/O.',
+  },
+  plugin: {
+    M5: 'A plugin is deterministic: take the clock from its input (an adapter: opts.now; an overlay: frame.t) and derive any variation from the data.',
+    M7: 'A plugin owns no I/O or browser globals: an adapter maps its input, an overlay draws on frame.ctx; the host does the I/O.',
+  },
+  engine: {
+    M7: 'The engine is pure, with no DOM, storage or network. The host passes these in (createVillage options); drawing is render/.',
+  },
+};
+
+/**
+ * M5 and M7 for one source file: the first hit of each rule, as { rule, spec, fix }. `rules` picks M5, M7 or both;
+ * `who` picks the fix text (mod, plugin, engine).
+ */
+export function purityHits(src, { rules = ['M5', 'M7'], who = 'mod' } = {}) {
+  const hits = [];
+  // An object key like `{ window: 1 }` is a property name, not the global.
+  const keysOut = code => code.replace(/([{,]\s*)([A-Za-z]+)(\s*:)/g, '$1_$3');
+  if (rules.includes('M5')) {
+    const nd = keysOut(scanSource(src).masked).match(NONDETERMINISTIC);
+    if (nd) hits.push({ rule: 'M5', spec: nd[0], fix: PURITY_FIX[who].M5 });
+  }
+  if (rules.includes('M7')) {
+    const hg = keysOut(stripLiterals(src)).match(HOST_GLOBALS);
+    if (hg) hits.push({ rule: 'M7', spec: hg[1], fix: PURITY_FIX[who].M7 });
+  }
+  return hits;
+}
+
 // ---- M rules: a world or a host mod -----------------------------------------------------------------------------
 
 /**
@@ -209,11 +249,7 @@ export function checkModImports(modDir, { root = ROOT, publicFile = path.join(ro
     const src = fs.readFileSync(f, 'utf8');
     const { masked } = scanSource(src);
     if (DYN_RE.test(masked)) err(f, 'import(<non-literal>)', 'M2', 'import() needs a string literal: a mod loads no code by computed name.');
-    const nd = masked.match(NONDETERMINISTIC);
-    if (nd) err(f, nd[0], 'M5', 'A world must be deterministic. Use hash(), ctx.rng(stream) and ctx.time.now instead of clocks and random.');
-    // An object key like `{ window: 1 }` is a property name, not the global.
-    const hg = stripLiterals(src).replace(/([{,]\s*)([A-Za-z]+)(\s*:)/g, '$1_$3').match(HOST_GLOBALS);
-    if (hg) err(f, hg[1], 'M7', 'A mod owns no I/O or browser globals. It draws from its input; the host does the I/O.');
+    for (const h of purityHits(src)) err(f, h.spec, h.rule, h.fix);
     for (const spec of specifiers(src)) {
       if (spec === PUBLIC_SPEC) continue;
       if (!/^\.{1,2}\//.test(spec)) { err(f, spec, 'M2', `Import only '#agentville/mod' and your own files: ${spec} is a package, a node: module or a URL.`); continue; }
@@ -349,6 +385,20 @@ export function checkLayerImports(root = ROOT) {
   return { errors };
 }
 
+/** Plugin folders that get M5 and M7 from the kind table (kind.lint.pure), besides the mod kind, which has them as M rules. */
+export const PURE_AREAS = KINDS.filter(k => k.lint.pure && !k.lint.mod).map(k => k.folder);
+
+/** M5 and M7 for adapters/ and overlays/ (kind.lint.pure), and M7 for engine/** (the engine reads its own clock). */
+export function checkPurity(root = ROOT) {
+  const errors = [];
+  const scan = (files, opts) => {
+    for (const f of files) for (const h of purityHits(fs.readFileSync(f, 'utf8'), opts)) errors.push({ file: rel(root, f), spec: h.spec, rule: h.rule, fix: h.fix });
+  };
+  scan(PURE_AREAS.flatMap(a => areaFiles(root, a)), { who: 'plugin' });
+  scan(areaFiles(root, 'engine'), { rules: ['M7'], who: 'engine' });
+  return { errors };
+}
+
 // ---- ratchet input ---------------------------------------------------------------------------------------------
 
 /** Files the E2 ratchet counts: engine/** and render/**, without tests, render/art-classic and render/assets. */
@@ -368,7 +418,7 @@ export function countWorldWords(root = ROOT) {
 }
 
 export function lintAll(root = ROOT, ids = null) {
-  const errors = [...checkEngineImports(root).errors, ...checkLayerImports(root).errors];
+  const errors = [...checkEngineImports(root).errors, ...checkLayerImports(root).errors, ...checkPurity(root).errors];
   for (const area of MOD_AREAS) {
     for (const d of modDirs(root, area)) {
       if (ids && !ids.includes(path.basename(d))) continue;
@@ -390,6 +440,7 @@ export function lintPlugin(folder, id, root = ROOT) {
   const errors = [
     ...(kind.lint.mod ? checkModImports(dir, { root }).errors : []),
     ...checkLayerImports(root).errors.filter(e => e.file.startsWith(own)),
+    ...(kind.lint.pure && !kind.lint.mod ? checkPurity(root).errors.filter(e => e.file.startsWith(own)) : []),
   ];
   const seen = new Set();
   return { errors: errors.filter(e => { const k = `${e.rule} ${e.file} ${e.spec}`; return seen.has(k) ? false : (seen.add(k), true); }) };

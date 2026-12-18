@@ -58,7 +58,7 @@ back from npm, so both forms work.
 | `index` | `<folder>/index.js` exports the default exports as an `array`, or keyed by id (`byId`). | `array` | `byId` | `byId` |
 | `template`, `templateId` | The folder `new` copies, and the id written in it. | `_template`, `example.template` | `_template`, `__ID__` | `_template`, `__ID__` |
 | `id` | The id rule `new` applies (`{ re, help }`); `null` when the kind's scaffold checks it. | `null` (reverse-DNS, never `agentville.*`) | lower-case, digits, `-` | lower-case, digits, `-` |
-| `lint` | Boundary rules besides L4 and L5. `mod`: M1-M7. `contractOnly`: L3. `engineImport`: the one engine file that may import `<folder>/index.js` (E1). | `mod`, `engineImport: engine/mod/registry.js` | `contractOnly` | `contractOnly` |
+| `lint` | Boundary rules besides L4 and L5. `mod`: M1-M7. `contractOnly`: L3. `pure`: M5 and M7 (no clock, random, DOM, storage or network). `engineImport`: the one engine file that may import `<folder>/index.js` (E1). | `mod`, `engineImport: engine/mod/registry.js` | `contractOnly`, `pure` | `contractOnly`, `pure` |
 | `picture` | How it changes a render. `world`: render option `world: id`. `overlay`: render option `overlays: [{ id, options }]`. `source`: it makes the snapshot that is rendered. | `world` | `source` | `overlay` |
 | `gallery` | A row per plugin in the gallery. | yes | no | yes |
 | `tests` | The folder of a plugin's own tests. | `test` | `test` | `test` |

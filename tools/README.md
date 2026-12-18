@@ -42,15 +42,19 @@ Mod rules, the same as Agentville's. They judge `worlds/<id>/` and a host's `mod
 | M2 | No package, `node:` or URL specifier, and no `import()` with a non-literal argument. |
 | M3 | No import from another mod's folder. |
 | M4 | The folder name equals `mod.id`, the id is reverse-DNS, and the `agentville.` prefix is for first-party worlds. Folders starting with `_` are exempt. |
-| M5 | No `Math.random`, `Date.now`, `performance.now` or `new Date(`. |
+| M5 | No `Math.random`, `Date.now`, `performance.now`, `new Date(`, a bare `Date()` call or `crypto` (`randomUUID`, `getRandomValues`). |
 | M6 | Only first-party worlds may declare `ambient`. |
 | M7 | No `fetch`, `XMLHttpRequest`, `WebSocket`, `localStorage`, `sessionStorage`, `indexedDB`, `document`, `window` or `navigator`. |
+
+M5 and M7 match a name used bare or as a property of `globalThis`, `self` or `window` (`globalThis.fetch`,
+`self.crypto`), not a property of another object (`opts.fetch`) or an object key.
 
 `GRANDFATHERED` (in `mod-lint.mjs`) is the list of named files a first-party world may still import from outside its
 folder. It is empty: `city-plan.js` and `styles-pool.js` moved into `worlds/agentville.fantasy/classic/`. The mechanism stays.
 
 Which plugin folder gets which rules comes from the kind table (`tools/kinds.mjs`, field `lint`): M1-M7 for worlds,
-L3 for adapters and overlays. `lintPlugin(folder, id)` lints one plugin folder (`npm run plugin -- check` uses it).
+L3, M5 and M7 for adapters and overlays (`lint.pure`). `engine/**` gets M7: the engine is pure, with no DOM, storage or network (it
+may read its own clock). `lintPlugin(folder, id)` lints one plugin folder (`npm run plugin -- check` uses it).
 
 Package rules. The layers are `contract <- engine <- render <- host`, each one importing only the ones to its left.
 
