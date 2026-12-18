@@ -44,3 +44,19 @@ console.log('ok');`;
     assert.equal(run(process.execPath, ['--input-type=module', '-e', probe], consumer).trim(), 'ok');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('the tarball keeps every path Agentville uses and leaves out the goldens and the package tests', () => {
+  const [{ files }] = JSON.parse(run(NPM, ['pack', '--dry-run', '--json', '--ignore-scripts', '--silent'], ROOT));
+  const paths = new Set(files.map(f => f.path));
+  // Paths Agentville imports or reads from node_modules/@matthxie/switchboard-city (grep its tree for `switchboard-city/`).
+  for (const p of ['index.js', 'package.json', 'contract/snapshot.js', 'engine/mod/registry.js', 'engine/mod/public.js', 'engine/world/build.js',
+    'worlds/index.js', 'worlds/agentville.fantasy/index.js', 'adapters/index.js', 'overlays/index.js', 'render/event-fx.js',
+    'fixtures/engine/busy.json', 'fixtures/engine/city-cap.json', 'fixtures/engine/six-styles.json', 'fixtures/engine/stress-nested.layout.json',
+    'tools/mod-lint.mjs', 'tools/is-main.mjs', 'tools/engine/variety-metric.mjs', 'tools/test-support/plugin-harness.mjs',
+    // `npm run new` copies a template with its test
+    'worlds/_template/index.js', 'adapters/_template/test/template.test.mjs', 'overlays/_template/test/template.test.mjs']) {
+    assert.ok(paths.has(p), `the tarball lost ${p}`);
+  }
+  const extra = [...paths].filter(p => /(^|\/)goldens\//.test(p) || ((/(^|\/)test\//.test(p) || /\.test\.mjs$/.test(p)) && !/(^|\/)_template\//.test(p)));
+  assert.deepEqual(extra, [], 'goldens and package tests stay out of the tarball (.npmignore)');
+});

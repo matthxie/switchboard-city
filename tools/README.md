@@ -119,6 +119,9 @@ render is deterministic here (two renders, same bytes). A mismatch fails with th
 the render and a diff to `test-results/visual/{actual,diff}/`. `npm run test:visual -- busy` runs the scenes whose name
 contains `busy`. After a wanted change, run `npm run goldens:update` and commit the PNGs.
 
+The goldens and the package's own tests (`test/` folders, `compat/*.test.mjs`) are not in the npm tarball (`.npmignore`); the
+plugin templates keep their test. `compat/packed-install.test.mjs` checks that every path Agentville uses stays in it.
+
 **Goldens are per platform.** Chromium can draw a few pixels differently on macOS and on Linux, so the folders are
 `goldens/darwin/` and `goldens/linux/`, and a run compares only with its own platform. The committed set is `darwin`.
 CI runs on Linux and has no `linux` folder yet, so its first visual run fails with "no goldens for this platform" and uploads the
