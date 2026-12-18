@@ -1,7 +1,7 @@
 // Keyed DOM layer for the engine's labels. Elements are reused by data-key ("t:<serverId>", "v:<name>",
 // "c:<id>", "p:<id>"); nothing is rebuilt per frame unless its content changed. All text is escaped:
 // agent and project names are untrusted.
-//   createLabelLayer(el, { icon }) -> { render(placed), clear() }
+//   createLabelLayer(el, { icon }) -> { render(placed, dpr?), clear() }
 // `icon(kind)` returns the classic 12x12 pixel icon svg (web/src/ui.js `icon`); it is injected because ui.js
 // is not importable outside the browser. Without it the plate shows counts only.
 
@@ -19,7 +19,20 @@ export function createLabelLayer(el, { icon } = {}) {
   const doc = el.ownerDocument || globalThis.document;
   const els = new Map();
   const setStyle = (node, prop, val) => { if (node.style[prop] !== val) node.style[prop] = val; };
-  function render(placed) {
+  // left/top snap to whole device px (dpr), not CSS px: a pan moves the canvas by whole device px, and a label must
+  // move by the same amount (at dpr 2 a CSS px round moved it by 0 or 2 device px)
+  // (the last value set is kept per node: a browser may print a value such as 4.333...px shorter, so the style itself is
+  // not compared)
+  const snap = (v, dpr) => `${Math.round(v * dpr) / dpr}px`;
+  const last = new WeakMap();
+  const place = (node, left, top) => {
+    const was = last.get(node);
+    if (was && was[0] === left && was[1] === top) return;
+    last.set(node, [left, top]);
+    node.style.left = left; node.style.top = top;
+  };
+  function render(placed, dpr = 1) {
+    if (!(dpr > 0)) dpr = 1;
     const want = new Set(placed.map(p => p.key));
     for (const [k, node] of els) if (!want.has(k)) { node.remove(); els.delete(k); }
     for (const p of placed) {
@@ -31,8 +44,7 @@ export function createLabelLayer(el, { icon } = {}) {
         if (node.dataset.html !== html) { node.innerHTML = html; node.dataset.html = html; }
       } else if (node.textContent !== p.text || node.dataset.html) { node.textContent = p.text; delete node.dataset.html; }
       if (p.accent && node.style.getPropertyValue('--accent') !== p.accent) node.style.setProperty('--accent', p.accent);
-      setStyle(node, 'left', `${Math.round(p.left)}px`);
-      setStyle(node, 'top', `${Math.round(p.top)}px`);
+      place(node, snap(p.left, dpr), snap(p.top, dpr));
     }
   }
   return { render, clear: () => render([]) };

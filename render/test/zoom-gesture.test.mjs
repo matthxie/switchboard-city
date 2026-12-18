@@ -56,8 +56,9 @@ test('a gesture scales the held frame: no rebuild until it settles, then one ful
     const m = ops.findLast(o => o[0] === 'layer')[2], d0 = worldToDevice(cam0, view), d1 = worldToDevice(cam, view);
     // the held layer's transform maps a world point where the gesture's camera puts it
     const wx = w0.sx + anchor.x, wy = w0.sy + anchor.y;
-    assert.ok(Math.abs((wx * d0.scale + d0.tx) * m[0] + m[1] - (wx * d1.scale + d1.tx)) < 1.01);
-    assert.ok(Math.abs((wy * d0.scale + d0.ty) * m[0] + m[2] - (wy * d1.scale + d1.ty)) < 1.01);
+    // exactly: both sides use the snapped transform, so the settle onto the held level does not jump
+    assert.ok(Math.abs((wx * d0.scale + d0.tx) * m[0] + m[1] - (wx * d1.scale + d1.tx)) < 1e-6);
+    assert.ok(Math.abs((wy * d0.scale + d0.ty) * m[0] + m[2] - (wy * d1.scale + d1.ty)) < 1e-6);
   }
   assert.ok(!ops.includes('ground') && !ops.includes('image'), 'no ground or sprite drawn during the gesture');
   assert.ok(!ops.some(o => o[0] === 'save'), 'no layer saved during the gesture');
@@ -68,6 +69,23 @@ test('a gesture scales the held frame: no rebuild until it settles, then one ful
   assert.deepEqual(r.stats().ways, { full: 2, keep: 1, map: 0, gesture: 5 }, 'one draw of the settled view');
   assert.deepEqual(ops[0], ['drop', 'held']);
   assert.equal(r.stats().held, false);
+});
+
+test('a gesture frame at the held zoom moves the held picture by the same whole device px as a settled draw', () => {
+  for (const z of [0.5, 0.75, 1, 2]) {
+    const { r, ops } = mk();
+    const cam0 = { x: 2.013, y: 1.991, z };
+    r.draw(frame(cam0));
+    assert.ok(r.holdFrame());
+    for (const cam of [{ x: 2.017, y: 1.987, z }, { x: 2.4, y: 1.7, z }, cam0]) {
+      r.draw(frame(cam, { gesture: true }));
+      const m = ops.findLast(o => o[0] === 'layer')[2], d0 = worldToDevice(cam0, view), d1 = worldToDevice(cam, view);
+      assert.equal(m[0], 1);
+      assert.equal(m[1], d1.tx - d0.tx, `z ${z}: x shift`);
+      assert.equal(m[2], d1.ty - d0.ty, `z ${z}: y shift`);
+      assert.ok(Number.isInteger(m[1]) && Number.isInteger(m[2]), `z ${z}: whole device px`);
+    }
+  }
 });
 
 test('a gesture with nothing held, or after the canvas size changed, draws the view as usual', () => {

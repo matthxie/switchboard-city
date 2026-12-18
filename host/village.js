@@ -489,9 +489,10 @@ export function createVillage(host, options = {}) {
   }
 
   // ---------- overlays: badges (canvas, device px) and DOM labels ----------
-  const toCss = (cam, w, h) => (tx, ty) => worldToCss(cam, { w, h }, tx, ty);
+  // where the canvas draws a world point (the snapped camera of the frame, render/camera.js worldToDevice), in CSS px
+  const toCss = (cam, w, h, dpr = win.devicePixelRatio || 1) => (tx, ty) => worldToCss(cam, { w, h, dpr }, tx, ty);
   function overlays(actors, { w, h, dpr, cam }) {
-    const css = toCss(cam, w, h), z = cam.z;
+    const css = toCss(cam, w, h, dpr), z = cam.z;
     // badges and labels only ever look up the agents the frame drew (hits), so only those are resolved (PERF M7: not every
     // agent actor on every frame, which at map zoom was most of this function)
     const byOpaque = new Map(), agentHits = new Map();
@@ -562,7 +563,7 @@ export function createVillage(host, options = {}) {
     }
     const cands = labelCands({ zoom: z, agents, villages, prs, indoorsSel, selected, cursor, hover, hoverVil, alt, bubbles });
     placed = layoutLabels(cands, labelBlockers(agents, z), { w, h, measure });
-    labelLayer?.render(placed);
+    labelLayer?.render(placed, dpr);
   }
 
   // contract 1.3 Project.label by project name, kept per view (the label pass runs every drawn frame)
@@ -799,7 +800,7 @@ export function createVillage(host, options = {}) {
         lint: world ? world.lint : [], objects: world ? world.objects.size : 0, quiet: view?.quiet ?? [],
         events: { active: evfx.size, ...evStats }, actors: sim ? sim.actors.size : 0, hitAreas: hits.length, reuse: { ...reuse },
         hits: debugHits(hits, id => sim?.actors.get(id), toS, PANEL_HIT_KINDS), ...(world ? venueDebug({ world, actors }) : {}), badges: badges.map(({ id, kind, l, t, r, b }) => ({ id, kind, l, t, r, b })),
-        clusters: debugClusters(placed), labels: placed.map(p => ({ key: p.key, cls: p.cls, text: p.text })),
+        clusters: debugClusters(placed), labels: placed.map(p => ({ key: p.key, cls: p.cls, text: p.text, left: p.left, top: p.top })),
         items: world ? debugItems(world, mod) : [], townWater: world ? townWater(world, mod) : null,
         outdoors: debugOutdoors(actors, toS), homes: debugHomes(world), walkers: debugWalkers(actors, sim?.now ?? 0),
         selected: sim?.selected != null ? toS(sim.selected) ?? sim.selected : null, cursor, hover, stepped, sprites: renderer?.stats?.() ?? null,

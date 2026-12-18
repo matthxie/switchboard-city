@@ -5,7 +5,7 @@ Semver. Hosts pin a tag. Contract and mod API changes name their version bump an
 ## 0.1.5
 
 Additive and off by default for every existing world: the fantasy and Agentville goldens are unchanged, except the
-`switchboard-islands-skins` scene (below).
+`switchboard-islands-skins` scene and the birds (below).
 
 - Panning no longer smears or flickers. The night lightmap sat on a grid fixed to the view, so its light pools slid
   through its 4 px cells as the world moved, and their flicker stepped once per frame drawn (a drag draws at full
@@ -13,6 +13,13 @@ Additive and off by default for every existing world: the fantasy and Agentville
   and 3/4 zoom the camera translation was not snapped, so each drag frame sampled other art rows and columns of every
   sprite: now it is whole device px at every zoom (`worldToDevice`). `renderer.release()` also drops the lightmap and a
   world's emissive layer. `npm run test:visual` runs a pan check (`tools/visual/pan.check.mjs`). Goldens unchanged.
+- Everything drawn for the world now moves with the camera. The V of birds was placed from the view rect, so it stayed
+  fixed on screen while the world panned: the birds are now a flock field fixed to the world (`effects.js`, a V every
+  `BIRD_GAP` px along rows `BIRD_LANE` px apart, flying east; a 1x view still sees about one every 40 s). Labels,
+  badges, click areas and the overlays' `pointOf` used the unsnapped camera (up to 1/2 CSS px off the picture at 1/2
+  and 3/4): `worldToDevice` moved to `render/camera.js`, `worldToCss(cam, { w, h, dpr })` and the renderer's hit rects
+  use it, and DOM labels snap to whole device px. A zoom gesture's held frame maps through the same snapped transform,
+  so a settle does not jump. Goldens: a V of birds is now in view at t = 20 in most scenes (darwin goldens updated).
 - New world `matthxie.cyberpunk`: a look-only world (skin and art kit) over agentville.fantasy. Towers grow with the
   settlement's tier, homes, lot rank and distance to the centre; a container terminal, a seawall, street neon and
   hover-car traffic. It lays out tile for tile like agentville.fantasy. `islands/matt.json` uses it.

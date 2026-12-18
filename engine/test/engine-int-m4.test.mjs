@@ -208,11 +208,16 @@ test('[bld.look-windmill-turning-sails] [bld.look-smithy-forge-glow] sails and f
 
 test('effects.stats() reports puffs and birds of the last draw', () => {
   const fx2 = createEffects({ world: { objects: new Map(), villages: [] } });
-  const g = { rect() {}, poly() {}, image() {} };
-  fx2.draw(g, { z: 2 }, { rect: [-500, -500, 500, 500], zoom: 2 }, { t: 1 });
-  assert.deepEqual(fx2.stats(), { puffs: 0, birds: true });
-  fx2.draw(g, { z: 2 }, { rect: [-500, -500, 500, 500], zoom: 2 }, { t: 30 });
-  assert.equal(fx2.stats().birds, false);
+  let n = 0;
+  const g = { rect() { n++; }, poly() {}, image() {} }, seen = new Set();
+  // the birds are fixed to the world: a 1x-sized view sees a V for part of each 40 s only
+  for (let t = 0; t < 80; t += 0.5) {
+    n = 0;
+    fx2.draw(g, { z: 1 }, { rect: [-320, -200, 320, 200], zoom: 1 }, { t });
+    assert.deepEqual(fx2.stats(), { puffs: 0, birds: n > 0 }, `t ${t}`);
+    seen.add(n > 0);
+  }
+  assert.equal(seen.size, 2, 'both with and without birds');
 });
 
 test('[debug.citydemo] [debug.citytier] dev params: ?citydemo=1, ?citytier=N (rounded, never negative), seed, t, night', () => {

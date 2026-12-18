@@ -1,27 +1,10 @@
 // Engine v2 Canvas2D backend (design 3.1, decision D1). Nothing outside render/ touches ctx.
 // Drawing coordinates after begin() are 1x world screen px (core/coords.js toScreen); the transform maps them to
-// device px using camera.js worldToCss conventions: css = (p - toScreen(cam)) * z + view/2.
-import { toScreen } from '../engine/index.js';
+// device px with camera.js worldToDevice (the snapped camera transform, which labels, badges and hit areas use too).
 import { alphaOf } from './art/alpha.js';
+import { worldToDevice } from './camera.js';
 
-/**
- * Device-pixel transform for a camera: device = world1x * scale + (tx, ty).
- * view = { cssW, cssH, dpr }. The translation is snapped to whole device px at every zoom. Then where a world pixel
- * lands inside a device pixel depends on the world point and the zoom only, not on the camera: a pan moves the whole
- * picture by whole device px, and a sprite keeps the device pixels it covers (at 1/2 or 3/4 zoom an unsnapped pan made
- * nearest-neighbour sampling drop other rows and columns of every sprite each frame: the picture crawled). The Map
- * tiles (map-tiles.js) are baked at the device scale, so they also blit pixel for pixel, with no seam between tiles.
- * At a fractional device scale above Map zoom (3/4: 0.75 or 1.5) some device pixel centres fall exactly on an art
- * pixel's edge, and Chromium rounds such a tie by where the draw sits on the canvas, so a pan flipped them; TIE_NUDGE
- * (1/16 device px) moves every centre off the edges at the ladder's scales.
- */
-const TIE_NUDGE = 1 / 16;
-export function worldToDevice(cam, view) {
-  const dpr = view.dpr || 1, s = dpr * cam.z, c = toScreen(cam.x, cam.y);
-  let tx = Math.round((view.cssW / 2 - c.sx * cam.z) * dpr), ty = Math.round((view.cssH / 2 - c.sy * cam.z) * dpr);
-  if (cam.z > 0.25 && !Number.isInteger(s)) { tx += TIE_NUDGE; ty += TIE_NUDGE; }
-  return { scale: s, tx, ty };
-}
+export { worldToDevice };
 
 /** A scratch canvas: OffscreenCanvas, else a DOM canvas, else null (silhouette then reports false). */
 function scratchCanvas(w, h, like) {

@@ -20,9 +20,34 @@ export function nearestZoom(z, zooms = ZOOMS) {
 /** z kept inside the ladder's range [first, last]. */
 export const clampZoom = (z, zooms = ZOOMS) => Math.min(zooms.at(-1), Math.max(zooms[0], z));
 
-/** World tile point → CSS px inside a viewport { w, h }. */
+/**
+ * Device-pixel transform for a camera: device = world1x * scale + (tx, ty).
+ * view = { cssW, cssH, dpr }. The translation is snapped to whole device px at every zoom. Then where a world pixel
+ * lands inside a device pixel depends on the world point and the zoom only, not on the camera: a pan moves the whole
+ * picture by whole device px, and a sprite keeps the device pixels it covers (at 1/2 or 3/4 zoom an unsnapped pan made
+ * nearest-neighbour sampling drop other rows and columns of every sprite each frame: the picture crawled). The Map
+ * tiles (map-tiles.js) are baked at the device scale, so they also blit pixel for pixel, with no seam between tiles.
+ * At a fractional device scale above Map zoom (3/4: 0.75 or 1.5) some device pixel centres fall exactly on an art
+ * pixel's edge, and Chromium rounds such a tie by where the draw sits on the canvas, so a pan flipped them; TIE_NUDGE
+ * (1/16 device px) moves every centre off the edges at the ladder's scales.
+ */
+const TIE_NUDGE = 1 / 16;
+export function worldToDevice(cam, view) {
+  const dpr = view.dpr || 1, s = dpr * cam.z, c = toScreen(cam.x, cam.y);
+  let tx = Math.round((view.cssW / 2 - c.sx * cam.z) * dpr), ty = Math.round((view.cssH / 2 - c.sy * cam.z) * dpr);
+  if (cam.z > 0.25 && !Number.isInteger(s)) { tx += TIE_NUDGE; ty += TIE_NUDGE; }
+  return { scale: s, tx, ty };
+}
+
+/**
+ * World tile point → CSS px inside a viewport { w, h, dpr? }. With vp.dpr it is where the canvas draws that point
+ * (worldToDevice / dpr: the snapped translation), so DOM labels, badges and hit areas move with the picture to the
+ * device px; without it, the unsnapped camera.
+ */
 export function worldToCss(cam, vp, tx, ty, z = 0) {
-  const p = toScreen(tx, ty, z), c = toScreen(cam.x, cam.y);
+  const p = toScreen(tx, ty, z);
+  if (vp.dpr > 0) { const d = worldToDevice(cam, { cssW: vp.w, cssH: vp.h, dpr: vp.dpr }); return { x: (p.sx * d.scale + d.tx) / vp.dpr, y: (p.sy * d.scale + d.ty) / vp.dpr }; }
+  const c = toScreen(cam.x, cam.y);
   return { x: (p.sx - c.sx) * cam.z + vp.w / 2, y: (p.sy - c.sy) * cam.z + vp.h / 2 };
 }
 /** CSS px inside a viewport → world tile point (ground plane). */

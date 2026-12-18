@@ -119,7 +119,9 @@ unless the file already is a snapshot), and the island scenes `switchboard-islan
 pixel by pixel (pixelmatch, threshold 0.1) with `tools/visual/goldens/<platform>/<scene>-<zoom>.png`. First it checks that a
 render is deterministic here (two renders, same bytes), and that panning leaves no stale pixel and moves the picture with the
 world (`tools/visual/pan.check.mjs`: a cyberpunk island at night and by day, 1/2 to 2x, sub-pixel and large pans with the
-trains running; each pan is compared with a fresh draw, and the canvas before and after a pan with each other). A mismatch fails with the image name and the pixel count, and writes
+trains running; each pan is compared with a fresh draw, and the canvas before and after a pan with each other; and on the
+harbour-6 town at dpr 1 and 2, every click area, badge, label, overlay point and bird pixel moves by exactly as many device px
+as the picture, while a HUD square an overlay draws at a fixed CSS point stays). A mismatch fails with the image name and the pixel count, and writes
 the render and a diff to `test-results/visual/{actual,diff}/`. `npm run test:visual -- busy` runs the scenes whose name
 contains `busy`. After a wanted change, run `npm run goldens:update` and commit the PNGs.
 
