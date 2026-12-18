@@ -9,6 +9,8 @@
 //   4. stamps the objects (kind 'venue' unless the plan says 'prop'/'decal'/'tree'); a walk 'floor' object with deck: true
 //      also makes its footprint walkable ground: LAYOUT_GROUND.VENUE (over-water) where the ground is empty and ROAD.PATH
 //      where there is no road, so actors and the road graph reach it;
+//   4b. quay berths (quay.js, FEATURES 'venues.quay'): when the world that draws the site's owner asks for them (its
+//      art.craft.quay) or the def has a quay, the berths are rows of bays along the land edge, not the plan's berths;
 //   5. sets world.venues[id] = { id, kind, tx, ty, rect, level, nodes, berths, owner? } (frozen; tx/ty = the site anchor,
 //      which is where resolvePlace('venue:<id>') goes; owner: the site's project key, when the layout gave one).
 // Berths are assigned per poll with no rebuild (assignBerths / venueAssignments); def.assign may replace the default,
@@ -17,6 +19,8 @@
 import { validateObject, WALK } from '../core/objects.js';
 import { LAYOUT_GROUND, ROAD } from '../core/grid.js';
 import { representPr, representPrKept as specKept } from '../sim/represent-world.js';
+import { skinFor } from '../mod/registry.js';
+import { cleanQuay, quayBerths, bayTiles } from './quay.js';
 
 export const VENUE_ID_RE = /^[a-z][a-z0-9_-]{0,31}$/;          // site ids double as resolvePlace 'venue:<id>' places
 const NODE_RE = /^[a-z][a-z0-9_-]{0,31}$/;
@@ -256,6 +260,7 @@ export function buildVenues(world, sites, input, mod, persisted, ctx = {}, { see
   const specs = prSpecsOf(input, mod, { ...ctx, lint }), hist = historyOf(input);
   const { grid, objects } = world;
   persisted.venues ||= {};
+  const quay = quayContext(grid, objects, mod, input);
   for (const id of ids) {
     const site = siteMap[id], kind = site.kind, def = defOf(mod, kind);
     if (!VENUE_ID_RE.test(id)) { lint.push({ kind: 'venue-site', reason: 'a venue site id must be a short lower-case name; skipped' }); continue; }
@@ -283,7 +288,9 @@ export function buildVenues(world, sites, input, mod, persisted, ctx = {}, { see
       else lint.push({ kind: 'venue-node', venue: id, reason: 'a node lies outside the world; dropped' });
     }
     const berths = [];
-    for (const b of plan.berths) {
+    // quay berths (quay.js): a row along the venue's edge in place of the plan's berths, when its world asks for them
+    const qs = quay?.specFor(site.owner, kind, def, lint, id);
+    for (const b of qs ? quay.place({ anchor, rect }, qs) : plan.berths) {
       if (inGrid(grid, b.tx, b.ty)) berths.push({ ...b });
       else lint.push({ kind: 'venue-berth', venue: id, reason: 'a berth lies outside the world; dropped' });
     }
@@ -294,6 +301,46 @@ export function buildVenues(world, sites, input, mod, persisted, ctx = {}, { see
     persisted.venues[id] = { kind, level, ...(p && p.kind === kind && plainObj(p.assign) ? { assign: p.assign } : {}), ...(low != null ? { low } : {}) };
   }
   return { venues, lint };
+}
+
+/** What buildVenues needs to place quay berths (quay.js); null without a grid. The spec comes from
+ *  the world that draws the venue's owner (its project's world, as the skin per project; else the page world): its
+ *  art.craft.quay when it names this kind (or no kinds), else the VenueDef's own quay. A tile is free when it is in the
+ *  grid, of a water class, with no ground, road, object or other bay on it; the edge a bay moors against is land (not of a
+ *  water class). Taken tiles carry over from venue to venue, so two venues' bays never overlap. */
+function quayContext(grid, objects, mod, input) {
+  if (!grid) return null;
+  const projects = Array.isArray(input?.projects) ? input.projects : [];
+  const worldOf = owner => {
+    const p = typeof owner === 'string' ? projects.find(q => q?.key === owner) : null;
+    return (p && skinFor(mod, p.world)) || mod;
+  };
+  const water = new Set((Array.isArray(mod?.terrain?.classes) ? mod.terrain.classes : []).filter(c => c?.water).map(c => c.code));
+  let held = null, heldAt = -1;   // tiles under any object (floor objects leave occ 0); remade when objects were added
+  const taken = new Set();
+  const specFor = (owner, kind, def, lint, id) => {
+    const art = cleanQuay(own(own(worldOf(owner)?.art, 'craft'), 'quay')).spec;
+    if (art && (!art.kinds || art.kinds.includes(kind))) return art;
+    const r = cleanQuay(own(def, 'quay'));
+    if (r.problems.length) lint.push({ kind: 'venue-quay', venue: id, reason: 'quay must be { reach?, pitch?, rows? } with integers in range (engine/world/quay.js); a bad value takes its default' });
+    return r.spec;
+  };
+  const free = (x, y) => {
+    if (!grid.inBounds(x, y) || !water.has(grid.get('terrain', x, y)) || grid.get('ground', x, y) !== 0 || grid.get('road', x, y) !== 0 || grid.get('occ', x, y) !== 0) return false;
+    if (!held || heldAt !== objects?.size) {
+      held = new Set(); heldAt = objects?.size;
+      for (const o of objects?.values?.() ?? []) for (let j = 0; j < (o.h || 1); j++) for (let i = 0; i < (o.w || 1); i++) held.add(`${o.tx + i},${o.ty + j}`);
+    }
+    const k = `${x},${y}`;
+    return !held.has(k) && !taken.has(k);
+  };
+  const land = (x, y) => grid.inBounds(x, y) && !water.has(grid.get('terrain', x, y));
+  const place = (site, spec) => {
+    const out = quayBerths(site, { free, land }, spec);
+    for (const b of out) for (const [x, y] of bayTiles(b)) taken.add(`${x},${y}`);
+    return out;
+  };
+  return { specFor, place };
 }
 
 /** deck: true (a walk 'floor' venue object): its footprint becomes walkable ground. Empty ground becomes LAYOUT_GROUND.VENUE

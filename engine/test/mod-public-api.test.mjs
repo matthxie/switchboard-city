@@ -51,7 +51,7 @@ test('LAYOUT_GROUND and LOT keep the codes every saved world and golden uses; th
 
 test('FEATURES lists the MOD-READY capabilities; MOD1_HOOKS extends MOD0_HOOKS', () => {
   assert.deepEqual([...FEATURES], ['layout', 'terrain.classes', 'scatter.at', 'represent.pr', 'represent.project', 'venues', 'persist', 'prs.loading',
-    'art.kit', 'art.emissive', 'art.movers']);
+    'art.kit', 'art.emissive', 'art.movers', 'venues.quay']);
   assert.ok(Object.isFrozen(FEATURES));
   assert.deepEqual(MOD1_HOOKS, [...MOD0_HOOKS, 'layout', 'scatter']);
 });

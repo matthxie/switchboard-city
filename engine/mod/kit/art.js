@@ -17,9 +17,18 @@
 //   site:      name                   the `buildings` art of a PR building site (data.owner 'pr' and data.building)
 //   craft:     { token?: ArtModule, len?: number }   PR token art (a hull): pivot = the hull centre at the water; p = { head, accent,
 //                                     flag, crates, hl }; len = keel length in tiles. berth?: ArtModule drawn under each hull at
-//                                     its held berth (one per held berth, so it comes and goes with the hulls): pivot = the north
-//                                     corner of a 1 x 3 tile bay whose middle tile is the berth; p = { n, v: n, dir, len: 3 },
-//                                     n = 1.. the berth's number among the held berths of its venue
+//                                     its held berth (one per held berth, so it comes and goes with the hulls): a bay one keel
+//                                     long (p.len = len, 1..3) along p.dir ('x' for facings 0/2, 'y' for 1/3), centred on the
+//                                     hull; pivot = the bay's own north corner; p = { n, v: n, dir, len }, n = 1.. the berth's
+//                                     number among the held berths of its venue (a berth names the north corner of 3 tiles of
+//                                     water along its facing; the hull lies on their middle).
+//                                     quay?: QuaySpec { kinds?, reach?, pitch?, rows? } (FEATURES 'venues.quay',
+//                                     engine/world/quay.js): this world's venues of those kinds moor their hulls in rows of bays
+//                                     along the edge of the land (row 0 against the edge, facing out to sea; more rows in
+//                                     straight lines past it) instead of at the berths their plan gives. It moves berths only:
+//                                     no tile, no object, no random draw, so the world still lays out like its parent; it does
+//                                     reach the sim (the hulls lie where the berths are). The world that draws a venue's owner
+//                                     decides (its project's world, as the skin per project; else the page world).
 //   decor(world, village, land) -> Array<{ model, tx, ty, w?, h?, v?, dir?, z?, floor? }>   extra look-only static objects for one
 //                                     settlement (a `props` name each), e.g. a wall along its coast or a monorail track.
 //                                     land = { classAt(tx, ty), water(tx, ty), road(tx, ty), used(tx, ty) } (used: a static
@@ -29,6 +38,8 @@
 //                                     index); the position is a pure function of the frame time (ctx.time), never a clock
 // ArtModule = { name, frames?, emissive?, extent(p, style), draw(g, p, fx, fy, t, lit, style, eg), anchors?(p, style) }
 //   eg: a second 2D context for the module's emissive pixels (only when `emissive`): they are drawn over the night veil.
+
+import { cleanQuay } from '../../world/quay.js';
 
 export const ART_FEATURES = Object.freeze(['art.kit', 'art.emissive', 'art.movers']);
 
@@ -56,6 +67,7 @@ export function lintArt(art, modId) {
   if (art.site != null && !art.buildings?.[art.site]) add(`art.site: ${JSON.stringify(art.site)} is not one of art.buildings`);
   if (art.craft != null && !(isObj(art.craft) && (art.craft.token == null || isModule(art.craft.token)))) add('art.craft.token must be an art module');
   if (isObj(art.craft) && art.craft.berth != null && !isModule(art.craft.berth)) add('art.craft.berth must be an art module');
+  if (isObj(art.craft)) for (const reason of cleanQuay(art.craft.quay).problems) add(`art.craft.${reason}`);
   for (const k of ['decor', 'movers']) if (art[k] != null && typeof art[k] !== 'function') add(`art.${k} must be a function (world, village) -> list`);
   return out;
 }
