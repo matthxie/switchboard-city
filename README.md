@@ -56,7 +56,7 @@ village.update({ agents: [{ id: 'a1', name: 'api-refactor', project: 'payments-s
 | `options` | |
 |---|---|
 | `elements` | `{ root, canvas, labels?, quietNote?, doc? }`. Default: `#village`, `#cv`, `#labels`, `#quiet-note`. |
-| `store` | `{ get(key, fallback), set(key, value) }`. Default: in memory. `webStore(localStorage)` persists. |
+| `store` | `{ get(key, fallback), set(key, value) }`. Default: in memory, with a fixed seed, so each load of a snapshot draws the same town. `webStore(localStorage)` persists; the town's seed is then made once per install. |
 | `world` | world id (default `agentville.fantasy`). Unknown ids fall back to the default. |
 | `clock` | `{ now(), perf() }` in ms. Default `Date.now` and `performance.now`. |
 | `dev` | `{ search, fixtureUrl }`: dev query params (`?fixture=`, `?t=`, `?seed=`, `?debug`, ...). Default: none. |
@@ -89,7 +89,11 @@ Other hosts' worlds: `registerWorlds([mod, ...])` before `createVillage`, same m
 
 - `bucket`: `building` (working), `waiting` (needs a person), `stalled` (an error or a prompt), `resting` (idle).
 - `project.world` (contract 1.1): the world whose skin draws that project's island. The layout stays the page world's.
-- Agentville's `/api/agents` payload is accepted as it is (`adapters/agentville`).
+- An Agentville `/api/agents` payload passes the validator, but as it is it shows hidden agents and does not hide quiet
+  projects (the payload has no `hideQuiet`). Pass it through `adapters/agentville`
+  (`toSnapshot(payload, { showHidden, hideQuiet, reduceMotion, selected })`), which filters it as Agentville's list does.
+- `reduceMotion`: the host's setting. The viewer's OS setting (`prefers-reduced-motion`) also applies, read on each
+  frame, so a change to it needs no `update()`.
 - `validateSnapshot(src) -> { ok, errors }` and `assertSnapshot(src)` check a source at the boundary. Each error
   names the path and the fix. `update()` throws a `SnapshotError` for an invalid source.
 
