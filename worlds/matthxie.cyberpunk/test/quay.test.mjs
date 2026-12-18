@@ -1,5 +1,5 @@
 // matthxie.cyberpunk moors its PR hulls at bays along the quay (art.craft.quay; engine/world/quay.js) and draws the quay
-// along every bay that lies against the edge (art/port.js). Decor never stands on a bay.
+// along every bay that lies off the edge (art/port.js), a tile of water away. Decor never stands on a bay.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -42,7 +42,11 @@ test('matthxie.cyberpunk: the quay runs along every bay at the edge; no decor on
     const quay = new Set(decor.filter(o => o.model.endsWith('/quay')).map(o => key(o.tx, o.ty)));
     const edge = ven.berths.filter(b => b.id.startsWith('q0.'));
     assert.ok(edge.length >= 6);
-    for (const b of edge) assert.ok(quay.has(key(b.tx, b.ty - 1)), `${n} ships: ${b.id} moors against the quay`);
+    // a tile (or two) of open water between each bay and the quay it moors off
+    for (const b of edge) {
+      assert.ok(!quay.has(key(b.tx, b.ty - 1)), `${n} ships: ${b.id} has water between it and the quay`);
+      assert.ok(quay.has(key(b.tx, b.ty - 2)) || quay.has(key(b.tx, b.ty - 3)), `${n} ships: ${b.id} moors off the quay`);
+    }
     const bays = new Set(ven.berths.flatMap(b => bayTiles(b).map(t => key(...t))));
     for (const o of decor) for (let j = 0; j < o.h; j++) for (let i = 0; i < o.w; i++) assert.ok(!bays.has(key(o.tx + i, o.ty + j)), `${o.model} on a bay`);
     const drawn = kit.withMovers({ t: 0, actors: [], berths: asg.prs }).actors.filter(a => a.berthArt);

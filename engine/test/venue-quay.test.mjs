@@ -35,25 +35,32 @@ test('cleanQuay: defaults, limits, kinds, unknown keys', () => {
   assert.ok(Object.isFrozen(r.spec));
 });
 
-test('quayBerths: row 0 against the land edge (centre out, every bay on free water), then a straight row past it', () => {
+test('quayBerths: row 0 a tile off the land edge (centre out, every bay on free water with open water round it), then a straight row past it', () => {
   //            0123456789012345678
   const rows = ['###################',   // 0: the anchor row (x 9)
                 '#######~~~~~~~~####',   // 1
                 '##~~~~~~~~~~~~~~~~#',   // 2
                 '~~~~~~~~~~~~~~~~~~~',   // 3 ..
-                '~~~~~~~~~~~~~~~~~~~', '~~~~~~~~~~~~~~~~~~~', '~~~~~~~~~~~~~~~~~~~', '~~~~~~~~~~~~~~~~~~~', '~~~~~~~~~~~~~~~~~~~'];
+                '~~~~~~~~~~~~~~~~~~~', '~~~~~~~~~~~~~~~~~~~', '~~~~~~~~~~~~~~~~~~~', '~~~~~~~~~~~~~~~~~~~', '~~~~~~~~~~~~~~~~~~~',
+                '~~~~~~~~~~~~~~~~~~~', '~~~~~~~~~~~~~~~~~~~'];
   const m = mapOf(rows), site = { anchor: { tx: 9, ty: 0 }, rect: { x: 8, y: 1, w: 3, h: 2 } };
   const spec = cleanQuay({ reach: 8, pitch: 2, rows: 2 }).spec;
   const b = quayBerths(site, m, spec);
-  // row 0 in fill order: 0, -2, +2, -4, +4, -6, +6, -8, +8
+  // row 0 in fill order: 0, -2, +2, -4, +4, -6, +6, -8, +8; QUAY_GAP (1) water tile off the edge, one more where land is
+  // in the ring round the bay at the gap (-2: x 6 is land on row 1; -6 and 6, -8 and 8 likewise)
   const row0 = b.filter(x => x.id.startsWith('q0.'));
   assert.deepEqual(row0.map(x => [x.id, x.tx, x.ty]), [
-    ['q0.0', 9, 1], ['q0.-2', 7, 1], ['q0.2', 11, 1], ['q0.-4', 5, 2], ['q0.4', 13, 1], ['q0.-6', 3, 2], ['q0.6', 15, 2], ['q0.-8', 1, 3], ['q0.8', 17, 2]]);
-  for (const x of row0) { assert.equal(x.face, 1); assert.ok(m.land(x.tx, x.ty - 1), `${x.id} moors against the land`); }
-  // row 1: one straight line just past row 0's farthest end (row 3 + 2 = 5)
+    ['q0.0', 9, 2], ['q0.-2', 7, 3], ['q0.2', 11, 2], ['q0.-4', 5, 3], ['q0.4', 13, 2], ['q0.-6', 3, 3], ['q0.6', 15, 3], ['q0.-8', 1, 4], ['q0.8', 17, 4]]);
+  for (const x of row0) {
+    assert.equal(x.face, 1);
+    assert.ok(m.free(x.tx, x.ty - 1), `${x.id}: open water between the bay and the edge`);
+    assert.ok(m.land(x.tx, x.ty - 2) || m.land(x.tx, x.ty - 3), `${x.id} moors off the land`);
+    for (let y = x.ty - 1; y <= x.ty + BAY_SPAN; y++) for (let i = -1; i <= 1; i++) assert.ok(!m.land(x.tx + i, y), `${x.id}: no land beside the bay`);
+  }
+  // row 1: one straight line just past row 0's farthest end (row 4 + 2 = 6)
   const row1 = b.filter(x => x.id.startsWith('q1.'));
   assert.equal(row1.length, 9);
-  assert.ok(row1.every(x => x.ty === 6 && x.face === 1));
+  assert.ok(row1.every(x => x.ty === 7 && x.face === 1));
   // no tile twice, every tile free water
   const seen = new Set();
   for (const x of b) for (const [tx, ty] of bayTiles(x)) { assert.ok(m.free(tx, ty)); assert.ok(!seen.has(key(tx, ty))); seen.add(key(tx, ty)); }
@@ -76,9 +83,10 @@ test('quayBerths: every seaward direction gives the right face and the bay north
       assert.equal(t.length, BAY_SPAN);
       assert.deepEqual(t[0], [x.tx, x.ty], 'the berth names the bay north corner');
       assert.ok(t.every(([tx, ty]) => free(tx, ty)));
-      // the landward end touches land
+      // the landward end lies QUAY_GAP (1) or 2 tiles of water off the land
       const inner = dir.dx + dir.dy > 0 ? t[0] : t[t.length - 1];
-      assert.ok(land(inner[0] - dir.dx, inner[1] - dir.dy), `face ${face}: ${x.id} against the edge`);
+      assert.ok(!land(inner[0] - dir.dx, inner[1] - dir.dy), `face ${face}: ${x.id} a tile off the edge`);
+      assert.ok(land(inner[0] - 2 * dir.dx, inner[1] - 2 * dir.dy) || land(inner[0] - 3 * dir.dx, inner[1] - 3 * dir.dy), `face ${face}: ${x.id} moors off the edge`);
     }
   }
 });
@@ -93,7 +101,7 @@ test('buildVenues: a VenueDef quay replaces the plan berths; taken tiles keep tw
     b: { kind: 'slip', rect: { x: 9, y: 2, w: 2, h: 2 }, anchor: { tx: 9, ty: 1 } },
     c: { kind: 'plain', rect: { x: 15, y: 2, w: 2, h: 2 }, anchor: { tx: 15, ty: 1 } } } };
   const { venues } = buildVenues({ grid, objects: new ObjectStore() }, sites, { prs: [] }, mod, {}, {}, { seed: 1 });
-  assert.ok(venues.a.berths.every(b => /^q0\./.test(b.id) && b.ty === 2));
+  assert.ok(venues.a.berths.every(b => /^q0\./.test(b.id) && b.ty === 3), 'a tile of water between the bays and the land (row 1)');
   assert.deepEqual(venues.c.berths.map(b => b.id), ['x'], 'a def without quay keeps its plan berths');
   const tiles = new Set();
   for (const v of [venues.a, venues.b]) for (const b of v.berths) for (const [x, y] of bayTiles(b)) { assert.ok(!tiles.has(key(x, y)), 'no two bays share a tile'); tiles.add(key(x, y)); }
@@ -134,10 +142,14 @@ test('islands: a cyberpunk island moors 0, 1, 6 and 20 hulls in bays along its e
       assert.ok(g.inBounds(x, y) && water.has(g.get('terrain', x, y)) && g.get('ground', x, y) === 0 && g.get('road', x, y) === 0 && !objTiles.has(key(x, y)), `${b.id} on open water`);
       assert.ok(!seen.has(key(x, y)), `${b.id} overlaps another bay`); seen.add(key(x, y));
     }
-    // row 0 lies against the land, facing out (the jetty's sea is +y)
+    // row 0 lies a tile or two of water off the land, facing out (the jetty's sea is +y)
     const row0 = v.berths.filter(b => b.id.startsWith('q0.'));
     assert.ok(row0.length >= 6);
-    for (const b of row0) { assert.equal(b.face, 1); assert.ok(!water.has(g.get('terrain', b.tx, b.ty - 1)), `${b.id} against the edge`); }
+    for (const b of row0) {
+      assert.equal(b.face, 1);
+      assert.ok(water.has(g.get('terrain', b.tx, b.ty - 1)), `${b.id}: water between it and the edge`);
+      assert.ok(!water.has(g.get('terrain', b.tx, b.ty - 2)) || !water.has(g.get('terrain', b.tx, b.ty - 3)), `${b.id} off the edge`);
+    }
     // the other islands: the fantasy jetty, berth for berth
     for (const owner of ['ana', 'ben']) assert.deepEqual(jettyOf(world, owner).berths, jettyOf(fantasy.world, owner).berths, owner);
   }

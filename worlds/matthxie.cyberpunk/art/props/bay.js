@@ -1,6 +1,7 @@
 // Hover-barge berth: a thin floating frame on the water, 1 tile wide and p.len tiles long (default 3) along p.dir ('y' default,
-// 'x' along +x), guide lights along both rails (green one side, red the other), and a hologram of the berth number p.n (1..99; else p.v)
-// above the head end (the north end, a = 0). Pivot: the footprint's NORTH corner, drawn at the water surface (z 0).
+// 'x' along +x), a cyan ripple on the water along its sides, guide lights along both rails (green one side, red the other),
+// and a hologram of the berth number p.n (1..99; else p.v) above the head end (the north end, a = 0). Pivot: the
+// footprint's NORTH corner, drawn at the water surface (z 0).
 import { canvasOf, lt } from '../px.js';
 import { BODY, NEON } from '../palette.js';
 import { box, solid, shadow, view, boxExt } from './_kit.js';
@@ -22,6 +23,8 @@ export function draw(g, p, fx, fy, t, lit, style, eg) {
     for (let a = 4; a < len; a += 8) { const [x, y] = view(...w(a, b), 3); lit ? c.glow(x, y, col) : c.set(x, y, lt(col, 0.1) && col.map(v => v * 0.55)); if (lit) { c.glow(x, y - 1, col, 90); c.glow(x, y + 1, col, 50); } }
   };
   shadow(c, ...view(...w(len / 2, 8)), Math.round(len / 2), 5, 28);
+  // a broken cyan ripple on the water just outside each rail (the frame floats: it sits in the water, not on it)
+  for (let a = 1; a < len; a += 1) for (const bb of [-0.5, 16.5]) { const [x, y] = view(...w(a, bb), 0); if ((x + y) & 1) continue; (lit ? c.glow : c.set).call(c, x, y, HOLO, lit ? 40 : 48); }
   rail(1.5, GREEN); rail(14.5, RED);
   for (let a = 0; a <= len; a += 8) {                               // cross beams: the ends and every half tile
     const [cx, cy] = w(a, 8), [hx, hy] = alongX ? [1, 6.5] : [6.5, 1];

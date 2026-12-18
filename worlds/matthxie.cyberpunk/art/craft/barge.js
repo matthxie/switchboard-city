@@ -1,5 +1,7 @@
 // Hover barge for a pull request: a flat dark hull floating 6 px above the water on cyan and magenta thrusters, a bridge
-// cabin at the stern, six cargo slots for p.crates pods, and a status light in p.flag colour on the mast.
+// cabin at the stern, six cargo slots for p.crates pods, and a status light in p.flag colour on the mast. On the water
+// under it (all inside its footprint, which the quay keeps on open water): a broken reflection of the hull, its shadow, a
+// thin cyan hover-wash ring and the thruster glow; the hull's bottom band is dark (its waterline read).
 // p: { head: 'E'|'S'|'W'|'N', accent?, flag?: hex, crates?: 0..6, hl?: bool, v? }. Pivot: the hull centre at water level.
 import { canvasOf, hex, hash01, lt, dk, HEX } from '../px.js';
 import { BODY, NEON, WINDOW_LIT } from '../palette.js';
@@ -10,7 +12,7 @@ export const frames = 1;
 export const emissive = true;
 export const len = 2;          // keel length in tiles
 const HOVER = 6, THICK = 5;
-export function extent(p, style) { return [-30, -42, 30, 18]; }
+export function extent(p, style) { return [-30, -42, 30, 24]; }
 const HEADS = ['E', 'S', 'W', 'N'];
 const hw = a => (a > 6 ? Math.max(2, 6 - (a - 6) * 0.4) : 6);
 const PODS = [BODY.teal, BODY.plum, BODY.steel, BODY.slate, BODY.teal, BODY.plum];
@@ -22,7 +24,21 @@ export function draw(g, p, fx, fy, t, lit, style, eg) {
   const crates = Math.max(0, Math.min(6, (p && p.crates) | 0)), hl = !!(p && p.hl);
   const c = canvasOf(...extent(p, style)), neon = neonCell(lit, acc);
   const at = (a, b, z = 0) => { const [x, y] = rot(a, b); return view(x, y, z); };
-  // soft shadow on the water under the hull, then the thruster wash
+  // the hull mirrored in the water below its keel (every other row: a broken reflection), its neon stripe a little brighter
+  for (let a = -16; a <= 16; a += 0.5) for (let b = -6; b <= 6; b += 0.5) {
+    if (Math.abs(b) > hw(a)) continue;
+    for (let k = 0; k < THICK; k++) {
+      const [x, y] = at(a, b, -(HOVER + k));
+      if (y & 1) continue;
+      if (k === 2) (lit ? c.glow : c.set).call(c, x, y, acc, lit ? 46 : 38); else c.set(x, y, R[2], 30);
+    }
+  }
+  // soft shadow on the water under the hull, a thin cyan hover-wash ring round it, then the thruster wash
+  for (let a = -19; a <= 19; a += 0.5) for (let b = -9.5; b <= 9.5; b += 0.5) {
+    const d = (a / 19) ** 2 + (b / 9.5) ** 2; if (d > 1 || d < 0.8) continue;
+    const [x, y] = at(a, b, 0); if ((x + y) & 1) continue;
+    (lit ? c.glow : c.set).call(c, x, y, NEON.cyan, lit ? 44 : 52);
+  }
   for (let a = -17; a <= 17; a += 0.5) for (let b = -8; b <= 8; b += 0.5) {
     const d = (a / 17) ** 2 + (b / 7.5) ** 2; if (d > 1) continue;
     const [x, y] = at(a, b, 0); c.set(x, y, [8, 4, 20], d > 0.6 ? 46 : 84);
@@ -39,8 +55,9 @@ export function draw(g, p, fx, fy, t, lit, style, eg) {
         for (const [sa, sb] of SLOTS) if (Math.abs(a - sa) <= 2.6 && Math.abs(b - sb) <= 2.1) return (Math.abs(Math.abs(a - sa) - 2.6) < 0.6 || Math.abs(Math.abs(b - sb) - 2.1) < 0.6) ? R[0] : R[1];
         return Math.abs(b) > hw(a) - 1.1 ? R[4] : null;
       }
-      if (z === HOVER) return R[0];
-      if (z === HOVER + 1) return neon;
+      if (z === HOVER) return dk(R[0], 0.35);   // the waterline band
+      if (z === HOVER + 1) return R[0];
+      if (z === HOVER + 2) return neon;
       return null;
     },
   });

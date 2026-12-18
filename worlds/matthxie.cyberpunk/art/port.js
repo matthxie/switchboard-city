@@ -25,14 +25,18 @@ export function venueOf(world, village) {
 }
 
 const BAY = 3;   // tiles a berth bay runs along its face axis from its north corner (engine/world/quay.js BAY_SPAN)
-/** The land the berth bays moor against: for every berth whose bay starts at the edge (the tile on its landward end is
- *  land), that tile; returns the box round them and the venue anchor (one tile wider along the edge), or null. All the
- *  venue's berths count, held or not, so the quay is the same whatever the number of hulls. */
+const NEAR = 3;  // a row-0 bay lies 1 or 2 tiles of open water off the edge (quay.js QUAY_GAP + QUAY_SLIDE); row 1 lies further
+/** The land the berth bays moor against: for every berth whose bay lies just off the edge (land within NEAR tiles
+ *  landward of its end, over water), that land tile; returns the box round them and the venue anchor (one tile wider
+ *  along the edge), or null. All the venue's berths count, held or not, so the quay is the same whatever the number of
+ *  hulls. */
 export function alongOf(ven, land) {
   let box = null;
   for (const b of Array.isArray(ven?.berths) ? ven.berths : []) {
-    const f = b.face | 0, [x, y] = f === 1 ? [b.tx, b.ty - 1] : f === 3 ? [b.tx, b.ty + BAY] : f === 0 ? [b.tx - 1, b.ty] : [b.tx + BAY, b.ty];
-    if (land.water(x, y)) continue;
+    const f = b.face | 0, [dx, dy] = [[-1, 0], [0, -1], [1, 0], [0, 1]][f & 3];
+    let [x, y] = f === 1 ? [b.tx, b.ty] : f === 3 ? [b.tx, b.ty + BAY - 1] : f === 0 ? [b.tx, b.ty] : [b.tx + BAY - 1, b.ty], hit = false;
+    for (let k = 0; k < NEAR && !hit; k++) { x += dx; y += dy; hit = !land.water(x, y); }
+    if (!hit) continue;
     const across = f & 1 ? [1, 0] : [0, 1];
     box ??= { x0: ven.tx, y0: ven.ty, x1: ven.tx, y1: ven.ty };
     box.x0 = Math.min(box.x0, x - across[0]); box.x1 = Math.max(box.x1, x + across[0]);

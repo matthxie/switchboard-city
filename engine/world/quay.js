@@ -13,14 +13,19 @@
 // read it). A bay is BAY_SPAN tiles long on that axis (one hull and its margins), one tile wide, at an offset o along the
 // edge (0, -pitch, +pitch, -2 pitch, ...). Row 0: going seaward from the anchor's row, the bay starts on the first free
 // water tile, which must follow a land tile (the edge; not a deck or an object over water), within QUAY_DEPTH tiles.
-// Row k: every offset on the line one tile past the farthest end of row k - 1. Every tile of a bay must be free water;
-// a slot that is not is skipped (never on land, an object, the venue's own deck, or another venue's bay).
+// Row 0 does not touch the edge: QUAY_GAP tiles of open water lie between the edge and the bay (the quay's wall face
+// hangs over the first water row on screen), and when the tiles round that slot are not all open water the bay may lie
+// up to one tile further out. Row k: every offset on the line one tile past the farthest end of row k - 1. Every tile of
+// a bay must be free water, and every tile round it (the ring one tile wide, corners too) open water: no land (so no quay),
+// deck, road or object; another bay in the ring is fine (the lanes between bays). A slot that fails is skipped.
 // A berth { id: 'q<row>.<o>', tx, ty, face } names the bay's north corner tile (its smallest x and y), face = seaward
 // (bow out to sea: 0 +x, 1 +y, 2 -x, 3 -y); the hull lies on the bay's middle (BAY_SPAN / 2 along the face axis).
 // Berths come in fill order: row 0 from the anchor outwards, then row 1, ...
 
 export const BAY_SPAN = 3;
 export const QUAY_DEPTH = 6;
+export const QUAY_GAP = 1;      // open water tiles between the land edge and a row-0 bay
+export const QUAY_SLIDE = 1;    // how much further out a row-0 bay may lie when the slot at the gap is not clear
 export const QUAY_DEFAULTS = Object.freeze({ reach: 8, pitch: 2, rows: 2 });
 const LIMITS = { reach: [1, 32], pitch: [1, 8], rows: [1, 4] };
 const KIND_RE = /^[a-z][a-z0-9_-]{0,31}$/;
@@ -70,15 +75,21 @@ export function bayTiles(b) {
 /**
  * The berths of one venue along its edge.
  * @param {{ anchor: { tx: number, ty: number }, rect?: { x: number, y: number, w: number, h: number } }} site
- * @param {{ free: (tx: number, ty: number) => boolean, land: (tx: number, ty: number) => boolean }} tiles free: a tile of
- *   open water no one holds (in the grid); land: a tile of land (in the grid, not of a water class)
+ * @param {{ free: (tx: number, ty: number) => boolean, land: (tx: number, ty: number) => boolean,
+ *   open?: (tx: number, ty: number) => boolean }} tiles free: a tile of open water no one holds (in the grid); land: a tile
+ *   of land (in the grid, not of a water class); open: open water (no land, deck, road or object; a bay is fine; default:
+ *   not land)
  * @param {{ reach: number, pitch: number, rows: number }} spec a cleanQuay spec
  * @returns {Array<{ id: string, tx: number, ty: number, face: number }>} in fill order
  */
-export function quayBerths({ anchor, rect }, { free, land }, spec) {
+export function quayBerths({ anchor, rect }, { free, land, open = (x, y) => !land(x, y) }, spec) {
   const d = seawardOf(anchor, rect), e = d.dy ? { x: 1, y: 0 } : { x: 0, y: 1 }, face = FACE(d);
   const at = (o, s) => [anchor.tx + e.x * o + d.dx * s, anchor.ty + e.y * o + d.dy * s];
-  const clear = (o, s) => { for (let i = 0; i < BAY_SPAN; i++) if (!free(...at(o, s + i))) return false; return true; };
+  const clear = (o, s) => {
+    for (let i = 0; i < BAY_SPAN; i++) if (!free(...at(o, s + i))) return false;
+    for (let i = -1; i <= BAY_SPAN; i++) for (let j = -1; j <= 1; j++) if ((j || i < 0 || i >= BAY_SPAN) && !open(...at(o + j, s + i))) return false;
+    return true;
+  };
   const offsets = [0];
   for (let k = spec.pitch; k <= spec.reach; k += spec.pitch) offsets.push(-k, k);
   const out = [];
@@ -86,12 +97,17 @@ export function quayBerths({ anchor, rect }, { free, land }, spec) {
     const [x0, y0] = at(o, s), [x1, y1] = at(o, s + BAY_SPAN - 1);
     out.push({ id: `q${row}.${o}`, tx: Math.min(x0, x1), ty: Math.min(y0, y1), face });
   };
-  // row 0: each bay on the first open water past the edge
+  // row 0: each bay QUAY_GAP tiles past the first open water at the edge (or up to QUAY_SLIDE further), over open water
   let far = -1;
   for (const o of offsets) {
     for (let s = 1; s <= QUAY_DEPTH; s++) {
       if (!free(...at(o, s))) continue;
-      if (land(...at(o, s - 1)) && clear(o, s)) { add(0, o, s); far = Math.max(far, s + BAY_SPAN - 1); }
+      if (land(...at(o, s - 1))) {
+        for (let t = s; t <= s + QUAY_GAP + QUAY_SLIDE; t++) {
+          if (!open(...at(o, t))) break;
+          if (t >= s + QUAY_GAP && clear(o, t)) { add(0, o, t); far = Math.max(far, t + BAY_SPAN - 1); break; }
+        }
+      }
       break;
     }
   }

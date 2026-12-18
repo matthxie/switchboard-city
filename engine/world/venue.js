@@ -306,8 +306,8 @@ export function buildVenues(world, sites, input, mod, persisted, ctx = {}, { see
 /** What buildVenues needs to place quay berths (quay.js); null without a grid. The spec comes from
  *  the world that draws the venue's owner (its project's world, as the skin per project; else the page world): its
  *  art.craft.quay when it names this kind (or no kinds), else the VenueDef's own quay. A tile is free when it is in the
- *  grid, of a water class, with no ground, road, object or other bay on it; the edge a bay moors against is land (not of a
- *  water class). Taken tiles carry over from venue to venue, so two venues' bays never overlap. */
+ *  grid, of a water class, with no ground, road, object or other bay on it; open when it is free or only another bay holds
+ *  it (the ring round a bay); the edge a bay moors against is land (not of a water class). Taken tiles carry over from venue to venue, so two venues' bays never overlap. */
 function quayContext(grid, objects, mod, input) {
   if (!grid) return null;
   const projects = Array.isArray(input?.projects) ? input.projects : [];
@@ -325,18 +325,19 @@ function quayContext(grid, objects, mod, input) {
     if (r.problems.length) lint.push({ kind: 'venue-quay', venue: id, reason: 'quay must be { reach?, pitch?, rows? } with integers in range (engine/world/quay.js); a bad value takes its default' });
     return r.spec;
   };
-  const free = (x, y) => {
+  // open: water with no ground, road or object on it (another bay may hold it: the lanes round a bay); free: open, no bay
+  const open = (x, y) => {
     if (!grid.inBounds(x, y) || !water.has(grid.get('terrain', x, y)) || grid.get('ground', x, y) !== 0 || grid.get('road', x, y) !== 0 || grid.get('occ', x, y) !== 0) return false;
     if (!held || heldAt !== objects?.size) {
       held = new Set(); heldAt = objects?.size;
       for (const o of objects?.values?.() ?? []) for (let j = 0; j < (o.h || 1); j++) for (let i = 0; i < (o.w || 1); i++) held.add(`${o.tx + i},${o.ty + j}`);
     }
-    const k = `${x},${y}`;
-    return !held.has(k) && !taken.has(k);
+    return !held.has(`${x},${y}`);
   };
+  const free = (x, y) => open(x, y) && !taken.has(`${x},${y}`);
   const land = (x, y) => grid.inBounds(x, y) && !water.has(grid.get('terrain', x, y));
   const place = (site, spec) => {
-    const out = quayBerths(site, { free, land }, spec);
+    const out = quayBerths(site, { free, land, open }, spec);
     for (const b of out) for (const [x, y] of bayTiles(b)) taken.add(`${x},${y}`);
     return out;
   };
