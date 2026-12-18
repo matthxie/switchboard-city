@@ -27,21 +27,22 @@ test('lighting: the veil colour comes from the skin when one is given, else the 
   assert.equal(typeof createLighting({ world: { objects: new Map() }, createCanvas: () => null, tint: { veil: '#141030', glow: '#ff9a5a' } }), 'object');
 });
 
-test('render ground: in the separate layout a project skin covers the land of its whole area; water keeps the page sea', () => {
+test('render ground: in the separate layout a project skin covers the land and shallows of its area; open water keeps the page sea', () => {
   const fantasy = resolveMod('agentville.fantasy'), dusk = resolveMod('agentville.dusk');
-  const GRASS = fantasy.terrain.classes.find(c => c.name === 'grass').code, SEA = fantasy.terrain.classes.find(c => c.name === 'sea').code;
-  const W = 8, H = 4, terrain = new Uint8Array(W * H).fill(GRASS);
-  for (let y = 0; y < H; y++) terrain[y * W + 7] = SEA;   // the last column is water
+  const code = n => fantasy.terrain.classes.find(c => c.name === n).code, GRASS = code('grass'), SEA = code('sea'), DEEP = code('deep-sea');
+  // x 0 and x 9: open water (the grid's first tile is open water); a: x 1..4; b: block x 5..6, area x 5..9; x 8 shallows
+  const W = 10, H = 4, terrain = new Uint8Array(W * H).fill(GRASS);
+  for (let y = 0; y < H; y++) { terrain[y * W] = DEEP; terrain[y * W + 8] = SEA; terrain[y * W + 9] = DEEP; }
   const grid = { ox: 0, oy: 0, w: W, h: H, version: 1, ground: new Uint8Array(W * H), terrain, road: new Uint8Array(W * H) };
   const style = { key: 'k', paving: null };
-  // b's block is 2 tiles wide, its area all of x 4..7: x 6 is land outside the block, x 7 water
-  const world = { grid, villages: [{ name: 'a', block: { x: 0, y: 0, w: 4, h: H }, area: { x: 0, y: 0, w: 4, h: H }, style },
-    { name: 'b', block: { x: 4, y: 0, w: 2, h: H }, area: { x: 4, y: 0, w: 4, h: H }, style, skinWorld: 'agentville.dusk' }] };
+  const world = { grid, villages: [{ name: 'a', block: { x: 1, y: 0, w: 4, h: H }, area: { x: 1, y: 0, w: 4, h: H }, style },
+    { name: 'b', block: { x: 5, y: 0, w: 2, h: H }, area: { x: 5, y: 0, w: 5, h: H }, style, skinWorld: 'agentville.dusk' }] };
   const fills = [];
-  createGround({ world, mod: fantasy, createCanvas: () => null }).drawChunks({ poly: (pts, col) => fills.push(col) }, { x: 4, y: 2, z: 0.25 }, { cssW: 4000, cssH: 4000 });
+  createGround({ world, mod: fantasy, createCanvas: () => null }).drawChunks({ poly: (pts, col) => fills.push(col) }, { x: 5, y: 2, z: 0.25 }, { cssW: 4000, cssH: 4000 });
   assert.equal(fills.filter(c => c === dusk.skin.classes.grass).length, 3 * H, 'block and the land past it: dusk');
   assert.equal(fills.filter(c => c === fantasy.skin.classes.grass).length, 4 * H, 'the other project: fantasy');
-  assert.equal(fills.filter(c => c === fantasy.skin.classes.sea).length, H, 'the water: the page sea');
+  assert.equal(fills.filter(c => c === dusk.skin.classes.sea).length, H, 'its shallows: dusk');
+  assert.equal(fills.filter(c => c === fantasy.skin.classes['deep-sea']).length, 2 * H, 'the open water: the page sea');
 });
 
 test('skin-tint: style colours taken out of the tints and mixed back return; pixels mix like the skin', async () => {

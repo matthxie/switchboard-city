@@ -63,20 +63,32 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
       key: (tileReads ? styleKeyFor(v.style, tileReads) : '') + (skin ? `|skin:${v.skinWorld}` : ''),
       ...(skin ? { skin, cols: coloursOf(skin, worldTints(v.skinWorld)) } : {}) });
   }
-  // ... and its land outside the block too: a settlement with an area of its own (the separate layout) wears its skin
-  // on every land tile of that area (beach, meadow, the ground under its trees); water stays the world's sea
+  // ... and its land and shallow water outside the block too: a settlement with an area of its own (the separate layout)
+  // wears its skin on every land tile of that area (beach, meadow, the ground under its trees) and on its water that is
+  // not the open water of the map (the shallows round it). A tile just outside every area (an islet, the shallows' edge)
+  // goes to the nearest area within NEAR tiles. The open water between areas stays the world's.
   const water = new Set((mod?.terrain?.classes || []).filter(c => c?.water && Number.isInteger(c.code)).map(c => c.code));
-  const areas = [];
-  for (const v of world.villages || []) if (v?.area && v.skinWorld) {
-    const skin = worldSkin(v.skinWorld);
-    if (skin) areas.push({ x: v.area.x, y: v.area.y, x1: v.area.x + v.area.w, y1: v.area.y + v.area.h, skin, cols: coloursOf(skin, worldTints(v.skinWorld)), key: `skin:${v.skinWorld}` });
+  const NEAR = 6, areas = [], allAreas = [];
+  for (const v of world.villages || []) if (v?.area) {
+    const skin = v.skinWorld ? worldSkin(v.skinWorld) : null;
+    const a = { x: v.area.x, y: v.area.y, x1: v.area.x + v.area.w, y1: v.area.y + v.area.h, skin, ...(skin ? { cols: coloursOf(skin, worldTints(v.skinWorld)), key: `skin:${v.skinWorld}` } : {}) };
+    allAreas.push(a);
+    if (skin) areas.push(a);
   }
   const ownCols = blocks.some(b => b.cols) || areas.length > 0;
   const blockAt = (tx, ty) => { for (const b of blocks) if (tx >= b.x && tx < b.x1 && ty >= b.y && ty < b.y1) return b; return null; };
+  // the open water: the class of the grid's first tile (the separate layout always rings the map with it)
+  const openCode = grid.w && grid.h ? grid.terrain[0] : -1;
   const areaAt = (tx, ty, i) => {
-    if (!areas.length || water.has(grid.terrain[i])) return null;
-    for (const a of areas) if (tx >= a.x && tx < a.x1 && ty >= a.y && ty < a.y1) return a;
-    return null;
+    if (!areas.length) return null;
+    const t = grid.terrain[i];
+    if (water.has(t) && t === openCode) return null;
+    let best = null, bd = NEAR + 1;
+    for (const a of allAreas) {
+      const d = Math.max(a.x - tx, tx - (a.x1 - 1), a.y - ty, ty - (a.y1 - 1), 0);
+      if (d < bd) { bd = d; best = a; if (!d) break; }
+    }
+    return best?.skin ? best : null;
   };
   const versionOf = () => world.version ?? grid.version ?? 0;
   let memoVer = null;
@@ -103,7 +115,7 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
       for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619);
     }
     for (const a of areas) {
-      if (a.x1 <= x0 || a.x > x1 || a.y1 <= y0 || a.y > y1) continue;
+      if (a.x1 + NEAR <= x0 || a.x - NEAR > x1 || a.y1 + NEAR <= y0 || a.y - NEAR > y1) continue;
       const k = `${a.key}@${a.x},${a.y},${a.x1},${a.y1}`;
       for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619);
     }
