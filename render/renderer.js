@@ -1436,5 +1436,6 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     if (!more && v.groundDone) v.done = true;
     return { built, baked, more };
   }
-  return { setWorld, draw, holdFrame, stats, setKeep, setAtlas, release, memory: M, rasterIdle, prefetchIdle, wantsPrefetch, entryOf, noteSeen: ids => actorArt?.noteSeen?.(ids), accents: () => accents };
+  return { setWorld, draw, holdFrame, stats, setKeep, setAtlas, release, memory: M, rasterIdle, prefetchIdle, wantsPrefetch, entryOf, noteSeen: ids => actorArt?.noteSeen?.(ids), accents: () => accents,
+    art: () => artKit?.describe?.() ?? null };
 }

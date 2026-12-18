@@ -119,3 +119,21 @@ test('createArtKit: line movers run arc-length on a closed line or there and bac
   assert.equal(at(1)['shuttle:0'].car, 0); assert.equal(at(7)['shuttle:0'].car, 2);
   assert.deepEqual(at(3.3), at(3.3), 'a pure function of t');
 });
+
+test('createArtKit: describe() lists each settlement movers (kind, length, path in tiles) as plain JSON', () => {
+  const dot = { name: 'dot', extent: () => [-2, -2, 2, 2], draw() {} };
+  const ring = Array.from({ length: 200 }, (_, i) => [5 + 3 * Math.cos((i / 200) * 2 * Math.PI), 5 + 3 * Math.sin((i / 200) * 2 * Math.PI)]);
+  const art = { owner: 'x', props: { dot }, movers: () => [
+    { id: 'ring', model: 'dot', line: ring, speed: 2 },
+    { id: 'shuttle', model: 'dot', line: [[1.5, 1.5], [6.5, 1.5]], shuttle: true },
+    { id: 'old', model: 'dot', path: [[0, 0], [3, 0], [3, 3], [0, 3]] },
+  ] };
+  const world = { villages: [{ name: 'v', block: { x: 0, y: 0, w: 10, h: 10 } }], objects: new Map(), grid: null, mod: { art } };
+  const d = createArtKit({ world, mod: { art }, resolve: () => null }).describe();
+  const m = Object.fromEntries(d.v.movers.map(x => [x.id, x]));
+  assert.deepEqual(Object.keys(m), ['ring', 'shuttle', 'old']);
+  assert.deepEqual([m.ring.kind, m.shuttle.kind, m.old.kind], ['loop', 'shuttle', 'path']);
+  assert.ok(m.ring.path.length <= 64 && Math.abs(m.ring.length - 2 * Math.PI * 3) < 0.1);
+  assert.equal(m.shuttle.length, 5);
+  assert.deepEqual(JSON.parse(JSON.stringify(d)), d);
+});

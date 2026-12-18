@@ -104,9 +104,11 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {number|null} snapshotAt   the snapshot's `now` (ms)
  * @property {string} layout             'shared' or 'apart'
  * @property {{ name: string, label: string|null, tiles: { x: number, y: number, w: number, h: number }, rect: CssRect,
- *   accent: string|null, prs: number }[]} projects   label: the sign's text when the snapshot gives one (contract 1.3
- *   Project.label), else null (the sign shows the name). prs: that project's PRs drawn as ships (they hold a venue berth
- *   this poll; a merged PR sailing away is not counted), 0 when none
+ *   accent: string|null, prs: number, berths: { pr: string, venue: string, berth: string, tx: number, ty: number,
+ *   face: number }[], art?: { movers: object[], decor: object } }[]} projects   label: the sign's text when the snapshot
+ *   gives one (contract 1.3 Project.label), else null (the sign shows the name). prs: that project's PRs drawn as ships
+ *   (they hold a venue berth this poll; a merged PR sailing away is not counted), 0 when none. berths: the berth each of
+ *   them holds. art: the world art kit's movers (paths in tiles) and decor counts, when its world has an art kit
  * @property {{ id: string, name: string, project: string, bucket: string, needsYou: boolean, rect: CssRect|null }[]} agents
  *   rect: the drawn sprite, null when the agent is indoors or off screen
  * @property {{ text: string, cls: string, x: number, y: number }[]} labels
@@ -746,12 +748,20 @@ export function createVillage(host, options = {}) {
         const id = toServerId(hh.id) ?? hh.id;
         if (!drawn.has(id)) { const [x0, y0, x1, y1] = hh.rect; drawn.set(id, rect(x0, y0, x1 - x0, y1 - y0)); }
       }
-      const labels = labelsOf(), ships = berthedByProject();
+      const labels = labelsOf(), ships = berthedByProject(), art = renderer?.art?.() ?? null;
+      // each held berth by project: the PR, its venue berth and tile (where its hull lies)
+      const held = new Map();
+      for (const [id, b] of Object.entries(berths?.prs ?? {})) {
+        const k = id.slice(0, id.lastIndexOf('#'));
+        if (!held.has(k)) held.set(k, []);
+        held.get(k).push({ pr: id.slice(id.lastIndexOf('#') + 1), venue: b.venue, berth: b.berth, tx: b.tx, ty: b.ty, face: b.face });
+      }
       const projects = (world?.villages ?? []).map(v => {
         const b = v.block, pts = [css(b.x, b.y), css(b.x + b.w, b.y), css(b.x, b.y + b.h), css(b.x + b.w, b.y + b.h)];
         const xs = pts.map(p => p.x), ys = pts.map(p => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
         return { name: v.name, label: labels.get(v.name) ?? null, tiles: { x: b.x, y: b.y, w: b.w, h: b.h }, rect: rect(x0, y0, Math.max(...xs) - x0, Math.max(...ys) - y0),
-          accent: renderer?.accents?.().get(v.name) ?? v.accent ?? null, prs: ships.get(v.name) ?? 0 };
+          accent: renderer?.accents?.().get(v.name) ?? v.accent ?? null, prs: ships.get(v.name) ?? 0, berths: held.get(v.name) ?? [],
+          ...(art?.[v.name] ? { art: art[v.name] } : {}) };
       });
       const agents = (view?.agents ?? []).filter(a => !a.hidden).map(a => ({ id: a.id, name: a.name ?? a.id, project: a.project ?? null,
         bucket: a.bucket, needsYou: !!a.needsYou, rect: drawn.get(a.id) ?? null }));

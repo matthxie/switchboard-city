@@ -432,7 +432,20 @@ export function createArtKit({ world, mod, resolve }) {
     return scratch;
   }
 
-  return { modelOf, raster, decor, frame: actorFrame, withMovers, drawEmissive, hasMovers: movers.length > 0 || anyBerthArt };
+  /** Plain JSON for tools (village.describe): per settlement, its movers (the line or tile path, at most 64 points, in
+   *  tiles) and its decor counted by art name. */
+  function describe() {
+    const r = n => Math.round(n * 10) / 10, out = {};
+    const of = name => (out[name] ??= { movers: [], decor: {} });
+    for (const m of movers) {
+      const name = m.id.slice(6, m.id.lastIndexOf(':')), step = Math.max(1, Math.ceil(m.pts.length / 64));
+      of(name).movers.push({ id: m.id.slice(m.id.lastIndexOf(':') + 1), model: m.model, kind: m.line ? (m.closed ? 'loop' : 'shuttle') : 'path',
+        cars: m.cars, length: r(m.L), path: m.pts.filter((_, i) => i % step === 0).map(([x, y]) => [r(x), r(y)]) });
+    }
+    for (const d of decor()) { const o = of(d.project).decor; o[d.kit.name] = (o[d.kit.name] | 0) + 1; }
+    return out;
+  }
+  return { modelOf, raster, decor, describe, frame: actorFrame, withMovers, drawEmissive, hasMovers: movers.length > 0 || anyBerthArt };
 }
 
 /** What a kit's decor and movers may read of the ground: the terrain class name of a tile, whether it is water or a road,
