@@ -107,7 +107,20 @@ export function attachInput({ cv, host, camera, getHits, pick, alphaAt, resolve,
     const kb = e.clientX === 0 && e.clientY === 0;
     app.menu(p.id, kb ? screenAt(p.id) : { x: e.clientX, y: e.clientY });
   };
-  const onWheel = e => { e.preventDefault(); camera.wheel(e.deltaY, css(e)); };   // parity: camera.wheel-anchor
+  // parity: camera.wheel-anchor. A camera with a zoom ladder zooms smoothly: wheel and trackpad pinch (wheel + ctrlKey), and
+  // WebKit's gesture events (Safari, WKWebView), whose scale counts from the gesture's start. While a gesture event
+  // sequence runs, the pinch's ctrl-wheel events (if the engine also sends them) are left out so it does not count twice.
+  let pinch0 = null;   // { scale } at the last gesture event
+  const onWheel = e => { e.preventDefault(); if (pinch0 && e.ctrlKey) return; camera.wheel(e.deltaY, css(e), e); };
+  const onGesture = e => {
+    e.preventDefault?.();
+    if (e.type === 'gestureend') { pinch0 = null; return; }
+    const s = Number(e.scale) > 0 ? Number(e.scale) : 1;
+    if (e.type === 'gesturestart' || !pinch0) { pinch0 = { scale: s }; return; }
+    const f = s / pinch0.scale;
+    pinch0.scale = s;
+    camera.pinch(f, css(e));
+  };
   // parity: inp.keyboard-cycle-by-bucket, inp.keyboard-enter-select, inp.keyboard-menu-keys
   const onKey = e => {
     const sel = () => st.cursor || selected?.() || null;
@@ -126,7 +139,8 @@ export function attachInput({ cv, host, camera, getHits, pick, alphaAt, resolve,
   const onBlur = () => { if (st.cursor) { st.cursor = null; changed(); } };
 
   const L = [['pointerdown', onDown], ['pointermove', onMove], ['pointerup', onUp], ['pointercancel', onCancel], ['pointerleave', onLeave],
-    ['dblclick', onDbl], ['contextmenu', onCtx], ['wheel', onWheel, { passive: false }], ['keydown', onKey], ['blur', onBlur]];
+    ['dblclick', onDbl], ['contextmenu', onCtx], ['wheel', onWheel, { passive: false }], ['keydown', onKey], ['blur', onBlur],
+    ...(camera.zooms ? [['gesturestart', onGesture], ['gesturechange', onGesture], ['gestureend', onGesture]] : [])];
   for (const [n, f, o] of L) cv.addEventListener(n, f, o);
   function detach() { clearT(press); for (const [n, f, o] of L) cv.removeEventListener?.(n, f, o); }
   return api;

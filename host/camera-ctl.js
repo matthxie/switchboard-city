@@ -1,23 +1,44 @@
 // Engine camera controller (M4 P1). Pure and DOM-free: vp, store, now and reduceMotion are injected so node tests run it.
 // Camera = { x, y, z } (float tiles at the view centre, zoom). Maths come from camera.js; this adds state, tween, clamp, persistence.
-import { ZOOMS, MAP_ZOOMS, tileRectScreen, fitCamera, stepZoom, zoomAt, clampCamera, cssToWorld } from '../render/index.js';
+import { ZOOMS, MAP_ZOOMS, FINE_ZOOMS, tileRectScreen, fitCamera, stepZoom, zoomAt, clampCamera, clampZoom, nearestZoom, cssToWorld } from '../render/index.js';
 
 const TWEEN_MS = 300;       // parity: camera.tween-300ms
 const DRAG_PX = 4;          // parity: camera.drag-pan-threshold (the threshold itself is applied by input-ctl; exported for it)
 const WHEEL_STEP = 80;
 const CLAMP_PAD = 10;       // parity: camera.clamp-land
+// Ladder mode (a `zooms` ladder): a wheel or pinch scales the zoom continuously, and SETTLE_MS after its last event the
+// zoom snaps to the nearest level. Snapping, not a free settled value: the levels are the crisp device scales, the Map
+// tiles are baked per device scale (a free value would bake and keep a tile set per gesture), and a saved z stays a level.
+const SETTLE_MS = 200;
+const WHEEL_K = 0.002;      // zoom factor per wheel delta px: exp(-deltaY * k); a mouse notch (~100) is about one level
+const PINCH_K = 0.01;       // a pinch (wheel + ctrlKey in WebKit and Chromium) sends small deltas
 export { DRAG_PX };
+
+/** createVillage's `zooms` option -> a ladder (ascending, positive) or null (the classic ZOOMS steps). */
+export function zoomLadder(opt) {
+  if (opt === 'fine') return FINE_ZOOMS;
+  if (!Array.isArray(opt)) return null;
+  const l = [...new Set(opt.filter(z => typeof z === 'number' && z > 0 && Number.isFinite(z)))].sort((a, b) => a - b);
+  return l.length >= 2 ? l : null;
+}
 
 /** parity: loop.visibility-rules. The village draws unless hidden, zero-width, or under a full panel (peek and village-only count as visible). */
 export function isActive({ hidden = false, panel = '', peek = false, villageOnly = false, width = 1 } = {}) {
   return !hidden && (panel !== 'full' || !!peek || !!villageOnly) && width > 0;
 }
 
-export function createCameraCtl({ vp, store, key, reduceMotion = false, now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) } = {}) {
+/**
+ * zooms: a ladder (zoomLadder()) turns on ladder mode: steps go through it, wheel and pinch zoom continuously round the
+ * pointer and settle on a level, and every zoom pans freely (no Map fit lock). Without it the classic steps hold.
+ * timers: { setTimeout, clearTimeout } for the settle (ladder mode only); onSettle(): called after a gesture settled.
+ */
+export function createCameraCtl({ vp, store, key, reduceMotion = false, now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()), zooms = null, timers = globalThis, onSettle } = {}) {
+  const ladder = zoomLadder(zooms);
   const view = () => (typeof vp === 'function' ? vp() : vp) || { w: 0, h: 0 };
   const reduce = () => (typeof reduceMotion === 'function' ? !!reduceMotion() : !!reduceMotion);
   let cam = { x: 0, y: 0, z: 2 }, focus = null, bounds = null;
   let userMoved = false, tween = null, homeLater = false, wheelAcc = 0;
+  let gesture = null;   // ladder mode, while a wheel or pinch zoom is in flight: { anchor, timer }
 
   // parity: camera.persisted
   const remember = () => { userMoved = true; persist(); };
@@ -26,7 +47,7 @@ export function createCameraCtl({ vp, store, key, reduceMotion = false, now = ()
   // parity: camera.clamp-land (land + 10 tiles); on Map the camera is a fit level, centred on the town
   function clamp(c) {
     let o = bounds ? clampCamera(c, bounds, CLAMP_PAD) : c;
-    if (o.z < 1 && focus) { const f = fitCamera(focus, view()); o = { ...o, x: f.x, y: f.y }; }
+    if (!ladder && o.z < 1 && focus) { const f = fitCamera(focus, view()); o = { ...o, x: f.x, y: f.y }; }
     return o;
   }
   // Map level that shows the whole town: the largest of 1/2, 1/4, 1/8 that fits.
@@ -54,7 +75,8 @@ export function createCameraCtl({ vp, store, key, reduceMotion = false, now = ()
       const v = view();
       if (!v.w) { homeLater = true; return false; }   // parity: camera.fit-waits-hidden
       homeLater = false;
-      const f = fitCamera(focus, v);
+      settleNow(false);
+      const f = fitCamera(focus, v, { zooms: ladder ?? undefined });
       cam = { ...cam, z: f.z };
       panTo(f.x, f.y, animate);
       return true;
@@ -67,6 +89,15 @@ export function createCameraCtl({ vp, store, key, reduceMotion = false, now = ()
     },
     // parity: camera.zoom-levels
     setZoom(z, anchor) {
+      if (ladder) {
+        if (!ladder.includes(z)) return false;
+        settleNow(false);
+        if (z === cam.z) return false;
+        tween = null;
+        cam = clamp(zoomAt(cam, view(), z, anchor));
+        remember();
+        return true;
+      }
       if (!ZOOMS.includes(z)) return false;
       if (z < 1) { if (cam.z < 1) return false; z = mapLevel(); }
       if (z === cam.z) return false;
@@ -76,15 +107,37 @@ export function createCameraCtl({ vp, store, key, reduceMotion = false, now = ()
       return true;
     },
     // parity: camera.zoom-buttons
-    zoomStep(dir, anchor) { return ctl.setZoom(stepZoom(cam.z, dir), anchor); },
+    zoomStep(dir, anchor) { return ctl.setZoom(stepZoom(cam.z, dir, ladder ?? undefined), anchor); },
     // parity: camera.wheel-anchor: 80-delta accumulator, one step per crossing, anchored at the pointer
-    wheel(deltaY, anchor) {
+    // Ladder mode: a continuous zoom round the pointer (e: the wheel event's ctrlKey, set by a trackpad pinch, and deltaMode)
+    wheel(deltaY, anchor, e) {
+      if (ladder) {
+        const d = deltaY * (e?.deltaMode === 1 ? 16 : e?.deltaMode === 2 ? 400 : 1);
+        return ctl.pinch(Math.exp(-d * (e?.ctrlKey ? PINCH_K : WHEEL_K)), anchor);
+      }
       wheelAcc += deltaY;
       if (Math.abs(wheelAcc) <= WHEEL_STEP) return false;
       const dir = wheelAcc < 0 ? 1 : -1;
       wheelAcc = 0;
       return ctl.zoomStep(dir, anchor);
     },
+    /** Ladder mode: scale the zoom by `factor` round CSS `anchor` (a gesture frame); it settles SETTLE_MS after the last call. */
+    pinch(factor, anchor) {
+      if (!ladder || !(factor > 0) || !Number.isFinite(factor)) return false;
+      const z = clampZoom(cam.z * factor, ladder);
+      tween = null;
+      if (gesture) timers.clearTimeout(gesture.timer);
+      gesture = { anchor: anchor ?? gesture?.anchor ?? null, timer: timers.setTimeout(() => settleNow(true), SETTLE_MS) };
+      if (z !== cam.z) cam = clamp(zoomAt(cam, view(), z, anchor));
+      userMoved = true;
+      return true;
+    },
+    /** True while a wheel or pinch zoom is in flight (ladder mode): frames scale the last drawn frame until it settles. */
+    get gesturing() { return !!gesture; },
+    /** The zoom ladder (ladder mode) or null. */
+    get zooms() { return ladder; },
+    /** Settle a gesture in flight now (the debounce does it otherwise). */
+    settle() { return settleNow(true); },
     /** Drag pan: the world follows the pointer by (dx, dy) CSS px. Persisted by endDrag(). */
     panBy(dx, dy) {
       tween = null;
@@ -107,10 +160,20 @@ export function createCameraCtl({ vp, store, key, reduceMotion = false, now = ()
       return !!tween;
     },
     // parity: camera.terminal-save-restore: get() counts a tween in flight as done
-    get() { return { v: 2, x: tween ? tween.x1 : cam.x, y: tween ? tween.y1 : cam.y, z: cam.z }; },
+    get() { return { v: 2, x: tween ? tween.x1 : cam.x, y: tween ? tween.y1 : cam.y, z: gesture ? nearestZoom(cam.z, ladder) : cam.z }; },
     /** Accepts { v: 2, x, y, z }; a classic camera (world px) only restores the zoom level. */
     set(c) {
       if (!c) return;
+      if (ladder) {
+        // any saved zoom (an old level, or a value off the ladder) loads as its nearest level
+        const z = Number.isFinite(+c.z) && +c.z > 0 ? nearestZoom(clampZoom(+c.z, ladder), ladder) : null;
+        const xy = c.v === 2 && Number.isFinite(+c.x) && Number.isFinite(+c.y);
+        if (!xy && z == null) return;
+        settleNow(false);
+        cam = { x: xy ? +c.x : cam.x, y: xy ? +c.y : cam.y, z: z ?? cam.z };
+        tween = null; cam = clamp(cam); userMoved = true;
+        return;
+      }
       if (c.v === 2 && Number.isFinite(+c.x) && Number.isFinite(+c.y)) cam = { x: +c.x, y: +c.y, z: ZOOMS.includes(c.z) ? c.z : cam.z };
       else if (ZOOMS.includes(c.z)) cam = { ...cam, z: c.z };
       else return;
@@ -127,6 +190,20 @@ export function createCameraCtl({ vp, store, key, reduceMotion = false, now = ()
     },
     /** CSS px in the viewport -> tile point on the ground plane. */
     cssToTile(x, y) { const w = cssToWorld(cam, view(), x, y); return { x: w.tx, y: w.ty }; },
+    /** Stop the settle timer (destroy). */
+    stop() { if (gesture) timers.clearTimeout(gesture.timer); gesture = null; },
   };
+  // A gesture in flight ends: the zoom goes to the nearest level round the gesture's anchor. notify: persist and tell the
+  // host (the debounce); a step, a fit or a set() that ends it makes its own move and save.
+  function settleNow(notify) {
+    if (!gesture) return false;
+    const g = gesture;
+    gesture = null;
+    timers.clearTimeout(g.timer);
+    const z = nearestZoom(cam.z, ladder);
+    if (z !== cam.z) cam = clamp(zoomAt(cam, view(), z, g.anchor));
+    if (notify) { remember(); onSettle?.(); }
+    return true;
+  }
   return ctl;
 }

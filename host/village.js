@@ -68,6 +68,9 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {'low' | { preset?: 'low', spriteMB?: number, groundMB?: number, tileMB?: number, atlasPages?: number,
  *   prefetch?: boolean, tileStore?: boolean }} [memory]   render cache budgets (render/memory.js); default: the full
  *   budgets. 'low': smaller caches, no idle prefetch, no Map tiles stored across sessions.
+ * @property {'fine' | number[]} [zooms]   a zoom ladder: 'fine' is render's FINE_ZOOMS (1/16 to 6x, every classic level
+ *   in it). With one, the zoom buttons and keys step through it, wheel and trackpad pinch zoom smoothly round the pointer
+ *   and settle on the nearest level, and every zoom pans freely. Default: the classic levels (ZOOMS) and steps.
  *
  * @typedef {object} Village   what createVillage returns
  * @property {(snapshot?: import('../contract/types.js').SnapshotSource | import('../contract/types.js').SnapshotView) => void} update
@@ -179,7 +182,7 @@ export function createVillage(host, options = {}) {
   const reduceQuery = win.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
   const reduceMotion = () => !!view?.reduceMotion || !!reduceQuery?.matches;
   // parity: camera.persisted
-  const camera = createCameraCtl({ vp, store, key: CAM_KEY, reduceMotion, now: perfNow });
+  const camera = createCameraCtl({ vp, store, key: CAM_KEY, reduceMotion, now: perfNow, zooms: options.zooms, timers: win, onSettle: () => invalidate() });
   const saved = store.get(CAM_KEY, null);
   if (saved && saved.v === 2) camera.set(saved);
   let firstFit = !saved;
@@ -416,6 +419,8 @@ export function createVillage(host, options = {}) {
     if (!w || !h) return;
     if (camera.tick(perfNow())) { /* tween in flight: schedule() keeps rAF going */ }
     const cam = camera.cam;
+    // a zoom gesture's frames scale the last frame drawn: keep it before the canvas is cleared (renderer holdFrame)
+    const gesture = camera.gesturing && !!world && mode === 'town' && !!renderer?.holdFrame?.();
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     cv.style.width = `${w}px`; cv.style.height = `${h}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -440,8 +445,8 @@ export function createVillage(host, options = {}) {
         const actors = actorList();
         hits = renderer.draw({ cam, view: { cssW: w, cssH: h, dpr }, actors, t: sim?.now ?? 0, fx: evfx.active(sim?.now ?? 0), berths: berths?.prs, night: nf.night, phase: nf.phase ?? undefined,
           mode: cam.z <= 0.25 ? 'map' : 'town', alpha: sim?.alpha ?? 1, selected: sim?.selected ?? null, hoverPanel,
-          still: reduceMotion() || simT != null });
-        runOverlays({ w, h, dpr, cam });
+          still: reduceMotion() || simT != null, gesture });
+        if (!gesture) runOverlays({ w, h, dpr, cam });   // a gesture frame's held picture already has them
         overlays(actors, { w, h, dpr, cam });
       } catch (e) { lastError = e.message; console.warn(`engine: frame failed: ${e.message}`); }
     } else if (world) {
@@ -640,7 +645,7 @@ export function createVillage(host, options = {}) {
   });
   // every camera move goes through these events or the zoom buttons: draw the next frame
   const onCanvasMove = () => invalidate();
-  const CANVAS_MOVES = ['wheel', 'pointermove', 'pointerup', 'keydown'];
+  const CANVAS_MOVES = ['wheel', 'pointermove', 'pointerup', 'keydown', ...(camera.zooms ? ['gesturechange', 'gestureend'] : [])];
   for (const ev of CANVAS_MOVES) cv.addEventListener(ev, onCanvasMove, { passive: true });
   const offZoom = bindZoomButtons(doc, camera);
   const zoomEls = ['zoom-in', 'zoom-out', 'zoom-reset'].map(id => doc.getElementById(id)).filter(Boolean);
@@ -714,7 +719,7 @@ export function createVillage(host, options = {}) {
     destroy() {
       if (destroyed) return;
       destroyed = true; wanted = false;
-      win.cancelAnimationFrame(raf); raf = 0; clearTimeout(timer); timer = 0; clearTimeout(artTimer); artTimer = 0; idleWork.stop();
+      win.cancelAnimationFrame(raf); raf = 0; clearTimeout(timer); timer = 0; clearTimeout(artTimer); artTimer = 0; idleWork.stop(); camera.stop();
       resizeObs.disconnect(); doc.removeEventListener('visibilitychange', onVis);
       input.detach(); offZoom();
       for (const ev of CANVAS_MOVES) cv.removeEventListener(ev, onCanvasMove, { passive: true });
