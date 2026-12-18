@@ -24,3 +24,11 @@ test('object elements in prs and everyone still pass', () => {
   assert.deepEqual(validateSnapshot(src), { ok: true, errors: [] });
   assert.doesNotThrow(() => toSnapshotView(src, { now: 0 }));
 });
+
+test('a SnapshotView from a newer contract major is a SnapshotError, not relabelled', async () => {
+  const { SNAPSHOT_VERSION } = await import('../version.js');
+  const view = v => ({ v, now: 0, agents: [], byId: new Map(), quiet: [], projects: [], dock: null });
+  assert.throws(() => toSnapshotView(view(SNAPSHOT_VERSION + 1)), e => e instanceof SnapshotError && /^v: /.test(e.errors[0]) && /Upgrade/.test(e.errors[0]));
+  assert.equal(toSnapshotView(view(SNAPSHOT_VERSION)).v, SNAPSHOT_VERSION);
+  assert.equal(toSnapshotView(view(undefined)).v, SNAPSHOT_VERSION);
+});
