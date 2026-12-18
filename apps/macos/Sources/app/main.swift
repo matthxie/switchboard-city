@@ -455,7 +455,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
                 "lastPollAt": lastPollAt.map(iso.string(from:)) as Any, "nextPollAt": nextPollAt.map(iso.string(from:)) as Any,
                 "intervalS": fixture != nil ? 0 : (onScreen ? 15 : 60), "backoffS": backoff,
             ] as [String: Any],
-            "status": statusLine.stringValue,
+            "status": statusLine.stringValue, "notice": notice.isHidden ? NSNull() : notice.stringValue as Any,
             "github": github.state(),
         ]
         let pids: [(String, Int32?)] = [("app", getpid()), ("web", village?.webPid)]
