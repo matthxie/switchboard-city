@@ -131,7 +131,7 @@ function repackDue(villages, B) {
   return total > 0 && freed >= REPACK_SHARE * total;
 }
 
-export function placeBlocks(villages, persisted, mod, { now, ctxFor = null, seed = 0, fast = true, cache = null, apart = false } = {}) {
+export function placeBlocks(villages, persisted, mod, { now, ctxFor = null, seed = 0, fast = true, cache = null, apart = false, places = null } = {}) {
   if (typeof now !== 'number') throw new TypeError('placeBlocks: `now` (ms) is required');
   const { square: SQUARE, gap: GAP, accents: ACCENT, searchX, searchY, aspect: ASPECT, reserveMs: RESERVE_MS } = layoutOf(mod);
   // M7 growth room: kept round blocks placed into a standing town; the first build of a world (no block saved yet) packs
@@ -322,7 +322,7 @@ export function placeBlocks(villages, persisted, mod, { now, ctxFor = null, seed
   // cache and the layout memo (world/layout.js) can tell an unchanged plan from a new one without hashing it.
   if (cache) for (const pv of villages) cache.notePlan(plans.get(pv.name), cache.planKey({ mod, name: pv.name, tier: pv.tier, seed: hash(pv.name), cap: pv.cap, crowns: pv.crowns, style: pv.style ?? null, worldSeed: seed, chain: plans.get(pv.name)?.chain ?? null }));
   // the separate layout (WorldInput.layout 'apart'): every block on its own area (world/apart.js)
-  if (apart) return placeApart(villages, plans, persisted, mod, { now, gap0: GAP, reserveMs: RESERVE_MS, accents: ACCENT });
+  if (apart) return placeApart(villages, plans, persisted, mod, { now, gap0: GAP, reserveMs: RESERVE_MS, accents: ACCENT, places });
   const live = n => B[n] && !B[n].away ? 0 : 1, area = pv => plans.get(pv.name).w * plans.get(pv.name).h;
   // M7: a nested re-plan whose anchored rect is not free as the town stands goes after the blocks that keep their place,
   // so its move cannot take the room another block grows into this rebuild (no effect without a nested re-plan)

@@ -10,6 +10,7 @@
 //   dock: { loading: [], sailed: [], total: number, level: number },
 //   hideQuiet: boolean, reduceMotion: boolean, demo: boolean,
 //   layout?: 'apart',            // 1.3: only when the source asks for it (every project on its own area)
+//   places?: string[],           // 1.4: with layout 'apart', the projects with a place of their own (sorted, unique)
 // }
 // Agent fields read (copied, never mutated): id, name, project, bucket, severity, prompt, role, parentId, prs[{ id }],
 // live, hidden, important, since, lastActivityAt, needsYou (1.2), folds/pinned/stoppedNote inputs (important.js reads `important`, `hidden`).
@@ -76,7 +77,7 @@ const pickProject = p => {
 };
 
 /**
- * @param {{ agents: object[], byId?: Map, projects?: object[], dock?: object, hideQuiet?: boolean, reduceMotion?: boolean, layout?: string }} src
+ * @param {{ agents: object[], byId?: Map, projects?: object[], dock?: object, hideQuiet?: boolean, reduceMotion?: boolean, layout?: string, places?: string[] }} src
  * @param {{ now?: number, selected?: string|null, demo?: boolean }} opts
  */
 export function makeView(src, { now = Date.now(), selected = null, demo = false } = {}) {
@@ -98,6 +99,8 @@ export function makeView(src, { now = Date.now(), selected = null, demo = false 
     hideQuiet: !!src.hideQuiet, reduceMotion: !!src.reduceMotion, demo,
     ...(src.counts && typeof src.counts === 'object' ? { counts: src.counts } : {}),
     ...(src.layout === 'apart' ? { layout: 'apart' } : {}),   // 1.3; a 1.2 view has no layout key
+    // 1.4; a 1.3 view has no places key
+    ...(src.layout === 'apart' && Array.isArray(src.places) ? { places: [...new Set(src.places.filter(n => typeof n === 'string' && n))].sort() } : {}),
   };
 }
 

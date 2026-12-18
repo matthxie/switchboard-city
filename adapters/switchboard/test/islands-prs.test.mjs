@@ -105,3 +105,12 @@ test('ships: each engineer\'s open PRs berth at their own island\'s jetty (0, 2 
   assert.ok(Object.values(prs).every(b => b.model === 'cutter'), 'an unknown size is a cutter');
   assert.deepEqual(world.lint.filter(l => String(l.kind).startsWith('venue')), []);
 });
+
+test('islands: every island file is a place (contract 1.4), with or without a session today', async () => {
+  const { toSnapshot } = await import('../index.js');
+  const now = Date.parse('2026-12-01T12:00:00Z');
+  const v = toSnapshot({ now, sessions: [{ engineerHandle: 'ana', handle: 'a1', status: 'working', lastHeartbeat: '2026-12-01T11:59:00Z' }],
+    islands: { ben: {}, ana: { world: 'agentville.fantasy' } } }, { islands: true });
+  assert.deepEqual(v.places, ['ana', 'ben']);
+  assert.equal('places' in toSnapshot({ now, sessions: [], islands: { ben: {} } }), false, 'only for the separate layout');
+});

@@ -109,7 +109,7 @@ Other hosts' worlds: `registerWorlds([mod, ...])` before `createVillage`, same m
 - `validateSnapshot(src) -> { ok, errors }` and `assertSnapshot(src)` check a source at the boundary. Each error
   names the path and the fix. `update()` throws a `SnapshotError` for an invalid source.
 
-**Versioning.** `SNAPSHOT_VERSION` (major, now 1), `SNAPSHOT_MINOR` (now 3), `CONTRACT_VERSION` (`'1.3.0'`). Within
+**Versioning.** `SNAPSHOT_VERSION` (major, now 1), `SNAPSHOT_MINOR` (now 4), `CONTRACT_VERSION` (`'1.4.0'`). Within
 a major, fields are only added and are optional. A renamed or removed field bumps the major and adds an upgrade step
 to `contract/upgrade.js`, so old inputs keep working. Every contract change gets a CHANGELOG and a `compat/` test.
 

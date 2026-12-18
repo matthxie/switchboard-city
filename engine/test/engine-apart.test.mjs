@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { toSnapshotView } from '../../contract/index.js';
 import { toWorldInput, resolveMod } from '../index.js';
 import { buildWorld } from '../world/build.js';
-import { APART, apartOf, areaSize, areaAt, freeCentre, coreOf } from '../world/apart.js';
+import { APART, apartOf, areaSize, areaAt, freeCentre, coreOf, plotSlots, slotOrder, SLOTS, HOME } from '../world/apart.js';
 import { ISLET_SEA } from '../../worlds/agentville.fantasy/layout/islands.js';
 import { SEA_GAP, ISLAND_PLOT } from '../../worlds/agentville.fantasy/rules.js';
 import { near } from '../mod/kit/layout.js';
@@ -17,13 +17,13 @@ const NOW = 1_794_500_000_000;
 const FANTASY = resolveMod('agentville.fantasy');
 const BUCKETS = ['building', 'resting', 'waiting'];
 /** A snapshot source: spec = [[project, sessions], ...]. */
-function source(spec, layout = 'apart') {
+function source(spec, layout = 'apart', places = null) {
   const agents = spec.flatMap(([p, n]) => Array.from({ length: n }, (_, i) => ({ id: `${p}:${i}`, name: `${p}-${i}`, shortName: `${p}-${i}`, project: p,
     bucket: BUCKETS[i % 3], lastActivityAt: NOW - i * 60_000 })));
-  return { now: NOW, agents, projects: spec.map(([name]) => ({ name, prs: [] })), dock: null, ...(layout ? { layout } : {}) };
+  return { now: NOW, agents, projects: spec.map(([name]) => ({ name, prs: [] })), dock: null, ...(layout ? { layout } : {}), ...(places ? { places } : {}) };
 }
-function build(spec, persisted = { seed: 1, blocks: {}, lots: {} }, { mod = FANTASY, layout = 'apart', cityCap = null } = {}) {
-  const { input, serverId } = toWorldInput(toSnapshotView(source(spec, layout)), { seed: 1, salt: 'apart' });
+function build(spec, persisted = { seed: 1, blocks: {}, lots: {} }, { mod = FANTASY, layout = 'apart', cityCap = null, places = null } = {}) {
+  const { input, serverId } = toWorldInput(toSnapshotView(source(spec, layout, places)), { seed: 1, salt: 'apart' });
   return buildWorld(input, persisted, { mod, now: NOW, seed: 1, serverId, cityCap });
 }
 /** The fantasy world with other apart options (a world with no plot sizes its areas by the homes). */
@@ -68,18 +68,42 @@ test('apart: placements come from the names on show only: two hosts with differe
   }
 });
 
-test('apart: a join or a leave moves few islands (a consistent hash of the names)', () => {
+test('apart: with every island known, a join or a leave never moves another island (20 joins and leaves, random orders)', () => {
   const names = 'ana ben cal dan eve fay gus hal ida jon kim lou max nia oto pia rex sol tia uma'.split(' ');
-  let moved = 0;
-  for (let n = 2; n <= names.length; n++) {
-    const before = areas(build(names.slice(0, n - 1).map(p => [p, 2]))), after = areas(build(names.slice(0, n).map(p => [p, 2])));
-    const m = Object.keys(before).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k])).length;
-    assert.ok(m <= 7, `the ${n}th island moves ${m}`);
-    moved += m;
+  const all = areas(build(names.map(p => [p, 2]), undefined, { places: names }));
+  let seed = 11;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296;
+  for (let run = 0; run < 3; run++) {
+    const order = [...names].sort(() => rnd() - 0.5), on = [];
+    for (const p of order) {   // joins
+      on.push(p);
+      const w = areas(build(on.map(n => [n, 1 + (n.length % 3)]), undefined, { places: names }));
+      for (const n of on) assert.deepEqual(w[n], all[n], `${n} stays when ${p} joins (${on.length} on show)`);
+    }
+    for (const p of [...order].sort(() => rnd() - 0.5).slice(0, 15)) {   // leaves
+      on.splice(on.indexOf(p), 1);
+      const w = areas(build(on.map(n => [n, 2]), undefined, { places: names }));
+      for (const n of on) assert.deepEqual(w[n], all[n], `${n} stays when ${p} leaves`);
+    }
   }
-  assert.ok(moved <= 32, `${moved} moves over 19 joins`);
-  // and back: the same roster gives the same places
-  assert.deepEqual(areas(build(EIGHT)), areas(build(EIGHT, { seed: 1, blocks: {}, lots: {} })));
+  // the coast gap holds between every pair of slots the twenty take
+  for (const a of names) for (const b of names) if (a < b) assert.ok(!near(all[a], all[b], SEA_GAP), `${a}-${b} keep ${SEA_GAP} tiles`);
+  // a name with no island of its own never takes a known one's slot
+  const extra = areas(build([...names.slice(0, 5), ['aaa', 1]].map(p => (Array.isArray(p) ? p : [p, 2])), undefined, { places: names }));
+  for (const n of names.slice(0, 5)) assert.deepEqual(extra[n], all[n], `${n} keeps its slot when an unknown name joins`);
+});
+
+test('apart: the slot set is the same blue noise every time: gaps of gap to gap + spread, never less, compact round the origin', () => {
+  const A = apartOf(FANTASY), { pts, colour } = plotSlots(A);
+  assert.equal(pts.length, SLOTS);
+  assert.deepEqual(plotSlots({ ...A }).pts, pts, 'deterministic');
+  const sep = (a, b) => Math.max(Math.abs(a[0] - b[0]) - A.plot[0], Math.abs(a[1] - b[1]) - A.plot[1]);
+  const nearest = pts.map((p, i) => Math.min(...pts.filter((_, j) => j !== i).map(q => sep(p, q))));
+  assert.ok(nearest.every(g => g >= A.gap), 'every pair keeps the gap');
+  assert.ok(new Set(nearest).size >= 8, `the gaps vary: ${[...new Set(nearest)].sort((a, b) => a - b).slice(0, 12)}`);
+  for (let i = 0; i < pts.length; i++) for (let j = 0; j < i; j++) if (sep(pts[i], pts[j]) < A.plot[0]) assert.notEqual(colour[i], colour[j], 'neighbours differ in accent');
+  assert.deepEqual(slotOrder('ana', pts), slotOrder('ana', pts));
+  assert.ok(slotOrder('ana', pts)[0] < HOME);
 });
 
 test('apart: a project that grows keeps its plot; nobody moves', () => {
@@ -142,8 +166,8 @@ test('apart: a cluster grows round with uneven gaps, not in a line or on a latti
 
 test('apart: the archipelago stays a modest size (grid tiles for 3, 8 and 20 projects)', () => {
   const twenty = [...EIGHT, ['ida', 3], ['jon', 2], ['kim', 7], ['lou', 1], ['max', 4], ['nia', 2], ['oto', 5], ['pia', 3], ['rex', 1], ['sol', 6], ['tia', 2], ['uma', 4]];
-  // the open sea (SEA_GAP 40) and the fixed 104x72 plots on their lattice give 58208, 297688 and 641088 tiles
-  for (const [spec, max] of [[THREE, 60000], [EIGHT, 300000], [twenty, 650000]]) {
+  // the fixed 104x72 plots in their slots give 157080, 298800 and 714000 tiles (homes in the 8 slots nearest the origin)
+  for (const [spec, max] of [[THREE, 160000], [EIGHT, 310000], [twenty, 720000]]) {
     const g = build(spec).grid;
     assert.ok(g.w * g.h <= max, `${spec.length} projects: ${g.w}x${g.h} tiles (at most ${max})`);
   }

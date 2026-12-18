@@ -197,7 +197,8 @@ export function toWorldInput(view, { seed = 0, salt = '', env = {}, features = [
   const input = deepFreeze({
     apiVersion: API_VERSION, now: num(view.now), seed: seed >>> 0, agents: agentsOut, projects: projectsOut, prs: prsOut, history: { merged: ex.merged, rank: ex.rank },
     env: { night: num(env.night), reduceMotion: !!(env.reduceMotion ?? view.reduceMotion), zoom: num(env.zoom) || 1 },
-    ...(view.layout === 'apart' ? { layout: 'apart' } : {}),   // contract 1.3: every project on its own area (world/apart.js)
+    // contract 1.3: every project on its own area (world/apart.js); 1.4 places: the projects with a place of their own
+    ...(view.layout === 'apart' ? { layout: 'apart', ...(Array.isArray(view.places) ? { places: view.places } : {}) } : {}),
   });
   return { input, serverId: o => toServer.get(o), opaqueId };
 }

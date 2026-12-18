@@ -35,8 +35,8 @@ test('a SnapshotView from a newer contract major is a SnapshotError, not relabel
 
 test('contract 1.2: agents[].needsYou is an optional boolean, copied into the view', async () => {
   const { CONTRACT_VERSION, SNAPSHOT_MINOR } = await import('../version.js');
-  assert.equal(SNAPSHOT_MINOR, 3);   // 1.3 added layout
-  assert.equal(CONTRACT_VERSION, '1.3.0');
+  assert.equal(SNAPSHOT_MINOR, 4);   // 1.4 added places
+  assert.equal(CONTRACT_VERSION, '1.4.0');
   const src = { agents: [{ id: 'a', bucket: 'waiting', needsYou: true }, { id: 'b' }] };
   assert.deepEqual(validateSnapshot(src), { ok: true, errors: [] });
   const view = toSnapshotView(src, { now: 0 });

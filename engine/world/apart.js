@@ -3,12 +3,14 @@
 // The engine only places the areas; the world's layout hook decides what an area looks like (LayoutInput.apart).
 //
 // Placement with a plot (apart.plot, placePlots): every settlement stands on a fixed area, and its centre comes from
-// the names on show only, never from the store, so every host draws the same archipelago for the same roster:
-//   - Centres sit on a staggered lattice (each row shifted half a cell), one plot plus `gap` plus `spread` tiles apart,
-//     taken in order of distance from the origin (plotCells), each nudged by up to spread/2 tiles drawn from its name.
-//   - A name's home is one of the first 1.25n cells (n: settlements on show), picked by a jump consistent hash of the
-//     name, so a join or a leave moves only a few homes (about 1.5 a join, measured up to 20). Names take their places in the order of their hash; a home already
-//     taken sends the name on to the next free cell. The town grows centred in its plot's core.
+// names only, never from the store, so every host draws the same archipelago for the same names:
+//   - A fixed set of SLOTS slots (plotSlots): blue-noise points, nearest the origin first, each plot `gap` to
+//     gap + spread tiles of open ground from its nearest neighbour. The same on every host (integer maths only).
+//   - A name's home is one of the first HOME slots, from a hash of the name; it then tries the other slots by their
+//     distance from its home (slotOrder).
+//   - The names are `places` (every project the input names: in the app, every island file, with or without a session
+//     today), then any name on show that is not a place. Each group takes its slots in name order, so a place keeps
+//     its slot whoever comes and goes. A name with no place can lose its slot to an earlier one.
 //   - Nothing about the placement is kept: a saved `apart` record (from 0.1.7 and before) is dropped.
 // Placement without a plot (placeApart's own path):
 //   - An area is the block grown by `reach` tiles on each side. reach grows with the settlement's homes and each side is
@@ -221,56 +223,87 @@ export function placeApart(villages, plans, persisted, mod, opts) {
   const parks = Object.keys(B).filter(n => !shown.has(n) && held(n)).map(n => B[n]);
   return { villages: vs, square, parks };
 }
-/** The lattice cells of a plot world, nearest the origin first: [[cx, cy], ...], at least `count` of them. Rows are
- *  plot height + gap + spread apart and each row is shifted half a cell from the one above, so the archipelago is not a
- *  grid; with a jitter of up to spread/2 per name, two neighbours still keep `gap` tiles of open ground. */
-export function plotCells(count, A) {
-  const PX = A.plot[0] + A.gap + A.spread, PY = A.plot[1] + A.gap + A.spread, cells = [];
-  for (let R = Math.ceil(Math.sqrt(count)) + 1; ; R++) {
-    cells.length = 0;
-    for (let r = -R; r <= R; r++) for (let q = -R; q <= R; q++) cells.push([q * PX + (r & 1 ? PX >> 1 : 0), r * PY]);
-    // a cell beyond radius R * min(PX, PY) can be outranked by one outside the square just walked: keep only those inside
-    const lim = R * Math.min(PX, PY), inside = cells.filter(([x, y]) => Math.hypot(x, y) <= lim);
-    if (inside.length < count) continue;
-    const ang = ([x, y]) => (Math.atan2(y, x) + 2 * Math.PI) % (2 * Math.PI);
-    return inside.sort((a, b) => Math.hypot(...a) - Math.hypot(...b) || ang(a) - ang(b));
+/** The fixed slot set of a plot world: SLOTS centres [[cx, cy], ...], nearest the origin first, the same on every host
+ *  (integer maths only, no trig, so every JS engine gets the same points). A blue-noise set: each slot is drawn round
+ *  one already taken, leaving between `gap` and gap + spread tiles of open ground to it, and is kept only where its plot
+ *  keeps `gap` tiles from every other plot. `colour` gives each slot an accent index that differs from every slot
+ *  within two plots of it. Memoised per plot, gap, spread and step. */
+export const SLOTS = 320;
+const slotMemo = new Map();
+export function plotSlots(A) {
+  const key = `${A.plot}|${A.gap}|${A.spread}|${A.step}`;
+  let m = slotMemo.get(key);
+  if (m) return m;
+  const [W, H] = A.plot, S = A.step, snap = v => (Math.round(v / S) * S) || 0;
+  // open tiles between two plots centred on a and b (negative: they overlap)
+  const sep = (a, b) => Math.max(Math.abs(a[0] - b[0]) - W, Math.abs(a[1] - b[1]) - H);
+  const pts = [[0, 0]];
+  let seed = hash(`slots:${key}`) || 1;
+  const rnd = n => { seed ^= seed << 13; seed >>>= 0; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0; return seed % n; };
+  for (let k = 0; pts.length < SLOTS && k < pts.length; k++) {
+    const [px, py] = pts[k];
+    for (let t = 0; t < 40 && pts.length < SLOTS; t++) {
+      // a candidate beside slot k: past it on one axis by a plot plus gap..gap + spread, anywhere along the other
+      const across = rnd(2), d = A.gap + rnd(A.spread + 1), sx = rnd(2) ? 1 : -1, sy = rnd(2) ? 1 : -1;
+      const c = across ? [snap(px + sx * (W + d)), snap(py + sy * rnd(H + d + 1))] : [snap(px + sx * rnd(W + d + 1)), snap(py + sy * (H + d))];
+      if (pts.every(q => sep(c, q) >= A.gap)) pts.push(c);
+    }
   }
+  pts.sort((a, b) => (a[0] * a[0] + a[1] * a[1]) - (b[0] * b[0] + b[1] * b[1]) || a[1] - b[1] || a[0] - b[0]);
+  // accents: greedy, nearest the origin first, none shared with a slot within two plots
+  const colour = [];
+  for (let i = 0; i < pts.length; i++) {
+    const used = new Set();
+    for (let j = 0; j < i; j++) if (sep(pts[i], pts[j]) < 2 * Math.max(W, H)) used.add(colour[j]);
+    let c = 0; while (used.has(c)) c++;
+    colour.push(c);
+  }
+  m = { pts, colour };
+  slotMemo.set(key, m);
+  return m;
 }
 
-/** Jump consistent hash (Lamping and Veach): a bucket in [0, n) for the name, so that when n grows by one only about
- *  1/n of the names change bucket (and those move to the new one). The stream of draws is seeded by the name. */
-export function jumpHash(name, n) {
-  let s = hash(`plot:${name}`) || 1, b = -1, j = 0;
-  const next = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return (s + 1) / 4294967297; };
-  while (j < n) { b = j; j = Math.floor((b + 1) / next()); }
-  return b;
+/** The slots a handle tries, in order: its home (a hash of the handle over the first HOME slots, the ones nearest the
+ *  origin), then every other slot by its distance from the home, so a handle that loses its home stays near it.
+ *  Depends on the handle and the slot set only. */
+export const HOME = 8;
+const nearMemo = new WeakMap();
+export function slotOrder(name, pts) {
+  const home = hash(`slot:${name}`) % Math.min(HOME, pts.length);
+  let byHome = nearMemo.get(pts);
+  if (!byHome) nearMemo.set(pts, byHome = new Map());
+  let out = byHome.get(home);
+  if (!out) {
+    const [hx, hy] = pts[home], d = k => (pts[k][0] - hx) ** 2 + (pts[k][1] - hy) ** 2;
+    out = pts.map((_, k) => k).sort((a, b) => d(a) - d(b) || a - b);
+    byHome.set(home, out);
+  }
+  return out;
 }
 
 /** placeApart with a plot (see the header): centres from the names on show only; no placement is stored. */
-function placePlots(villages, plans, persisted, mod, A, { now, accents }) {
+function placePlots(villages, plans, persisted, mod, A, { now, accents, places = [] }) {
   const COMPACT = compactOn(mod);
   persisted.blocks ||= {};
   persisted.lots ||= {};
-  const B = persisted.blocks, n = villages.length, half = A.spread >> 1, snap = v => (Math.round(v / A.step) * A.step) || 0;
-  const slots = Math.max(1, Math.ceil(1.25 * n)), cells = plotCells(slots + n, A), taken = new Set(), at = new Map();
-  const order = [...villages].sort((a, b) => hash(`apart:${a.name}`) - hash(`apart:${b.name}`) || byName(a, b));
-  for (const pv of order) {
-    let k = jumpHash(pv.name, slots);
-    while (taken.has(k)) k++;
-    taken.add(k);
-    const h = hash(`plot-jitter:${pv.name}`), j = m => (half ? (m % (2 * half + 1)) - half : 0);
-    at.set(pv.name, [snap(cells[k][0] + j(h)), snap(cells[k][1] + j(h >>> 12))]);
+  const B = persisted.blocks, { pts, colour } = plotSlots(A), taken = new Set(), at = new Map(), slotOf = new Map();
+  // every name the input knows (`places`, on show or not) first, then the ones on show that it does not know, each group
+  // in name order: of two that want one slot, the first keeps it and the other tries its next one. So a known name keeps
+  // its slot whoever comes and goes; only an unknown one (no island of its own yet) can lose its slot to another.
+  const known = [...new Set(Array.isArray(places) ? places : [])].sort();
+  const names = [...known, ...villages.map(v => v.name).filter(n => !known.includes(n)).sort()];
+  for (const name of names) {
+    const k = slotOrder(name, pts).find(s => !taken.has(s));
+    if (k === undefined) throw new Error(`placePlots: more than ${pts.length} settlements`);
+    taken.add(k); slotOf.set(name, k); at.set(name, pts[k]);
   }
+  const order = [...villages].sort(byName);
   const size = { w: A.plot[0], h: A.plot[1], fixed: true };
-  const sites = new Map(), placed = [];
+  const sites = new Map();
   for (const pv of order) {
     const name = pv.name, p = plans.get(name), [cx, cy] = at.get(name);
     const { block: r, area } = areaAt(cx, cy, p.w, p.h, size);
-    // accents: the first one no placed neighbour within two cells uses (then the least used), in placement order
-    const used = placed.filter(o => Math.hypot(o.cx - cx, o.cy - cy) <= 2.5 * (A.plot[0] + A.gap + A.spread)).map(o => o.acc);
-    const tally = i => placed.filter(o => o.acc === i).length;
-    const acc = accents.map((_, i) => i).filter(i => !used.includes(i)).sort((i, j) => tally(i) - tally(j) || i - j)[0] ?? 0;
-    placed.push({ cx, cy, acc });
+    const acc = colour[slotOf.get(name)] % accents.length;   // the slot's accent: neighbouring slots differ
     const b = B[name] ||= {};
     delete b.away; delete b.apart;   // a saved placement is not read, and none is kept
     Object.assign(b, r, { acc });

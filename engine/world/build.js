@@ -50,7 +50,7 @@ export function* buildWorldSteps(input, persisted, { mod = resolveMod(), now, se
   // blocks (engine mechanism), then the mod's layout round them (hooks.layout, memoised in `cache`; world/layout.js)
   // WorldInput.layout 'apart': every block on its own area (world/apart.js); absent: the shared layout
   const apart = input?.layout === 'apart';
-  const placed = placeBlocks(settlements, persisted, mod, { now, ctxFor, seed, cache, apart });
+  const placed = placeBlocks(settlements, persisted, mod, { now, ctxFor, seed, cache, apart, places: input?.places });
   yield 'blocks';
   const sites = yield* runLayoutSteps(placed, mod, { seed, cache, apart });
   applyStyleNeighbours(sites.villages, mod);
