@@ -32,11 +32,11 @@ struct PullRef: Equatable {
     let title: String
     let state: String          // open | merged
 
-    /// The id the page gets: a stable hash, so repo names and titles never reach the page.
-    var pageId: String {
+    /// A stable number from repo and PR number, used when two repos give one person the same PR number.
+    var hashedNumber: Int {
         var h: UInt32 = 2_166_136_261
         for b in "\(repo)#\(number)".utf8 { h = (h ^ UInt32(b)) &* 16_777_619 }
-        return "pr-" + String(format: "%08x", h)
+        return 1_000_000 + Int(h % 8_000_000)
     }
 }
 
@@ -409,7 +409,17 @@ final class GitHubSource {
     // MARK: what the page and scity get
 
     var drawnIslands: [String: [String: String]] { islands.mapValues(\.drawn) }
-    var drawnPRs: [String: [[String: Any]]] { prs.mapValues { $0.map { ["id": $0.pageId, "state": $0.state] } } }
+    /// What the page gets per engineer: the PR number (the adapter draws it on the hull) and the state. Repo names and
+    /// titles stay in the app.
+    var drawnPRs: [String: [[String: Any]]] {
+        prs.mapValues { list in
+            var seen = Set<Int>()
+            return list.map { p in
+                let id = seen.insert(p.number).inserted ? p.number : p.hashedNumber
+                return ["id": id, "state": p.state]
+            }
+        }
+    }
 
     func state() -> [String: Any] {
         let iso = ISO8601DateFormatter()
