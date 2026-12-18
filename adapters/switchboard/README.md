@@ -12,13 +12,24 @@ const edges = trafficEdges({ sessions, exchanges });                      // [{ 
 
 Both functions are pure. Pass `now` (ms) in `opts`, or as `input.now`. With neither, the contract uses the host clock.
 
+One bad session does not stop the roster. A session with an unknown `status` draws as `idle` (bucket `resting`); a
+session with a missing or invalid `lastHeartbeat` gets `lastActivityAt: 0`. Each fallback calls `opts.onWarning(message)`
+when you pass it; the message names the path, for example `sessions[3].status: ... got "flying". Drawn as idle (resting).`
+
+```js
+const view = switchboard.toSnapshot(roster, { now, onWarning: msg => console.warn(msg) });
+```
+
+A shape the adapter cannot draw (no `sessions` array, a missing `engineerHandle` or `handle`, a bad `world` or exchange,
+duplicate sessions) still throws an `Error`.
+
 ## Input
 
 ```
 { sessions: Session[], exchanges?: Exchange[], worlds?: { [engineerHandle]: worldId }, now?: number }
 Session  = { engineerHandle, handle, repo, branch, status, summary, lastHeartbeat, runtime, model, world? }
-           status: 'working' | 'idle' | 'needs_human' | 'sleeping'
-           lastHeartbeat: ISO string or ms
+           status: 'working' | 'idle' | 'needs_human' | 'sleeping'   (another value draws as idle, with a warning)
+           lastHeartbeat: ISO string or ms                         (missing or invalid: 0, with a warning)
 Exchange = { id, from, to, kind? }   a pending message; from and to are session handles
 ```
 
