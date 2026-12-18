@@ -50,8 +50,11 @@ window.renderVillage = async (snapshot, opts = {}) => {
   // The install salt and seed are random in a fresh store and change opaque ids and draws, so both are fixed here.
   const seed = opts.seed ?? 1;
   const q = new URLSearchParams({ t: String(opts.t ?? 20), night: String(opts.night ?? 0), seed: String(seed) });
+  // a zoom off the classic levels needs the fine ladder; a classic one keeps the default camera (the goldens' renders)
+  const classic = [0.125, 0.25, 0.5, 1, 2, 3, 4];
   const village = createVillage({ select() {}, activate() {} }, {
     world: opts.world,
+    ...(opts.zoom != null && !classic.includes(opts.zoom) ? { zooms: 'fine' } : {}),
     store: memoryStore({ 'va.engine2.salt': '0123456789abcdef0123456789abcdef', 'va.engine2.seed': seed }),
     elements: { labels: null, quietNote: null },
     clock: { now: () => snapshot.now, perf: () => performance.now() },

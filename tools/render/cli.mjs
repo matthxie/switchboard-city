@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// npm run render -- <snapshot.json> <out.png> [--world id] [--zoom 0.25|0.5|1|2] [--t seconds] [--size 1200x800] [--seed n]
+// npm run render -- <snapshot.json> <out.png> [--world id] [--zoom 0.0625..6, e.g. 0.25|0.5|1|2] [--t seconds] [--size 1200x800] [--seed n]
 //                   [--night 0|1] [--frame n] [--focus dock]
 // Renders any SnapshotSource (a fixture, an adapter's output JSON) to a PNG with headless Chromium.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openRenderer, parseSize, pickFrame, readJson, ZOOMS, DEFAULT_SIZE } from './render.mjs';
+import { openRenderer, parseSize, pickFrame, readJson, RENDER_ZOOMS, DEFAULT_SIZE } from './render.mjs';
 import { isMain } from '../is-main.mjs';
 
-const USAGE = 'usage: npm run render -- <snapshot.json> <out.png> [--world id] [--zoom 0.25|0.5|1|2] [--t seconds] [--size 1200x800] [--seed n] [--night 0|1] [--frame n] [--focus dock]';
+const USAGE = 'usage: npm run render -- <snapshot.json> <out.png> [--world id] [--zoom 0.0625..6, e.g. 0.25|0.5|1|2] [--t seconds] [--size 1200x800] [--seed n] [--night 0|1] [--frame n] [--focus dock]';
 
 export function parseArgs(argv) {
   const pos = [], o = {};
@@ -24,7 +24,7 @@ export function parseArgs(argv) {
   if (pos.length !== 2) throw new Error(USAGE);
   const num = (k, d) => { if (o[k] == null) return d; const n = Number(o[k]); if (!Number.isFinite(n)) throw new Error(`--${k} must be a number, got ${o[k]}`); return n; };
   const zoom = num('zoom', undefined);
-  if (zoom != null && !ZOOMS.includes(zoom)) throw new Error(`--zoom must be one of ${ZOOMS.join(' ')}`);
+  if (zoom != null && !RENDER_ZOOMS.includes(zoom)) throw new Error(`--zoom must be one of ${RENDER_ZOOMS.join(' ')}`);
   return { input: pos[0], out: pos[1], world: o.world, zoom, t: num('t', 20), seed: num('seed', undefined), night: num('night', 0),
     frame: num('frame', 0), focus: o.focus, size: o.size ? parseSize(o.size) : DEFAULT_SIZE };
 }
