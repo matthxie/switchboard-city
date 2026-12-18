@@ -1,6 +1,6 @@
 {
   "name": "@matthxie/switchboard-city",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "The Agentville village engine: an isometric pixel-art village of agent sessions, as a standalone package (Canvas2D, no runtime deps).",
   "type": "module",
   "license": "MIT",
@@ -33,8 +33,6 @@
   },
   "scripts": {
     "plugins": "node tools/plugins-index.mjs",
-    "prepare": "node tools/plugins-index.mjs",
-    "pretest": "node tools/plugins-index.mjs",
     "test": "node tools/run-tests.mjs",
     "test:compat": "node tools/run-tests.mjs compat",
     "test:visual": "node tools/visual/run.mjs",

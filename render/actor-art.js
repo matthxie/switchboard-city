@@ -158,7 +158,9 @@ export function createActorArt({ mod, styleOf = null, store = localStore, folk, 
     ...[fb.boss, ...fb.looks, ...fb.subs].filter(Boolean).map(k => [k, `actors/${k}.png`]),
     ...[...critterSheets].map(k => [k, `animals/${k}.png`]),
   ]);
-  const pref = folk !== undefined ? folk : folkPref({ search, store });
+  // the folk dev flag is also read from localStorage when a host store is passed (AGENTS.md: a raw 'ninja' set by hand
+  // is not JSON, so a JSON store such as webStore would not see it)
+  const pref = folk !== undefined ? folk : folkPref({ search, store }) ?? (store !== localStore ? folkPref({ search: '', store: localStore }) : null);
   const parts = actors?.parts && typeof actors.parts === 'object' ? actors.parts : null;
   const canDoll = pref !== 'ninja' && typeof actors?.lookOf === 'function' && parts && Object.keys(parts).length > 0;
   const doll = canDoll ? createDoll({ size: actors.size ?? DOLL_SIZE, parts, anims: actors.anims ?? {}, createCanvas }) : null;

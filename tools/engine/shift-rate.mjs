@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const imp = p => import(pathToFileURL(ROOT + p).href);   // a bare absolute path is not importable on Windows
@@ -22,7 +23,7 @@ const LABEL = arg('--label', 'current'), FIXTURES = arg('--fixtures', 'busy,stre
 const STAGES = Number(arg('--stages', 14)), OUT = arg('--out', path.join(os.tmpdir(), 'enginev2', 'm7-shift-rate.json'));
 
 const { writeModsIndex } = await imp('tools/mods-index.mjs');
-writeModsIndex(ROOT);   // worlds/index.js is generated (gitignored); the registry imports it
+writeModsIndex(ROOT);   // worlds/index.js is generated; keep it current for a local worlds/<id> not yet indexed
 const { runRules } = await imp('engine/world/rules-phase.js');
 const { planSettlements, placeBlocks } = await imp('engine/world/sites.js');
 const { makeView } = await imp('contract/snapshot.js');
@@ -140,7 +141,7 @@ async function classicRate(fx, stages = STAGES) {
 }
 
 const load = n => JSON.parse(fs.readFileSync(`${ROOT}fixtures/engine/${n}.json`, 'utf8'));
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+if (isMain(import.meta.url)) {
   const res = { stages: STAGES, engine: {}, classic: CLASSIC ? {} : undefined };
   for (const f of FIXTURES) {
     const fx = load(f), t0 = Date.now();

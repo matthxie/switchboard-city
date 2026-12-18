@@ -34,7 +34,9 @@ Each area has a README and its tests in `<area>/test/`.
 - Worlds import only `#agentville/mod` and their own files. A world never imports another world: use `extends`.
 - Adapters and overlays import only `contract/index.js` and their own files. Plugins never import each other.
 - `engine/mod/registry.js` is the only engine file that imports `worlds/index.js`.
-- Worlds are deterministic: no `Math.random`, `Date.now`, `performance.now`, `new Date(`; no DOM, storage or network.
+- Worlds, adapters and overlays are deterministic: no `Math.random`, `Date.now`, `performance.now`, `Date(`, `crypto`;
+  no DOM, storage or network (also through `globalThis.`, `self.` or `window.`). `engine/` uses no DOM or storage.
+  Take time and randomness from the host (`options.clock`) or the input.
 - The ratchet: `engine/**` and `render/**` (not `render/art-classic`, `render/assets`) may not gain world words
   (`dock|harbour|ship|island|...`). Pins only go down: `UPDATE_RATCHET=1 node --test tools/test/mod-ready-ratchet.test.mjs`.
 
@@ -44,7 +46,8 @@ Each area has a README and its tests in `<area>/test/`.
 npm ci                                   # dev deps: playwright-core, pngjs, pixelmatch (tools only)
 npm test                                 # all unit tests, no browser
 npm test -- adapters/switchboard         # one area (any folders or files)
-npm run check                            # syntax, boundary lint, entry exports, tests
+npm run check                            # plugin indexes fresh, syntax, boundary lint, entry exports, tests
+npm run plugins                          # rewrite the committed plugin indexes after adding or removing a plugin
 npm run test:compat                      # Agentville compatibility
 npm run test:visual                      # renders vs tools/visual/goldens/<platform>/
 npm run goldens:update [-- <scene>]      # only when a picture change is intended

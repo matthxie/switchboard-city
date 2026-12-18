@@ -71,3 +71,14 @@ test("toView(S) takes Agentville's app state { agents, data, dock, hideQuiet, re
   assert.equal(view.agents.length, makeView(fx, { now: fx.now }).agents.length);
   assert.equal(view.now, fx.now);
 });
+
+test('contract 1.2 adds agents[].needsYou: optional, never set by Agentville, and a source without it has no needsYou in its view', () => {
+  for (const [name, fx] of snapshots()) {
+    const view = toSnapshotView(fx);
+    assert.ok([...view.byId.values()].every(a => !('needsYou' in a)), `${name}: no needsYou key`);
+  }
+  const payload = JSON.parse(fs.readFileSync(path.join(DIR, '..', '..', 'adapters', 'agentville', 'fixtures', 'api-agents.json'), 'utf8'));
+  assert.ok(!JSON.stringify(payload).includes('needsYou'), 'the recorded Agentville payload never sets needsYou');
+  assert.ok(contract.AGENT_FIELDS.includes('needsYou'));
+  assert.equal(toSnapshotView({ agents: [{ id: 'a', needsYou: true }] }, { now: 0 }).byId.get('a').needsYou, true);
+});

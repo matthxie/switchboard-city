@@ -78,3 +78,18 @@ test('no renderer yet: nothing is scheduled', () => {
   w.rasterSoon(); w.prefetchSoon();
   assert.equal(t.size(), 0);
 });
+
+test('stop() clears the raster timer and nothing runs or is scheduled after it', () => {
+  const t = timers(), r = mapRenderer();
+  const cleared = [];
+  const w = createIdleWork({ renderer: () => r, canRun: () => true, invalidate() {}, setTimeout: t.setTimeout, clearTimeout: id => cleared.push(id), idle: t.idle });
+  r.st.queued = 4;
+  w.rasterSoon();
+  assert.equal(t.size(), 1);
+  w.stop();
+  assert.deepEqual(cleared, [1], 'the pending raster timer is cleared');
+  t.run();
+  assert.equal(r.st.rasters, 0, 'a slice that comes due after stop does nothing');
+  w.rasterSoon(); w.prefetchSoon();
+  assert.equal(t.size(), 0, 'nothing new is scheduled');
+});

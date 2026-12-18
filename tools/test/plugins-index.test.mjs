@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { listPluginDirs, renderIndex, writeIndexes, PLUGIN_AREAS } from '../plugins-index.mjs';
+import { listPluginDirs, renderIndex, writeIndexes, staleIndexes, PLUGIN_AREAS } from '../plugins-index.mjs';
+import { indexProblems } from '../check.mjs';
 import { listModDirs, renderModsIndex, writeModsIndex } from '../mods-index.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -26,7 +27,6 @@ test('the real worlds index is valid, deterministic and ordered', async () => {
   assert.ok(dirs.indexOf('agentville.base') < dirs.indexOf('agentville.fantasy'));
   assert.ok(!dirs.some(d => d.startsWith('_')));
   assert.deepEqual(dirs, [...dirs].sort());
-  writeIndexes(REPO);
   assert.equal(readFileSync(join(REPO, 'worlds/index.js'), 'utf8'), text);
   const worlds = (await import('../../worlds/index.js')).default;
   const ids = worlds.map(m => m.id);
@@ -34,12 +34,30 @@ test('the real worlds index is valid, deterministic and ordered', async () => {
   for (const id of ['agentville.base', 'agentville.fantasy', 'agentville.dusk']) assert.ok(ids.includes(id), id);
 });
 
-test('the indexes are gitignored and not tracked', () => {
+test('the indexes are committed (not gitignored), so an install without scripts has them', () => {
   for (const area of PLUGIN_AREAS) {
-    assert.match(readFileSync(join(REPO, '.gitignore'), 'utf8'), new RegExp(`^/${area}/index\\.js$`, 'm'));
-    const tracked = spawnSync('git', ['ls-files', '--', `${area}/index.js`], { cwd: REPO, encoding: 'utf8' });
-    if (tracked.status === 0) assert.equal(tracked.stdout.trim(), '', area);
+    assert.doesNotMatch(readFileSync(join(REPO, '.gitignore'), 'utf8'), new RegExp(`^/${area}/index\\.js$`, 'm'));
+    const ignored = spawnSync('git', ['check-ignore', '-q', '--', `${area}/index.js`], { cwd: REPO });
+    if (ignored.status === 0 || ignored.status === 1) assert.equal(ignored.status, 1, `${area}/index.js is gitignored`);
   }
+});
+
+test('the committed indexes are what tools/plugins-index.mjs writes', () => {
+  assert.deepEqual(staleIndexes(REPO), [], 'run `npm run plugins` and commit the indexes');
+});
+
+test('staleIndexes names a missing or different index; check says to run npm run plugins', () => {
+  const root = fixture('worlds', ['b.mod', 'a.mod']);
+  try {
+    mkdirSync(join(root, 'overlays'));
+    assert.deepEqual(staleIndexes(root), ['worlds', 'overlays']);
+    assert.match(indexProblems(root).join('\n'), /worlds\/index\.js[^\n]*npm run plugins/);
+    writeIndexes(root);
+    assert.deepEqual(staleIndexes(root), []);
+    assert.deepEqual(indexProblems(root), []);
+    writeFileSync(join(root, 'worlds/index.js'), readFileSync(join(root, 'worlds/index.js'), 'utf8') + '// hand edit\n');
+    assert.deepEqual(staleIndexes(root), ['worlds']);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('skips _ and . folders, files, and folders without index.js; sorted', () => {

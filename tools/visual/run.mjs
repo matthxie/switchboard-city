@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import pixelmatch from 'pixelmatch';
 import { openRenderer, pickFrame, readJson } from '../render/render.mjs';
 import { viewToSource } from '../test-support/plugin-harness.mjs';
+import { isMain } from '../is-main.mjs';
 
 const require = createRequire(import.meta.url);
 const { PNG } = require('pngjs');
@@ -109,4 +110,4 @@ async function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2)).then(c => process.exit(c), e => { console.error(`visual failed: ${e.message}`); process.exit(1); });
+if (isMain(import.meta.url)) main(process.argv.slice(2)).then(c => process.exit(c), e => { console.error(`visual failed: ${e.message}`); process.exit(1); });

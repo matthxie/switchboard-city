@@ -1,8 +1,4 @@
 node_modules/
 test-results/
 .tmp/
-# generated plugin indexes (tools/plugins-index.mjs)
-/worlds/index.js
-/adapters/index.js
-/overlays/index.js
 out/

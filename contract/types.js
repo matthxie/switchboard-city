@@ -38,6 +38,8 @@
  * @property {boolean} [reopened]
  * @property {boolean} [neverStarted]
  * @property {*} [notice]
+ * @property {boolean} [needsYou]        contract 1.2: the agent waits on the person looking at the village. Draws the
+ *                                       "needs you" badge instead of the status badge. Leave it out otherwise.
  */
 
 /**

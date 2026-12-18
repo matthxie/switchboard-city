@@ -2,3 +2,11 @@ node_modules/
 test-results/
 .tmp/
 .github/
+# Package-internal checks that no host runs or imports (Agentville uses fixtures/, tools/ and the source files, not these).
+# The templates keep their test: `npm run new` copies it into a new plugin.
+/tools/visual/goldens/
+test/
+!/worlds/_template/test/
+!/adapters/_template/test/
+!/overlays/_template/test/
+/compat/*.test.mjs

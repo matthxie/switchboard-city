@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 const argv = process.argv.slice(2), arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
 const HERE = fileURLToPath(new URL('../../', import.meta.url));
@@ -95,7 +96,7 @@ function print(label, fp) {
   console.log('world', JSON.stringify(fp.world));
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+if (isMain(import.meta.url)) {
   const out = {};
   const fx = arg('--fixture', null);
   if (fx) for (const name of fx.split(',')) {
