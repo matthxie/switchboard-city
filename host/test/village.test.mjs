@@ -193,3 +193,40 @@ test('update(source) builds the view once (it validates the source, then the reb
   assert.equal(c.n, 2 * V + M, 'validated twice (update, then the rebuild) and made into a view once');
   v.destroy();
 });
+
+test('setSelected: selects the agent on the sim, pans only when the host allows it, and null clears it', () => {
+  let canPan = false;
+  const { v, dom } = mount({ host: { canPan: () => canPan } });
+  v.update(snap());
+  dom.flush();
+  const cam0 = v.camera();
+  v.setSelected('a1');
+  assert.equal(v.debug().selected, 'a1');
+  dom.flush();
+  assert.deepEqual(v.camera(), cam0, 'canPan() false: the camera stays');
+  canPan = true;
+  v.setSelected('a2');
+  for (let i = 0; i < 20; i++) dom.flush();
+  assert.equal(v.debug().selected, 'a2');
+  assert.notDeepEqual(v.camera(), cam0, 'canPan() true: the camera moves to the agent');
+  v.setSelected(null);
+  assert.equal(v.debug().selected, null);
+  v.destroy();
+});
+
+test('addOverlay: draws on each frame until its remove function is called; a bad overlay throws', () => {
+  const { v, dom } = mount();
+  v.update(snap());
+  const frames = [];
+  const remove = v.addOverlay({ id: 'probe', draw: f => frames.push(f) });
+  dom.flush(1);
+  assert.equal(frames.length, 1);
+  assert.equal(frames[0].agents.length, 3);
+  assert.equal(typeof frames[0].pointOf, 'function');
+  remove();
+  v.setBubbles(false);   // asks for a frame
+  dom.flush(1);
+  assert.equal(frames.length, 1, 'no draw after remove');
+  assert.throws(() => v.addOverlay({ id: 'bad' }), TypeError);
+  v.destroy();
+});
