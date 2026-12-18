@@ -24,6 +24,23 @@ export function venueOf(world, village) {
   return all.find(v => v && v.owner === village.name && Number.isFinite(v.tx)) ?? null;
 }
 
+const BAY = 3;   // tiles a berth bay runs along its face axis from its north corner (engine/world/quay.js BAY_SPAN)
+/** The land the berth bays moor against: for every berth whose bay starts at the edge (the tile on its landward end is
+ *  land), that tile; returns the box round them and the venue anchor (one tile wider along the edge), or null. All the
+ *  venue's berths count, held or not, so the quay is the same whatever the number of hulls. */
+export function alongOf(ven, land) {
+  let box = null;
+  for (const b of Array.isArray(ven?.berths) ? ven.berths : []) {
+    const f = b.face | 0, [x, y] = f === 1 ? [b.tx, b.ty - 1] : f === 3 ? [b.tx, b.ty + BAY] : f === 0 ? [b.tx - 1, b.ty] : [b.tx + BAY, b.ty];
+    if (land.water(x, y)) continue;
+    const across = f & 1 ? [1, 0] : [0, 1];
+    box ??= { x0: ven.tx, y0: ven.ty, x1: ven.tx, y1: ven.ty };
+    box.x0 = Math.min(box.x0, x - across[0]); box.x1 = Math.max(box.x1, x + across[0]);
+    box.y0 = Math.min(box.y0, y - across[1]); box.y1 = Math.max(box.y1, y + across[1]);
+  }
+  return box;
+}
+
 /**
  * The terminal round a venue. `taken` is the set of tiles decor already holds (it grows). Returns { out, quay }: decor
  * objects and the coast tiles drawn as quay (the seawall skips them).
@@ -34,12 +51,15 @@ export function terminal(world, village, land, place, taken) {
   const ax = ven.tx, ay = ven.ty, R = [5, 7, 9][place.size];
   const isFree = (x, y) => !land.water(x, y) && !land.used(x, y) && !land.road(x, y) && !taken.has(key(x, y)) && land.classAt(x, y) !== 'footpath';
   const maskAt = (x, y) => (land.water(x, y - 1) ? N : 0) | (land.water(x + 1, y) ? E : 0) | (land.water(x, y + 1) ? S : 0) | (land.water(x - 1, y) ? W : 0);
-  // the lit quay: coast tiles near the venue
-  for (let y = ay - R; y <= ay + R; y++) for (let x = ax - R; x <= ax + R; x++) {
-    if (land.water(x, y) || Math.abs(x - ax) + Math.abs(y - ay) > R + 2) continue;
+  // the lit quay: coast tiles near the venue, and the whole edge the berth bays moor along (alongOf)
+  const edge = alongOf(ven, land);
+  const lay = (x, y) => {
+    if (quay.has(key(x, y)) || land.water(x, y)) return;
     const m = maskAt(x, y);
     if (m) { quay.add(key(x, y)); out.push({ model: 'quay', tx: x, ty: y, v: m, z: 2, floor: true }); }
-  }
+  };
+  for (let y = ay - R; y <= ay + R; y++) for (let x = ax - R; x <= ax + R; x++) if (Math.abs(x - ax) + Math.abs(y - ay) <= R + 2) lay(x, y);
+  if (edge) for (let y = edge.y0; y <= edge.y1; y++) for (let x = edge.x0; x <= edge.x1; x++) lay(x, y);
   // land tiles by distance to the venue (ties by row, then column: deterministic)
   const near = [];
   for (let y = ay - R - 4; y <= ay + R + 4; y++) for (let x = ax - R - 4; x <= ax + R + 4; x++) if (isFree(x, y)) near.push([x, y, Math.hypot(x - ax, y - ay)]);

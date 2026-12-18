@@ -90,7 +90,8 @@ export const ART = Object.freeze({
   props: { ...STREET, ...MOVERS },
   models: MODELS,
   site: 'site',
-  craft: { token: CRAFT.barge, len: CRAFT.barge.len ?? 2, berth: STREET.bay },
+  // quay: the jetty's hulls moor in rows of bays along the island's edge (engine/world/quay.js), not at anchor out at sea
+  craft: { token: CRAFT.barge, len: CRAFT.barge.len ?? 2, berth: STREET.bay, quay: { kinds: ['jetty'], reach: 12, pitch: 2, rows: 3 } },
   decor, movers,
 });
 export default ART;
