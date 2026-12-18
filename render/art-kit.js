@@ -11,6 +11,7 @@
 //     withMovers(frame) -> frame               the frame with the movers' cars (at frame.t) and the berth art of the held
 //                                              berths (frame.berths) added to its actors
 //     drawEmissive(g, list, rect, night, dark, drawnItems)   the emissive pixels of the drawn slices, hulls and movers, over the veil
+//     release()                                drop the emissive canvases
 // Pure apart from canvases: positions come from frame.t (the sim time), never a clock.
 import { toScreen } from '../engine/index.js';
 import { createCanvas, measureBounds, PAD } from './art/raster.js';
@@ -442,6 +443,8 @@ export function createArtKit({ world, mod, resolve }) {
     sctx.globalCompositeOperation = 'source-over';
     return scratch;
   }
+  /** Drop the emissive canvases (the renderer's release): the next night frame makes them again. */
+  function release() { layer = lctx = top = tctx = scratch = sctx = null; lkey = lrect = null; topOf = -1; cut = []; }
 
   /** Plain JSON for tools (village.describe): per settlement, its movers (the line or tile path, at most 64 points, in
    *  tiles) and its decor counted by art name. */
@@ -456,7 +459,7 @@ export function createArtKit({ world, mod, resolve }) {
     for (const d of decor()) { const o = of(d.project).decor; o[d.kit.name] = (o[d.kit.name] | 0) + 1; }
     return out;
   }
-  return { modelOf, raster, decor, describe, frame: actorFrame, withMovers, drawEmissive, hasMovers: movers.length > 0 || anyBerthArt };
+  return { modelOf, raster, decor, describe, frame: actorFrame, withMovers, drawEmissive, release, hasMovers: movers.length > 0 || anyBerthArt };
 }
 
 /** What a kit's decor and movers may read of the ground: the terrain class name of a tile, whether it is water or a road,

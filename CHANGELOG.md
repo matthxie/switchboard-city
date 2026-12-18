@@ -7,6 +7,12 @@ Semver. Hosts pin a tag. Contract and mod API changes name their version bump an
 Additive and off by default for every existing world: the fantasy and Agentville goldens are unchanged, except the
 `switchboard-islands-skins` scene (below).
 
+- Panning no longer smears or flickers. The night lightmap sat on a grid fixed to the view, so its light pools slid
+  through its 4 px cells as the world moved, and their flicker stepped once per frame drawn (a drag draws at full
+  rate): now the grid is fixed to the world and the flicker steps with the sim time (`lighting.draw(..., t)`). At 1/2
+  and 3/4 zoom the camera translation was not snapped, so each drag frame sampled other art rows and columns of every
+  sprite: now it is whole device px at every zoom (`worldToDevice`). `renderer.release()` also drops the lightmap and a
+  world's emissive layer. `npm run test:visual` runs a pan check (`tools/visual/pan.check.mjs`). Goldens unchanged.
 - New world `matthxie.cyberpunk`: a look-only world (skin and art kit) over agentville.fantasy. Towers grow with the
   settlement's tier, homes, lot rank and distance to the centre; a container terminal, a seawall, street neon and
   hover-car traffic. It lays out tile for tile like agentville.fantasy. `islands/matt.json` uses it.
