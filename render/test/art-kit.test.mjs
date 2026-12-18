@@ -58,3 +58,30 @@ test('createArtKit: craft.berth draws one bay per held berth, numbered in the ve
   const two = bays({ p2: { venue: ven.id, berth: b1.id, tx: b1.tx, ty: b1.ty, face: b1.face }, p1: { venue: ven.id, berth: b0.id, tx: b0.tx, ty: b0.ty, face: b0.face } });
   assert.deepEqual(two.map(a => [a.n, a.x]), [[1, b0.tx + 0.5], [2, b1.tx + 0.5]]);
 });
+
+test('createArtKit: a bay is one keel long and centred on the hull, for x and y facings', async () => {
+  const { setCanvasFactory } = await import('../art/raster.js');
+  const { toScreen } = await import('../../engine/core/coords.js');
+  const { mooring } = await import('../../worlds/agentville.fantasy/ambient/ship.js');
+  const blank = (w, h) => ({ width: w, height: h, getContext: () => ({ getImageData: () => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }) }) });
+  setCanvasFactory(blank);
+  try {
+    // a bay module that remembers where its own (0, 0) went in the image and how long it was asked to be
+    let seen = null;
+    const bay = { name: 'bay', extent: () => [-40, -40, 40, 40], draw: (g, p, fx, fy) => { seen = { fx, fy, p }; } };
+    const view = (x, y) => [x - y, (x + y) / 2];   // art px (16 a tile) to screen px
+    for (const len of [2, 3]) for (const face of [0, 1, 2, 3]) {
+      const world = { villages: [{ name: 'a', area: { x: 0, y: 0, w: 20, h: 20 } }], venues: { v: { id: 'v', owner: 'a', berths: [{ id: 'q0.0', tx: 5, ty: 7, face }] } } };
+      const k = createArtKit({ world, mod: { art: { owner: 't', craft: { berth: bay, len } } }, resolve: () => null });
+      const [b] = k.withMovers({ t: 0, actors: [], berths: { p: { venue: 'v', berth: 'q0.0', tx: 5, ty: 7, face } } }).actors;
+      const f = k.frame(b, false, false);
+      const dir = face & 1 ? 'y' : 'x';
+      assert.equal(seen.p.dir, dir); assert.equal(seen.p.len, len);
+      // the image is drawn at round(screen(actor) - pivot); the bay's middle in art px is (len * 8 along, 8 across)
+      const at = toScreen(b.x, b.y), ox = Math.round(at.sx - f.pivot.x), oy = Math.round(at.sy - f.pivot.y);
+      const [mx, my] = dir === 'y' ? view(8, len * 8) : view(len * 8, 8);
+      const hull = toScreen(...Object.values(mooring({ tx: 5, ty: 7, berth: 'q0.0', berthFace: face })));
+      assert.deepEqual([ox + seen.fx + mx, oy + seen.fy + my], [hull.sx, hull.sy], `len ${len}, face ${face}`);
+    }
+  } finally { setCanvasFactory(null); }
+});

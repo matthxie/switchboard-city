@@ -17,7 +17,13 @@ import { createCanvas, measureBounds, PAD } from './art/raster.js';
 import { READ } from './art/alpha.js';
 
 const HEADS = ['E', 'S', 'W', 'N'];
-const OFF = { x: [0, 8], y: [0, 8] };   // berth art: its pivot (a bay's north corner) to the hull centre, in px   // engine facing 0 SE (+x), 1 SW (+y), 2 NW (-x), 3 NE (-y)
+// Berth art. A berth names the north corner tile of SPAN tiles of water along its facing axis (x for engine facing 0 SE
+// and 2 NW, y for 1 SW and 3 NE); its hull lies on their middle. The bay is drawn `len` tiles long (the hull's keel,
+// craft.len), centred on that middle, from its own north corner. The berth actor stands on the berth tile's centre, so
+// the pivot is the bay art's point at that tile centre: (8 px across, a px along) in art px, a = 16 (0.5 - (SPAN - len) / 2),
+// through the art's view (sx = x - y, sy = (x + y) / 2), plus the module's own (0, 0).
+const SPAN = 3;
+const OFF = (dir, len) => { const a = 16 * (0.5 - (SPAN - len) / 2); return dir === 'y' ? [8 - a, (8 + a) / 2] : [a - 8, (8 + a) / 2]; };
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const glows = new WeakMap();   // sprite image -> its emissive image (same size, same pivot)
 /** The emissive image drawn with a kit sprite, or undefined. */
@@ -158,15 +164,15 @@ export function createArtKit({ world, mod, resolve }) {
   const frames = new Map(), hullKit = new Map();   // hullKit: actor id -> the kit of the settlement it berths at
   function actorFrame(a, lit, hl) {
     if (a.kind === 'mover' && a.berthArt) {
-      // a berth's own art (craft.berth) under the hull that holds it: pivot = the hull centre (the module is drawn from the
-      // north corner of a 1 x 3 tile bay whose middle tile is the berth)
+      // a berth's own art (craft.berth) under the hull that holds it: a bay one keel long round the hull (OFF above)
       const kit = a.kitRef, m = kit?.craft?.berth;
       if (!m) return null;
-      const dir = (a.face | 0) & 1 ? 'y' : 'x', key = `b|${kit.owner}|${dir}|${a.n | 0}|${lit ? 1 : 0}`;
+      const len = Math.min(SPAN, Math.max(1, Math.round(kit.craft.len) || SPAN));
+      const dir = (a.face | 0) & 1 ? 'y' : 'x', key = `b|${kit.owner}|${dir}|${len}|${a.n | 0}|${lit ? 1 : 0}`;
       let f = frames.get(key);
       if (f === undefined) {
-        const r = paint(m, { kind: 'berth', v: a.n | 0, n: a.n | 0, dir, len: 3 }, null, lit);
-        f = r ? { img: r.img, pivot: { x: r.pivot.x + OFF[dir][0], y: r.pivot.y + OFF[dir][1] } } : null;
+        const r = paint(m, { kind: 'berth', v: a.n | 0, n: a.n | 0, dir, len }, null, lit), [ox, oy] = OFF(dir, len);
+        f = r ? { img: r.img, pivot: { x: r.pivot.x + ox, y: r.pivot.y + oy } } : null;
         frames.set(key, f);
       }
       return f;
@@ -238,7 +244,8 @@ export function createArtKit({ world, mod, resolve }) {
     if (berthMemo.src === berths) return berthMemo.list;
     // in the venue's own berth order (its first berth is number 1)
     const venues = Array.isArray(world?.venues) ? world.venues : Object.values(world?.venues ?? {});
-    const order = b => { const v = venues.find(x => x?.id === b.venue), i = v?.berths?.findIndex?.(x => x?.id === b.berth) ?? -1; return i < 0 ? 1e6 : i; };
+    const venueOf = id => venues.find(x => x?.id === id);
+    const order = b => { const i = venueOf(b.venue)?.berths?.findIndex?.(x => x?.id === b.berth) ?? -1; return i < 0 ? 1e6 : i; };
     const held = Object.values(berths).filter(b => b && Number.isFinite(b.tx) && Number.isFinite(b.ty))
       .sort((p, q) => String(p.venue).localeCompare(String(q.venue)) || order(p) - order(q) || String(p.berth).localeCompare(String(q.berth)));
     const seen = new Set(), count = new Map(), list = [];
@@ -246,7 +253,8 @@ export function createArtKit({ world, mod, resolve }) {
       const k = `${b.venue}|${b.berth}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      const kit = kitAt(b.tx, b.ty);
+      // the kit of the venue's owner (a bay out past the edge may lie nearer another settlement), else of where it lies
+      const owner = venueOf(b.venue)?.owner, kit = owner != null && byName.has(owner) ? byName.get(owner) : kitAt(b.tx, b.ty);
       if (!kit?.craft?.berth) continue;
       const n = (count.get(b.venue) | 0) + 1; count.set(b.venue, n);
       // just north of the hull's own depth, so the hull draws over its bay
