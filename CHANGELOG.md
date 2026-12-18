@@ -2,6 +2,10 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.1
+
+Name and links only: the package is `@matthxie/switchboard-city` and lives at github.com/matthxie/switchboard-city. Hosts change the dependency and import names; no code or contract change.
+
 ## 0.1.0
 
 First release: the Agentville village engine as a package, extracted from qin2500/agentville at 6e6919c.

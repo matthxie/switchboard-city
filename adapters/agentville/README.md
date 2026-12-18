@@ -9,7 +9,7 @@ It does what Agentville's web app does with a payload: keep the agents the list 
 ## Entry
 
 ```js
-import agentville from '@matthxie/village/adapters/agentville';
+import agentville from '@matthxie/switchboard-city/adapters/agentville';
 
 const view = agentville.toSnapshot(payload, { showHidden, hideQuiet, reduceMotion, selected, now });
 village.update(view);

@@ -1,4 +1,4 @@
-# village
+# Switchboard City
 
 The Agentville village engine as a standalone package: an isometric pixel-art village of agent sessions, drawn with
 Canvas2D, with no runtime dependencies. It was extracted from [Agentville](https://github.com/qin2500/agentville),
@@ -13,12 +13,12 @@ created by Anthony Qin (MIT), so that Agentville and other hosts (first Switchbo
 Pin a tag with an npm git dependency:
 
 ```json
-"dependencies": { "@matthxie/village": "github:matthxie/village#v0.1.0" }
+"dependencies": { "@matthxie/switchboard-city": "github:matthxie/switchboard-city#v0.1.1" }
 ```
 
 npm runs the package's `prepare` script on install. It writes the generated plugin indexes (`worlds/index.js`,
 `adapters/index.js`, `overlays/index.js`). If your npm blocks install scripts, run
-`node node_modules/@matthxie/village/tools/plugins-index.mjs` once after install.
+`node node_modules/@matthxie/switchboard-city/tools/plugins-index.mjs` once after install.
 
 A bundling host (Vite, webpack) serves `render/assets/ninja-adventure/` itself and passes its URL as
 `options.assetsBase`. Worlds import `#agentville/mod`; the package maps it in its own `package.json` `imports`.
@@ -26,7 +26,7 @@ A bundling host (Vite, webpack) serves `render/assets/ninja-adventure/` itself a
 ## Quick start
 
 ```js
-import { createVillage, webStore } from '@matthxie/village';
+import { createVillage, webStore } from '@matthxie/switchboard-city';
 
 const village = createVillage(
   { select: (id) => openAgent(id), activate: (id) => openTerminal(id) },

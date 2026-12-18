@@ -5,7 +5,7 @@ Turns roster data from Switchboard, a team session roster, into a village snapsh
 Public entry: `adapters/switchboard/index.js`
 
 ```js
-import switchboard, { trafficEdges } from '@matthxie/village/adapters/switchboard';
+import switchboard, { trafficEdges } from '@matthxie/switchboard-city/adapters/switchboard';
 const view = switchboard.toSnapshot({ sessions, exchanges }, { now });   // a SnapshotView
 const edges = trafficEdges({ sessions, exchanges });                      // [{ from, to }] agent ids
 ```
