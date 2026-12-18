@@ -243,11 +243,12 @@ export function createGfx(canvas, opts = {}) {
       L.g.globalCompositeOperation = 'source-over';
       return true;
     },
-    drawLayer(name = 'main') {
+    /** m: [k, ox, oy] draws the layer scaled by k and moved by (ox, oy) device px (a zoom gesture's frame). */
+    drawLayer(name = 'main', m) {
       const L = layers.get(name);
       if (!L || L.c.width !== canvas.width || L.c.height !== canvas.height) return false;
       ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (m) ctx.setTransform(m[0], 0, 0, m[0], m[1], m[2]); else ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
       ctx.drawImage(L.c, 0, 0);
       ctx.restore();
@@ -255,6 +256,8 @@ export function createGfx(canvas, opts = {}) {
     },
     /** Forget every layer (a world change, a resize): the next saveLayer makes them again. */
     dropLayers() { layers.clear(); },
+    /** Forget layer `name` only. */
+    dropLayer(name) { layers.delete(name); },
     /**
      * Clip what follows to the union of `rects` ([x0, y0, x1, y1] in 1x world px), each grown to whole device px so the
      * clip edge never blends. unclip() ends it. Draws inside keep the camera transform.

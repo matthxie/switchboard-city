@@ -13,6 +13,8 @@ import { writeIndexes } from '../plugins-index.mjs';
 
 export const DEFAULT_SIZE = { w: 1200, h: 800 };
 export const ZOOMS = [0.25, 0.5, 1, 2];
+/** Every zoom a render takes: the fine ladder (render/camera.js FINE_ZOOMS), which holds ZOOMS and every classic level. */
+export { FINE_ZOOMS as RENDER_ZOOMS } from '../../render/index.js';
 const RENDER_TIMEOUT_MS = 180_000;
 
 /** "1200x800" -> { w, h }. */

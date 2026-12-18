@@ -70,8 +70,15 @@ try {
     worlds() { return JSON.stringify(listWorlds().map(w => ({ id: w.id, name: w.name ?? w.id }))); },
   select(id) { village.setSelected(id, { pan: false }); post({ select: id ?? null }); },
     activate() {},
-  }, { fps, store, memory: 'low', traffic: createTrafficOverlay({ edges: () => edges }) });
+  }, { fps, store, memory: 'low', zooms: 'fine', traffic: createTrafficOverlay({ edges: () => edges }) });
 } catch (e) { warnings.push(`village failed to start: ${e.message}`); }
+
+// + = - 0 step the zoom ladder and refit (with Command they are the View menu's, sent through sb.zoomStep / sb.fit)
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || !['+', '=', '-', '0'].includes(e.key)) return;
+  e.preventDefault();
+  village?.key(e.key);
+});
 
 globalThis.sb = {
   apply(d) {
@@ -107,6 +114,8 @@ globalThis.sb = {
   },
   worlds() { return JSON.stringify(listWorlds().map(w => ({ id: w.id, name: w.name ?? w.id }))); },
   select(id) { village?.setSelected(id, { pan: true }); post({ select: id }); return !!sessions.get(id); },
+  zoomStep(dir) { village?.key(dir > 0 ? '+' : '-'); awake(); return JSON.stringify(village?.camera() ?? null); },
+  fit() { village?.key('0'); awake(); return JSON.stringify(village?.camera() ?? null); },
   zoom(z) { const c = village.camera(); village.setCamera({ ...c, z }); return JSON.stringify(village.camera()); },
   camera(x, y) { const c = village.camera(); village.setCamera({ ...c, x, y }); return JSON.stringify(village.camera()); },
 };

@@ -370,9 +370,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
                         : fail(err ?? "no villager \(arg) (ids look like sb:<engineer>:<handle>; see scity scene)")
                 }
             case "zoom":
-                guard let z = Double(arg), z > 0 else { return fail("zoom needs a number, e.g. 1 or 0.5") }
+                let step = ["in": "sb.zoomStep(1)", "out": "sb.zoomStep(-1)", "fit": "sb.fit()"][arg]
+                guard step != nil || (Double(arg) ?? 0) > 0 else { return fail("zoom needs a level (e.g. 1 or 0.5; the nearest level is used) or in | out | fit") }
                 guard let v = needVillage() else { return }
-                v.eval("sb.zoom(\(z))") { r, err in r != nil ? reply(["ok": true, "camera": r!]) : fail(err ?? "zoom failed") }
+                v.eval(step ?? "sb.zoom(\(Double(arg)!))") { r, err in r != nil ? reply(["ok": true, "camera": r!]) : fail(err ?? "zoom failed") }
             case "camera":
                 let xy = arg.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
                 guard xy.count == 2 else { return fail("camera needs x,y in tiles, e.g. 40,38") }
@@ -402,7 +403,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
                         }
                     }
                 }
-            default: fail("do: select <id> | zoom <level> | camera x,y | reload | show | hide | minimize | deminimize | edit-island name=<n> world=<id> [--dry-run]")
+            default: fail("do: select <id> | zoom <level>|in|out|fit | camera x,y | reload | show | hide | minimize | deminimize | edit-island name=<n> world=<id> [--dry-run]")
             }
         case "fixture":
             if req["live"] as? Bool == true {
@@ -529,6 +530,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         app.addItem(withTitle: "Quit \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = app
 
+        let viewItem = NSMenuItem(); main.addItem(viewItem)
+        let viewMenu = NSMenu(title: "View")
+        viewMenu.addItem(withTitle: "Zoom In", action: #selector(zoomIn), keyEquivalent: "=")
+        viewMenu.addItem(withTitle: "Zoom Out", action: #selector(zoomOut), keyEquivalent: "-")
+        let fit = viewMenu.addItem(withTitle: "Fit Town", action: #selector(zoomFit), keyEquivalent: "0")
+        fit.keyEquivalentModifierMask = [.command, .option]
+        viewItem.submenu = viewMenu
+
         let winItem = NSMenuItem(); main.addItem(winItem)
         let win = NSMenu(title: "Window")
         win.addItem(withTitle: "Show Village", action: #selector(showWindow), keyEquivalent: "0")
@@ -538,6 +547,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         NSApp.windowsMenu = win
         NSApp.mainMenu = main
     }
+
+    // View menu: steps through the page's zoom ladder (sb.zoomStep), or fits the town (sb.fit)
+    @objc func zoomIn() { village?.eval("sb.zoomStep(1)") { _, _ in } }
+    @objc func zoomOut() { village?.eval("sb.zoomStep(-1)") { _, _ in } }
+    @objc func zoomFit() { village?.eval("sb.fit()") { _, _ in } }
 
     @objc func about() {
         NSApp.activate(ignoringOtherApps: true)
