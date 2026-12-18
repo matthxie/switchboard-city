@@ -180,7 +180,7 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *  rules: { layout: { square: { x: number, y: number, w: number, h: number }, gap: number, accents: string[],
  *            searchX: number, searchY: number, aspect: number, reserveMs: number }, holdMs: number,
  *            styleReads?: string[], compact?: boolean },   // styleReads (additive): style fields the building art draws; a hash of only these keys the sprite cache
- *                                       // layout.apart (additive, optional): { reach, per, side, gap, step } for the separate layout (world/apart.js APART)
+ *                                       // layout.apart (additive, optional): { reach, per, side, gap, step, spread } for the separate layout (world/apart.js APART)
  *                                       // compact (additive, city-compact): false keeps plans growing only (no size-to-fit, world/fit.js)
  *  terrain: TerrainTable, objects: ObjectTypeTable, hooks: ModHooks,
  *  venues?: Record<string, VenueDef>,        // data key, deep-merged and frozen

@@ -2,5 +2,6 @@
 import p_agentville_base from './agentville.base/index.js';
 import p_agentville_dusk from './agentville.dusk/index.js';
 import p_agentville_fantasy from './agentville.fantasy/index.js';
+import p_agentville_frost from './agentville.frost/index.js';
 
-export default [p_agentville_base, p_agentville_dusk, p_agentville_fantasy];
+export default [p_agentville_base, p_agentville_dusk, p_agentville_fantasy, p_agentville_frost];

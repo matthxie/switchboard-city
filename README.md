@@ -64,8 +64,9 @@ village.update({ agents: [{ id: 'a1', name: 'api-refactor', project: 'payments-s
 | `traffic` | the message-traffic overlay (`overlays/message-traffic`). Default off. |
 | `icon`, `assetsBase` | label icon markup; sprite-sheet URL. |
 | `fps` | frame rate of the ambient animation, 0 to 60 (default 8). `0`: no ambient animation; the village draws only on a change (snapshot, camera, input, sprites loading). Camera tweens still run at the display rate. |
+| `memory` | render cache budgets (`render/memory.js`). Default: full budgets. `'low'`: sprite cache 16 MB, ground bakes 8 MB, Map tile pages 8 MB, 2 actor-atlas pages, no idle prefetch, no Map tiles stored in IndexedDB. Or `{ preset?: 'low', spriteMB?, groundMB?, tileMB?, atlasPages?, prefetch?, tileStore? }`. With `village.release()` a host drops the caches while the village is hidden. |
 
-`Village`: `update(snapshot)`, `setSelected(id, { pan })`, `setActive(on)`, `setFps(n)`, `refit()`, `key(k)`, `showAllTags(on)`,
+`Village`: `update(snapshot)`, `setSelected(id, { pan })`, `setActive(on)`, `setFps(n)`, `release()`, `refit()`, `key(k)`, `showAllTags(on)`,
 `setBubbles(on)`, `camera()`, `setCamera(c)`, `saveLayout()`, `setGridMode(m)`, `addOverlay(o) -> remove`,
 `destroy()`, `debug()`, `describe()` (the drawn scene as JSON: projects, agents with screen rects, labels, badges,
 camera, loop state; computed only when called), and `dev.{perf, step}` under `?debug`.
@@ -120,7 +121,7 @@ to `contract/upgrade.js`, so old inputs keep working. Every contract change gets
 | `engine/` | `engine/index.js` | layout, nav, sim, mod API (`engine/mod/public.js` = `#agentville/mod`). Pure, no DOM. |
 | `render/` | `render/index.js` | Canvas2D renderer, sprites, labels, effects, camera math. |
 | `host/` | `host/index.js` | `createVillage`, input, camera control, stores. |
-| `worlds/<id>/` | `index.js` | worlds (mods): `agentville.base`, `agentville.fantasy`, `agentville.dusk` (a skin). |
+| `worlds/<id>/` | `index.js` | worlds (mods): `agentville.base`, `agentville.fantasy`, `agentville.dusk` and `agentville.frost` (skins). |
 | `adapters/<id>/` | `index.js` | `toSnapshot(input, opts) -> SnapshotView`: `agentville`, `switchboard`. |
 | `overlays/<id>/` | `index.js` | drawing hooks: `message-traffic`. |
 | `fixtures/engine/` | | frozen snapshots; the tests' and goldens' inputs. |

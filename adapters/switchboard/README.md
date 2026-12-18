@@ -29,10 +29,12 @@ island, as before.
 const view = switchboard.toSnapshot(roster, { now, islands: true });
 ```
 
-An island's place is seeded by the engineer handle. An engineer who joins takes free sea; nobody else moves. An engineer
-who leaves keeps their place for 14 days (the world's `reserveMs`) and comes back to it. An island grows with the
-engineer's sessions (4 to 7 tiles of land round the town, each side 26 to 60 tiles), with about 4 tiles of sea between
-islands. Each island has the engineer's name label, a shore, trees and a jetty.
+An island's place is seeded by the engineer handle: a newcomer takes free sea next to the others, at a spot and with a
+gap drawn from the handle, so the islands form a loose cluster, not a grid. Nobody else moves. An engineer who leaves
+keeps their place for 14 days (the world's `reserveMs`) and comes back to it. An island grows with the engineer's
+sessions (5 to 8 tiles round the town, each side 26 to 60 tiles), with at least 3 tiles between two areas. Each island
+has an uneven coast (headlands and bays from the handle), the engineer's name label, trees and a jetty; small sandbars
+lie in the water between islands.
 
 A shape the adapter cannot draw (no `sessions` array, a missing `engineerHandle` or `handle`, a bad `world` or exchange,
 duplicate sessions) still throws an `Error`.
@@ -100,7 +102,8 @@ The "needs you" marker is `needsYou: true` (contract 1.2) with `prompt: 'questio
 
 `node --test adapters/switchboard`
 
-The fake roster is `fixtures/fake-roster.json` (invented handles only). `fixtures/islands/islands-{1,3,8,join}.json`
-are rosters of 1, 3 and 8 engineers, and the 3 plus one more, for the island scenes of `npm run test:visual`.
+The fake roster is `fixtures/fake-roster.json` (invented handles only). `fixtures/islands/islands-{1,3,8,20,join}.json`
+are rosters of 1, 3, 8 and 20 engineers, and the 3 plus one more, for the island scenes of `npm run test:visual`.
+`fixtures/islands/islands-skins.json` gives the 3 engineers three worlds (fantasy, dusk, frost) and two ships each.
 `fixtures/islands/islands-ships.json` is the 3-engineer roster with island names and 0, 2 and 5 open PRs (and one merged),
 for the scene `switchboard-islands-ships`. `test/islands-prs.test.mjs` tests islands and prs.

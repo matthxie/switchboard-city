@@ -4,7 +4,8 @@ A skin is the look of a world as plain data: colours and look choices. The layou
 venues go) never reads it. So a new skin can change how a village looks, but it cannot move anything.
 
 Each world keeps its look in one file, `worlds/<id>/skin.js`, and gives it to the engine as `skin` in `index.js`.
-`agentville.fantasy` has the full skin; `agentville.dusk` is a small example that changes only the palette.
+`agentville.fantasy` has the full skin; `agentville.dusk` and `agentville.frost` are small examples that change only the
+palette.
 
 ## The skin shape
 
@@ -75,13 +76,28 @@ A snapshot project may name a world: `projects[].world` (contract 1.1, optional)
 that world's skin: its houses, roofs, paving, folk and ground. The layout stays the page world's. The seam is the
 style hook: `engine/world/rules-phase.js` gives `hooks.style` the project's skin as `ctx.skin`
 (`engine/mod/registry.js` `skinFor`), and records `skinWorld` on the village. The renderer then paints that block's
-ground from the same skin (`render/ground.js`).
+ground from the same skin (`render/ground.js`), and, in the separate layout, every land tile of the project's area too
+(beach, meadow, the ring road's edge).
+
+Art with colours of its own (trees, bushes, props, the jetty and its skiff, the ships, the fixed parts of a building
+such as a windmill's stone and sails) has no skin key. A skin with a `tint` changes it too: the resolved world keeps its
+tints (`skinTints`, root first), and the renderer rasters each sprite of that project (by its project, the owner of its
+venue, or the area it stands in) from the style with the tints taken out, then mixes every pixel through the tints
+(`render/skin-tint.js`). So the whole island takes the mix once, and a colour the skin sets itself keeps its value. This
+runs once per sprite build; the tint joins the sprite key. A skin without a `tint` changes only what its keys colour.
 
 The page world's skin is used instead when the named world is unknown, has no skin, or has a skin another world's
-look code reads (another `skinRoot`). A 1.0 snapshot without `world` draws exactly as before.
+look code reads (another `skinRoot`; `agentville.base` is such a world). A 1.0 snapshot without `world` draws exactly as
+before.
+
+These stay the page world's, for every project: `sea` (the water between islands is shared), `light` (the night veil is
+one layer over the whole map), the islets between islands, and the effect colours of `events` (the events hook gets the
+page skin; a per-project skin there needs the host to pass one).
 
 The Switchboard adapter sets it per engineer: `toSnapshot({ sessions, worlds: { ana: 'agentville.dusk' } })`, or
-`session.world` (`adapters/switchboard/README.md`). `fixtures/engine/two-skins.json` shows two islands in two skins.
+`session.world` (`adapters/switchboard/README.md`). `fixtures/engine/two-skins.json` shows two blocks in two skins;
+`adapters/switchboard/fixtures/islands/islands-skins.json` (visual scene `switchboard-islands-skins`) three islands in
+`agentville.fantasy`, `agentville.dusk` and `agentville.frost`.
 
 ## Make a new skin
 

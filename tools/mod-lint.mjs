@@ -36,7 +36,7 @@ export const PUBLIC_FILE = 'engine/mod/public.js';
 /** --host mode only: a host's deprecated stub that re-exports '#agentville/mod' (Agentville keeps it during the
  *  deprecation period, and its own lint accepts a relative import of it). Exactly this file; nothing else under web/src/engine. */
 export const HOST_LEGACY_PUBLIC_FILE = 'web/src/engine/mod/public.js';
-export const FIRST_PARTY = ['agentville.base', 'agentville.fantasy', 'agentville.dusk'];
+export const FIRST_PARTY = ['agentville.base', 'agentville.fantasy', 'agentville.dusk', 'agentville.frost'];
 /** Grandfathered files a first-party world may still import from outside its folder (paths from the package root).
  *  Empty in the package: city-plan.js and styles-pool.js moved into worlds/agentville.fantasy/classic/. The mechanism stays. */
 export const GRANDFATHERED = {};

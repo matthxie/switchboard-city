@@ -2,7 +2,8 @@
 // Pure apart from the injected canvas factory and gfx calls. Draws in 1x world-screen px (toScreen space);
 // gfx.begin(dpr, cam) is expected to have set the camera transform.
 import { toScreen } from '../engine/index.js';
-import { LAYOUT_GROUND, worldSkin } from '../engine/index.js';
+import { LAYOUT_GROUND, worldSkin, worldTints } from '../engine/index.js';
+import { tintHex } from './skin-tint.js';
 import { createGroundCache } from './ground-cache.js';
 import { styleKeyFor } from './art/style-key.js';
 
@@ -37,17 +38,18 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
   const mine = new Map();   // key -> [cx, cy]: keys this ground baked (so a shared cache is only cleared of our own entries)
   const hashMemo = new Map();
   // flat colours by code: the mod's terrain table, then the skin's `terrain` / `classes` by name (docs/skins.md)
-  const coloursOf = skin => {
-    const byCode = [], classCol = [];
+  // ext: the engine-reserved ground colours (a ring road's edge, a venue yard) mixed through a tinted skin's tints
+  const coloursOf = (skin, tints = []) => {
+    const byCode = [], classCol = [], ext = tints.length ? Object.fromEntries(Object.entries(GROUND_EXT_COL).map(([k, v]) => [k, tintHex(v, tints)])) : null;
     for (const t of mod?.terrain?.types || []) { const c = skin?.terrain?.[t.name] ?? t.color; if (c) byCode[t.code] = c; }
     for (const c of mod?.terrain?.classes || []) {
       const col = skin?.classes?.[c?.name] ?? c?.color;
       if (c && typeof col === 'string' && Number.isInteger(c.code)) classCol[c.code] = col;
     }
-    return { byCode, classCol };
+    return { byCode, classCol, ext };
   };
   const pageSkin = mod?.skin ?? null, pageTag = `skin:${mod?.id ?? ''}`;
-  const { byCode, classCol } = coloursOf(pageSkin);
+  const { byCode, classCol, ext: pageExt } = coloursOf(pageSkin, mod?.skinTints ?? []);
   const terrainCol = (t, cc = classCol) => cc[t] || TERRAIN_COL[t] || '#444';
   const styleOf = v => v?.style ?? style0 ?? world.style ?? 'default';
   // Per-settlement art: each tile inside a settlement's block is painted with that settlement's style (nb.style). `reads`
@@ -59,10 +61,23 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
     const skin = v.skinWorld ? worldSkin(v.skinWorld) : null;
     blocks.push({ x: v.block.x, y: v.block.y, x1: v.block.x + v.block.w, y1: v.block.y + v.block.h, style: v.style,
       key: (tileReads ? styleKeyFor(v.style, tileReads) : '') + (skin ? `|skin:${v.skinWorld}` : ''),
-      ...(skin ? { skin, cols: coloursOf(skin) } : {}) });
+      ...(skin ? { skin, cols: coloursOf(skin, worldTints(v.skinWorld)) } : {}) });
   }
-  const ownCols = blocks.some(b => b.cols);
+  // ... and its land outside the block too: a settlement with an area of its own (the separate layout) wears its skin
+  // on every land tile of that area (beach, meadow, the ground under its trees); water stays the world's sea
+  const water = new Set((mod?.terrain?.classes || []).filter(c => c?.water && Number.isInteger(c.code)).map(c => c.code));
+  const areas = [];
+  for (const v of world.villages || []) if (v?.area && v.skinWorld) {
+    const skin = worldSkin(v.skinWorld);
+    if (skin) areas.push({ x: v.area.x, y: v.area.y, x1: v.area.x + v.area.w, y1: v.area.y + v.area.h, skin, cols: coloursOf(skin, worldTints(v.skinWorld)), key: `skin:${v.skinWorld}` });
+  }
+  const ownCols = blocks.some(b => b.cols) || areas.length > 0;
   const blockAt = (tx, ty) => { for (const b of blocks) if (tx >= b.x && tx < b.x1 && ty >= b.y && ty < b.y1) return b; return null; };
+  const areaAt = (tx, ty, i) => {
+    if (!areas.length || water.has(grid.terrain[i])) return null;
+    for (const a of areas) if (tx >= a.x && tx < a.x1 && ty >= a.y && ty < a.y1) return a;
+    return null;
+  };
   const versionOf = () => world.version ?? grid.version ?? 0;
   let memoVer = null;
   // content key: hash of the ground/terrain/road codes of the chunk plus a one-tile ring (neighbour-aware art), not the version
@@ -87,6 +102,11 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
       const k = b.key || JSON.stringify(b.style);
       for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619);
     }
+    for (const a of areas) {
+      if (a.x1 <= x0 || a.x > x1 || a.y1 <= y0 || a.y > y1) continue;
+      const k = `${a.key}@${a.x},${a.y},${a.x1},${a.y1}`;
+      for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619);
+    }
     // a shared cache may serve worlds with other skins: the page skin's world joins the hash
     if (pageSkin) for (let i = 0; i < pageTag.length; i++) h = Math.imul(h ^ pageTag.charCodeAt(i), 16777619);
     h = (h >>> 0).toString(36);
@@ -100,8 +120,8 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
   const groundAt = (tx, ty) => { const i = idx(tx, ty); return i < 0 ? 0 : grid.ground[i]; };
 
   const colourAt = (i, tx, ty) => {
-    const g = grid.ground[i], cols = ownCols && tx !== undefined ? blockAt(tx, ty)?.cols : null, bc = cols?.byCode ?? byCode, cc = cols?.classCol ?? classCol;
-    if (g >= 200) return GROUND_EXT_COL[g] || terrainCol(grid.terrain[i], cc);
+    const g = grid.ground[i], cols = ownCols && tx !== undefined ? (blockAt(tx, ty)?.cols ?? areaAt(tx, ty, i)?.cols) : null, bc = cols?.byCode ?? byCode, cc = cols?.classCol ?? classCol;
+    if (g >= 200) return (cols ? cols.ext : pageExt)?.[g] || GROUND_EXT_COL[g] || terrainCol(grid.terrain[i], cc);
     if (g > 0) return bc[g] || UNKNOWN_COL;
     if (grid.road && grid.road[i] > 0) return GROUND_EXT_COL[LAYOUT_GROUND.ROUTE];
     return terrainCol(grid.terrain[i], cc);
@@ -150,12 +170,12 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
       ne: groundAt(tx + 1, ty - 1), se: groundAt(tx + 1, ty + 1), sw: groundAt(tx - 1, ty + 1), nw: groundAt(tx - 1, ty - 1),
       terrain: grid.terrain[i], road: grid.road ? grid.road[i] : 0,
       tn: terrainAt(tx, ty - 1), te: terrainAt(tx + 1, ty), ts: terrainAt(tx, ty + 1), tw: terrainAt(tx - 1, ty) };
-    const bk = blockAt(tx, ty);
+    const bk = blockAt(tx, ty), ar = bk?.skin ? null : areaAt(tx, ty, i);
     nb.tx = tx; nb.ty = ty;
     if (bk) nb.style = bk.style;
-    if (bk?.skin || pageSkin) nb.skin = bk?.skin ?? pageSkin;   // the tile's skin: its settlement's, else the world's
+    if (bk?.skin || ar || pageSkin) nb.skin = bk?.skin ?? ar?.skin ?? pageSkin;   // the tile's skin: its settlement's, else the world's
     // a styled tile may vary by position (nb.tx/ty), so it is memoised per tile; plain tiles share by neighbourhood
-    const mk = `${code}|${nb.n},${nb.e},${nb.s},${nb.w},${nb.ne},${nb.se},${nb.sw},${nb.nw}|${nb.terrain}|${nb.tn},${nb.te},${nb.ts},${nb.tw}|${nb.road}|${tx & 7},${ty & 7}${bk ? `|${bk.key || bk.x + ',' + bk.y}|${tx},${ty}` : ''}`;
+    const mk = `${code}|${nb.n},${nb.e},${nb.s},${nb.w},${nb.ne},${nb.se},${nb.sw},${nb.nw}|${nb.terrain}|${nb.tn},${nb.te},${nb.ts},${nb.tw}|${nb.road}|${tx & 7},${ty & 7}${bk ? `|${bk.key || bk.x + ',' + bk.y}|${tx},${ty}` : ''}${ar ? `|${ar.key}` : ''}`;
     if (memo.has(mk)) return memo.get(mk);
     const bmp = render(code, nb, style) || null;
     memo.set(mk, bmp);

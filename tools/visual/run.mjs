@@ -35,7 +35,7 @@ export function scenes(root = ROOT) {
   const list = ['busy', 'citydemo', 'harbour-6', 'six-styles', 'two-skins'].map(name => ({ name, file: path.join(root, 'fixtures/engine', `${name}.json`), ...(name.startsWith('harbour') ? { focus: 'dock' } : {}) }));
   const roster = path.join(root, 'adapters/switchboard/fixtures/fake-roster.json');
   if (fs.existsSync(roster)) list.push({ name: 'switchboard-roster', file: roster, adapter: 'switchboard' });
-  for (const n of ['1', '3', '8', 'join', 'ships']) {
+  for (const n of ['1', '3', '8', '20', 'join', 'ships', 'skins']) {
     const file = path.join(root, `adapters/switchboard/fixtures/islands/islands-${n}.json`);
     if (fs.existsSync(file)) list.push({ name: `switchboard-islands-${n}`, file, adapter: 'switchboard', opts: { islands: true } });
   }
