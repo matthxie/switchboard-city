@@ -146,8 +146,13 @@ export function createVillage(host, options = {}) {
   }
 
   const vp = () => ({ w: root.clientWidth, h: root.clientHeight });
+  // Reduced motion: the snapshot's setting or the OS setting, the OS one read live on each use (frame, camera move), as
+  // Agentville's engine read S.reduceMotion (its app setting || the prefers-reduced-motion query). The snapshot's value
+  // reaches the world input at the next rebuild.
+  const reduceQuery = win.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
+  const reduceMotion = () => !!view?.reduceMotion || !!reduceQuery?.matches;
   // parity: camera.persisted
-  const camera = createCameraCtl({ vp, store, key: CAM_KEY, reduceMotion: () => !!view?.reduceMotion, now: perfNow });
+  const camera = createCameraCtl({ vp, store, key: CAM_KEY, reduceMotion, now: perfNow });
   const saved = store.get(CAM_KEY, null);
   if (saved && saved.v === 2) camera.set(saved);
   let firstFit = !saved;
@@ -329,7 +334,7 @@ export function createVillage(host, options = {}) {
   let timer = 0;
   function invalidate() { if (!destroyed && !raf && active()) { clearTimeout(timer); timer = 0; raf = win.requestAnimationFrame(frame); } }
   function schedule() {
-    const animating = !!world && mode === 'town' && simT == null && !stepped && !view?.reduceMotion;
+    const animating = !!world && mode === 'town' && simT == null && !stepped && !reduceMotion();
     const next = nextFrame({ active: active(), tweening: camera.tweening, streaming: !!world && streaming(), animating });
     clearTimeout(timer); timer = 0;
     if (next === 'raf') raf = win.requestAnimationFrame(frame);
@@ -404,7 +409,7 @@ export function createVillage(host, options = {}) {
         const actors = actorList();
         hits = renderer.draw({ cam, view: { cssW: w, cssH: h, dpr }, actors, t: sim?.now ?? 0, fx: evfx.active(sim?.now ?? 0), berths: berths?.prs, night: nf.night, phase: nf.phase ?? undefined,
           mode: cam.z <= 0.25 ? 'map' : 'town', alpha: sim?.alpha ?? 1, selected: sim?.selected ?? null, hoverPanel,
-          still: !!view?.reduceMotion || simT != null });
+          still: reduceMotion() || simT != null });
         runOverlays({ w, h, dpr, cam });
         overlays(actors, { w, h, dpr, cam });
       } catch (e) { lastError = e.message; console.warn(`engine: frame failed: ${e.message}`); }

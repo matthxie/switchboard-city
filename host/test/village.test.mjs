@@ -230,3 +230,18 @@ test('addOverlay: draws on each frame until its remove function is called; a bad
   assert.throws(() => v.addOverlay({ id: 'bad' }), TypeError);
   v.destroy();
 });
+
+test("the OS reduced-motion setting applies at once, as in Agentville's engine (no update needed)", () => {
+  const dom = fakeDom();
+  const mq = { matches: false, addEventListener() {}, removeEventListener() {} };
+  dom.win.matchMedia = q => (q === '(prefers-reduced-motion: reduce)' ? mq : { matches: false });
+  const { v } = mount({ dom });
+  v.update(snap({ reduceMotion: false }));
+  dom.flush();
+  const at = () => { const c = v.debug().cam; return [c.x, c.y]; };   // the drawn camera (camera() gives a tween's end)
+  const cam0 = at();
+  mq.matches = true;   // the viewer turns on reduced motion; no new snapshot yet
+  v.setSelected('a1');
+  assert.notDeepEqual(at(), cam0, 'the pan to the agent is instant, not a tween');
+  v.destroy();
+});
