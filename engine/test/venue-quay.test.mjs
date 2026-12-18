@@ -150,3 +150,15 @@ test('islands: quay berths are deterministic and leave the layout tile for tile 
   assert.deepEqual(layoutOf(a.world), layoutOf(f.world));
   assert.equal(resolveMod('matthxie.cyberpunk').layoutId, resolveMod('agentville.fantasy').layoutId);
 });
+
+test('islands: a hull casting off a quay bay backs into a lane no bay holds, all the way out past the last row', async () => {
+  const { berthSide, seaward } = await import('../../worlds/agentville.fantasy/ambient/ship.js');
+  const { world } = await islands({ cal: 'matthxie.cyberpunk' }, 20);
+  const v = jettyOf(world, 'cal'), dir = seaward(v);
+  assert.deepEqual(dir, { dx: 0, dy: 1 });
+  const bays = new Set(v.berths.flatMap(b => bayTiles(b).map(t => key(...t))));
+  for (const b of v.berths) {
+    const { side } = berthSide(world, v, b), lane = b.tx + side;
+    for (let y = b.ty; y < world.grid.oy + world.grid.h; y++) assert.ok(!bays.has(key(lane, y)), `${b.id}: lane ${lane} blocked at ${y}`);
+  }
+});
