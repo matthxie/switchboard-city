@@ -388,7 +388,10 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     const x = a.px !== undefined ? a.px + (a.x - a.px) * alpha : a.x, y = a.py !== undefined ? a.py + (a.y - a.py) * alpha : a.y;
     // feet are float tiles with the tile centre at (tx + .5, ty + .5); depth compares the cell's north corner (depth.js feetKey)
     let key;
-    if (D.feetKey) key = D.feetKey(x, y, LAYER.ACTOR);
+    // a body (a car on a raised line): its frontmost tile, over its own line; actorItems keys each strip of it instead
+    const bk = a.body ? SLICE.bodyKey(a) : null;
+    if (bk !== null) key = bk;
+    else if (D.feetKey) key = D.feetKey(x, y, LAYER.ACTOR);
     else { const s = x + y - 1, depth = Math.floor(s), sub = Math.min(3, Math.floor((s - depth) * 4)); key = D.sortKey(depth, sub, LAYER.ACTOR, Math.round(x - y)); }
     // a gull is in the air, wheeling over the masts: drawn over the whole world layer (the classic art draws them last)
     if (a.kind === 'gull') key = D.sortKey(AIR_DEPTH, 0, LAYER.EFFECT, 0);
@@ -494,9 +497,14 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       it.img = e.img; it.w = w; it.h = h; it.pivot = { x: e.pivot?.x ?? w / 2, y: e.pivot?.y ?? h };
       if (e.head) it.head = e.head;
       if (e.placeholder) it.ph = true;
+      // a body (a car on a raised line): one piece per strip at the frontmost tile of its body there (slice.js sliceBody);
       // a hull longer than a tile: one piece per 16-px strip, each at the depth of its own stretch of keel (slice.js
       // sliceHull), so the pier planks, the people on them and the next hull sort against each part of it
-      if (e.len > 1 && D.sliceHull && !e.placeholder) {
+      if (a.body && !e.placeholder) {
+        const x0 = Math.round(p.sx - it.pivot.x), parts = SLICE.sliceBody(a, x0, x0 + w);
+        if (parts.length > 1) { parts.forEach((q, i) => items.push({ ...it, key: q.key, clip: [q.L, q.R], lead: i === 0 })); continue; }
+        if (parts.length) it.key = parts[0].key;
+      } else if (e.len > 1 && D.sliceHull && !e.placeholder) {
         const x0 = Math.round(p.sx - it.pivot.x), parts = D.sliceHull({ x: it.x, y: it.y, face: a.face, len: e.len }, x0, x0 + w);
         if (parts.length > 1) {
           parts.forEach((q, i) => items.push({ ...it, key: q.key, clip: [q.L, q.R], lead: i === 0 }));

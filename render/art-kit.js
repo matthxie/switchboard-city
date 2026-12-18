@@ -15,6 +15,7 @@
 import { toScreen } from '../engine/index.js';
 import { createCanvas, measureBounds, PAD } from './art/raster.js';
 import { READ } from './art/alpha.js';
+import { sliceBody } from './slice.js';
 
 const HEADS = ['E', 'S', 'W', 'N'];
 // Berth art. A berth names the north corner tile of SPAN tiles of water along its facing axis (x for engine facing 0 SE
@@ -248,6 +249,7 @@ export function createArtKit({ world, mod, resolve }) {
     return o;
   }
   const P0 = [0, 0], P1 = [0, 0], TAU = 2 * Math.PI;
+  const CAR_HALF = 0.5;   // half a line car's body, in tiles (art/movers: 16 px long)
   /** The heading (radians) of a line mover at s: the chord over +-r, so a car turns with its bogies. */
   function angleAt(m, s, r) {
     pointAt(m, s + r, P0); pointAt(m, s - r, P1);
@@ -286,8 +288,11 @@ export function createArtKit({ world, mod, resolve }) {
       }
       ang = ((ang % TAU) + TAU) % TAU;
       const face = Math.round(ang / (Math.PI / 2)) & 3;
+      // its body (the art is one tile long: +-half a tile along the line): the renderer keys each 16-px strip of the car by
+      // the frontmost tile of its body there (slice.js sliceBody), so it draws over its own line's piece of that tile
+      const body = [pointAt(m, s - CAR_HALF, [0, 0]), pointAt(m, s + CAR_HALF, [0, 0])];
       out.push({ id: `${m.id}:${c}`, kind: 'mover', model: m.model, kitRef: m.kit, car: role === 0 ? 0 : role === m.cars - 1 ? 2 : 1, z: m.z,
-        x, y, face, head: Math.round(ang / step) % m.heads, heads: m.heads, bank, flags: 0 });
+        x, y, face, head: Math.round(ang / step) % m.heads, heads: m.heads, bank, flags: 0, body });
     }
   }
   /** The cars of every mover at time t, as actors (kind 'mover'). */
@@ -405,18 +410,24 @@ export function createArtKit({ world, mod, resolve }) {
       if (!gl) continue;
       const p = toScreen(it.x, it.y), dx = Math.round(p.sx - f.pivot.x), dy = Math.round(p.sy - f.pivot.y + (a.kind === 'token' ? Math.round(+a.bob || 0) : 0));
       if (dx > rect[2] || dy > rect[3] || dx + gl.width < rect[0] || dy + gl.height < rect[1]) continue;
-      g.image(a.kind === 'mover' ? coveredGlow(gl, dx, dy, it.key, list) : gl, 0, 0, gl.width, gl.height, dx, dy, gl.width, gl.height, k);
+      // a car with a body is drawn per 16-px strip (renderer actorItems, slice.js sliceBody; only its lead strip is in
+      // items): each strip's glow, less the slices drawn after that strip
+      const parts = a.kind === 'mover' ? sliceBody(a, dx, dx + gl.width) : [];
+      if (parts.length) {
+        for (const q of parts) g.image(coveredGlow(gl, dx, dy, q.key, list, [q.L, q.R]), q.L - dx, 0, q.R - q.L, gl.height, q.L, dy, q.R - q.L, gl.height, k);
+      } else g.image(a.kind === 'mover' ? coveredGlow(gl, dx, dy, it.key, list) : gl, 0, 0, gl.width, gl.height, dx, dy, gl.width, gl.height, k);
     }
   }
   // A car's glow without the parts that a slice drawn after it (a tower in front) covers: the slices in front of the car
-  // in its rect are cut out of a copy, on one kept scratch canvas (it grows to the largest car glow, never per frame).
+  // in its rect (in clip [L, R]: one strip of a sliced car, against that strip's key) are cut out of a copy, on one kept
+  // scratch canvas (it grows to the largest car glow, never per frame).
   let scratch = null, sctx = null;
-  function coveredGlow(gl, dx, dy, key, list) {
+  function coveredGlow(gl, dx, dy, key, list, clip) {
     if (!Number.isFinite(key) || !Array.isArray(list)) return gl;
-    const w = gl.width, h = gl.height;
+    const w = gl.width, h = gl.height, x0 = clip ? Math.max(dx, clip[0]) : dx, x1 = clip ? Math.min(dx + w, clip[1]) : dx + w;
     let any = false;
     for (const it of list) {
-      if (!it.img || !(it.key > key) || it.dx >= dx + w || it.dx + it.sw <= dx || it.dy >= dy + h || it.dy + it.sh <= dy) continue;
+      if (!it.img || !(it.key > key) || it.dx >= x1 || it.dx + it.sw <= x0 || it.dy >= dy + h || it.dy + it.sh <= dy) continue;
       if (!any) {
         if (!scratch || scratch.width < w || scratch.height < h) { scratch = createCanvas(Math.max(w, scratch?.width ?? 0), Math.max(h, scratch?.height ?? 0)); sctx = scratch.getContext('2d'); }
         sctx.globalCompositeOperation = 'source-over';

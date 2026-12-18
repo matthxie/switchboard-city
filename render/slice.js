@@ -129,22 +129,80 @@ export function sliceSprite(obj, sprite) {
  * @returns {Array<{ key: number, col: number, depth: number, L: number, R: number }>} left to right; [] for an empty span
  */
 export function sliceHull(hull, X0, X1, layer = LAYER.ACTOR) {
-  if (!(X1 > X0)) return []
   const h = Math.max(0, +hull.len || 0) / 2, alongX = !((hull.face | 0) & 1)
-  const ax = hull.x - (alongX ? h : 0), ay = hull.y - (alongX ? 0 : h), bx = hull.x + (alongX ? h : 0), by = hull.y + (alongX ? 0 : h)
+  return sliceSegment([hull.x - (alongX ? h : 0), hull.y - (alongX ? 0 : h)], [hull.x + (alongX ? h : 0), hull.y + (alongX ? 0 : h)], X0, X1, layer)
+}
+
+/**
+ * The per-strip pieces of an actor whose body is the segment a..b (float tiles, feet convention), as sliceHull: per 16-px
+ * strip k of [X0, X1), the depth of the body's part in columns [k, k + 1), else of its nearest end.
+ * tiles false (a hull): the actor depth of that part's frontmost point (x + y - 1, with the quarter-tile sub).
+ * tiles true (a car on a raised line): the frontmost TILE that part lies on (x + y of the tile, as statics use), at sub 3, so
+ *   the piece draws over the line's piece of that tile in that strip (same depth, ACTOR over OBJECT) and still sorts
+ *   against a tower in the strip by the tower's footprint (blockStripDepth).
+ * @param {number[]} a @param {number[]} b
+ * @returns {Array<{ key: number, col: number, depth: number, L: number, R: number }>} left to right; [] for an empty span
+ */
+export function sliceSegment(a, b, X0, X1, layer = LAYER.ACTOR, tiles = false) {
+  if (!(X1 > X0)) return []
+  const [ax, ay] = a, [bx, by] = b
   const cA = ax - ay, cB = bx - by, dA = ax + ay - 1, dB = bx + by - 1
   const cMin = Math.min(cA, cB), cMax = Math.max(cA, cB)
   const depAt = c => (cB === cA ? Math.max(dA, dB) : dA + (dB - dA) * (c - cA) / (cB - cA))
+  const uAt = c => (Math.abs(cB - cA) < 1e-6 ? null : (c - cA) / (cB - cA))   // null: the body runs down one column
   const out = []
   for (let k = Math.floor(X0 / STRIP); k * STRIP < X1; k++) {
     const L = Math.max(k * STRIP, X0), R = Math.min(k * STRIP + STRIP, X1)
     if (!(R > L)) continue
-    // the keel's part in this strip's columns [k, k + 1), else its nearest end
+    // the body's part in this strip's columns [k, k + 1), else its nearest end
     let lo = Math.max(k, cMin), hi = Math.min(k + 1, cMax)
     if (lo > hi) lo = hi = k + 1 <= cMin ? cMin : cMax
+    if (tiles) {
+      let u0 = uAt(lo), u1 = uAt(hi)
+      if (u0 === null) { u0 = 0; u1 = 1 } else if (u0 > u1) [u0, u1] = [u1, u0]
+      const depth = segTileDepth(ax, ay, bx, by, u0, u1)
+      out.push({ key: sortKey(depth, SUB_TOP, layer, k), col: k, depth, L, R })
+      continue
+    }
     const depth = Math.max(depAt(lo), depAt(hi)), d = Math.floor(depth)
     const sub = Math.min(3, Math.floor((depth - d) * 4))
     out.push({ key: sortKey(d, sub, layer, k), col: k, depth, L, R })
   }
   return out
+}
+const SUB_TOP = 3
+/** max over u in [u0, u1] of floor(x) + floor(y) on the segment a + u (b - a): its ends (a body that ends on a tile's edge
+ *  touches that tile) and each side of every grid line it crosses there. */
+function segTileDepth(ax, ay, bx, by, u0, u1) {
+  const at = u => Math.floor(ax + (bx - ax) * u) + Math.floor(ay + (by - ay) * u)
+  const e = 1e-7
+  let best = Math.max(at(u0), at(u1))
+  if (!(u1 - u0 > 2 * e)) return best
+  for (const [p, d] of [[ax, bx - ax], [ay, by - ay]]) {
+    if (d === 0) continue
+    const q0 = p + d * u0, q1 = p + d * u1
+    for (let n = Math.ceil(Math.min(q0, q1)); n <= Math.floor(Math.max(q0, q1)); n++) {
+      const u = (n - p) / d
+      if (u - e > u0) best = Math.max(best, at(u - e))
+      if (u + e < u1) best = Math.max(best, at(u + e))
+    }
+  }
+  return best
+}
+
+/** The per-strip pieces of an actor with a body (actor.body: [[ax, ay], [bx, by]], a car on a raised line) drawn over
+ *  [X0, X1): sliceSegment in tiles mode. The renderer keys each strip of the car by these. */
+export function sliceBody(actor, X0, X1) {
+  const b = bodyOf(actor)
+  return b ? sliceSegment(b[0], b[1], X0, X1, LAYER.ACTOR, true) : []
+}
+/** One key for a whole body actor (drawn unsliced, as at Map zoom): its frontmost tile, so it draws over its own line;
+ *  null without a valid body. */
+export function bodyKey(actor) {
+  const b = bodyOf(actor)
+  return b ? sortKey(segTileDepth(b[0][0], b[0][1], b[1][0], b[1][1], 0, 1), SUB_TOP, LAYER.ACTOR, Math.round(actor.x - actor.y)) : null
+}
+const bodyOf = a => {
+  const b = a?.body
+  return Array.isArray(b) && b.length === 2 && b.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])) ? b : null
 }

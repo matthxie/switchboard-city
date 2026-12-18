@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import { resolveMod, toWorldInput } from '../../../engine/index.js';
 import { buildWorld } from '../../../engine/world/build.js';
 import { createArtKit } from '../../../render/art-kit.js';
-import { feetKey, sortKey, LAYER } from '../../../render/depth.js';
-import { blockStripDepth } from '../../../render/slice.js';
+import { sortKey, LAYER } from '../../../render/depth.js';
+import { blockStripDepth, sliceBody } from '../../../render/slice.js';
 import { buildWorldFor } from '../../../tools/test-support/plugin-harness.mjs';
 import { DIRS, END, PYLON, splineOf } from '../art/monorail.js';
 import { curveOf } from '../art/movers/rail.js';
@@ -28,6 +28,8 @@ async function islandCity(n = 30) {
 const kitOf = ({ world, mod }) => createArtKit({ world, mod, resolve: resolveMod });
 const cases = async () => [['island city', await islandCity()], ['citydemo', await (async () => { const w = await buildWorldFor('citydemo', ID); return { world: w, mod: w.mod }; })()]];
 const rails = d => d.filter(o => o.kit.name === 'rail');
+/** The key of a car's piece in 16-px strip s, as the renderer slices it (actorItems: slice.js sliceBody). */
+const stripKey = (a, s) => sliceBody(a, 16 * s, 16 * s + 16)[0].key;
 
 test('monorail: the route is deterministic and seeded by the settlement only', async () => {
   const c = await islandCity();
@@ -125,7 +127,6 @@ test('monorail: a car sorts against every tower it overlaps on screen as their f
     const corners = [[0.5, 0.28], [0.5, -0.28], [-0.5, 0.28], [-0.5, -0.28]].map(([p, q]) => [a.x + ux * p - uy * q, a.y + uy * p + ux * q]);
     const cols = corners.map(([x, y]) => x - y), c0 = Math.min(...cols), c1 = Math.max(...cols);
     const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);
-    const key = feetKey(a.x, a.y, LAYER.ACTOR);
     for (const b of blds) {
       const w = b.w || 1, h = b.h || 1, b0 = b.tx - (b.ty + h), b1 = b.tx + w - b.ty;
       const lo = Math.max(c0, b0), hi = Math.min(c1, b1);
@@ -135,11 +136,38 @@ test('monorail: a car sorts against every tower it overlaps on screen as their f
       const behind = Math.max(...xs) <= b.tx + E || Math.max(...ys) <= b.ty + E;
       assert.ok(front || behind, `${a.id} at ${a.x.toFixed(2)},${a.y.toFixed(2)} inside building ${b.id}`);
       for (let s = Math.floor(lo); s < hi; s++) {
-        const bk = sortKey(blockStripDepth(b, s), 0, LAYER.OBJECT, s);
+        const key = stripKey(a, s), bk = sortKey(blockStripDepth(b, s), 0, LAYER.OBJECT, s);
         assert.ok(front ? key > bk : key < bk, `${a.id} at ${a.x.toFixed(2)},${a.y.toFixed(2)} vs ${b.id} strip ${s}: drawn ${key > bk ? 'over' : 'under'} it`);
         checked++;
       }
     }
   }
   assert.ok(checked > 0, 'some car passes a tower');
+});
+
+test('monorail: every strip of a car draws over its own track there: on a straight, on a curve, and by a tower', async () => {
+  const c = await islandCity(), k = kitOf(c);
+  const track = new Map(rails(k.decor()).map(o => [`${o.tx},${o.ty}`, o]));
+  const blds = [...c.world.objects.values()].filter(o => o.kind === 'building');
+  const nearTower = (x, y) => blds.some(b => x >= b.tx - 1.5 && x <= b.tx + (b.w || 1) + 1.5 && y >= b.ty - 1.5 && y <= b.ty + (b.h || 1) + 1.5);
+  const seen = { straight: 0, curve: 0, tower: 0 };
+  let checked = 0;
+  for (let t = 0; t < 120; t += 0.25) for (const a of k.withMovers({ t, actors: [] }).actors.filter(x => x.model === 'train')) {
+    assert.ok(Array.isArray(a.body), 'a line car gives its body');
+    const [[ax, ay], [bx, by]] = a.body;
+    assert.ok(Math.hypot(bx - ax, by - ay) < 1.05, `${a.id}: a body at most a tile long (shorter at a shuttle's end)`);
+    // every point of the body: the track piece of its tile, in the strip of its column, sorts under the car's piece there
+    for (let u = 0; u <= 1; u += 1 / 32) {
+      const x = ax + (bx - ax) * u, y = ay + (by - ay) * u, tx = Math.floor(x), ty = Math.floor(y), r = track.get(`${tx},${ty}`);
+      if (!r) continue;
+      // the point's strip s is one of the tile's two strips (col - 1, col): the track piece there is that tile's slice
+      const s = Math.floor(x - y), rk = sortKey(blockStripDepth(r, s), 0, LAYER.OBJECT, s);
+      assert.ok(stripKey(a, s) > rk, `${a.id} at ${a.x.toFixed(2)},${a.y.toFixed(2)} strip ${s}: under its track at ${tx},${ty}`);
+      checked++;
+    }
+    const straight = a.bank === 0 && Math.abs((ax - bx) * (ay - by)) < 1e-6;
+    seen[straight ? 'straight' : 'curve']++;
+    if (nearTower(a.x, a.y)) seen.tower++;
+  }
+  assert.ok(checked > 0 && seen.straight > 0 && seen.curve > 0 && seen.tower > 0, JSON.stringify({ checked, ...seen }));
 });
