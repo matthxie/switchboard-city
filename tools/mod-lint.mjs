@@ -33,6 +33,9 @@ import { isMain } from './is-main.mjs';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PUBLIC_SPEC = '#agentville/mod';
 export const PUBLIC_FILE = 'engine/mod/public.js';
+/** --host mode only: a host's deprecated stub that re-exports '#agentville/mod' (Agentville keeps it during the
+ *  deprecation period, and its own lint accepts a relative import of it). Exactly this file; nothing else under web/src/engine. */
+export const HOST_LEGACY_PUBLIC_FILE = 'web/src/engine/mod/public.js';
 export const FIRST_PARTY = ['agentville.base', 'agentville.fantasy', 'agentville.dusk'];
 /** Grandfathered files a first-party world may still import from outside its folder (paths from the package root).
  *  Empty in the package: city-plan.js and styles-pool.js moved into worlds/agentville.fantasy/classic/. The mechanism stays. */
@@ -219,10 +222,11 @@ export function purityHits(src, { rules = ['M5', 'M7'], who = 'mod' } = {}) {
  * @param {string} modDir
  * @param {{ root?: string, publicFile?: string, firstParty?: string[], grandfathered?: Record<string,string[]> }} [opts]
  *   root: the folder that error paths are relative to (default: this package); publicFile: the file '#agentville/mod'
- *   means (default: root/engine/mod/public.js); firstParty: ids that may use the `agentville.` prefix and `ambient`.
+ *   means (default: root/engine/mod/public.js); firstParty: ids that may use the `agentville.` prefix and `ambient`;
+ *   alsoPublic: more absolute file paths that count as the public barrel (--host: the host's deprecated stub).
  * @returns {{ errors: { file: string, spec: string, rule: string, fix?: string }[] }}
  */
-export function checkModImports(modDir, { root = ROOT, publicFile = path.join(root, PUBLIC_FILE), firstParty = FIRST_PARTY, grandfathered = GRANDFATHERED } = {}) {
+export function checkModImports(modDir, { root = ROOT, publicFile = path.join(root, PUBLIC_FILE), firstParty = FIRST_PARTY, grandfathered = GRANDFATHERED, alsoPublic = [] } = {}) {
   const errors = [];
   const dir = path.resolve(modDir);
   const id = path.basename(dir);
@@ -254,7 +258,7 @@ export function checkModImports(modDir, { root = ROOT, publicFile = path.join(ro
       if (spec === PUBLIC_SPEC) continue;
       if (!/^\.{1,2}\//.test(spec)) { err(f, spec, 'M2', `Import only '#agentville/mod' and your own files: ${spec} is a package, a node: module or a URL.`); continue; }
       const target = resolveFile(f, spec);
-      if (target === publicFile) continue;
+      if (target === publicFile || alsoPublic.includes(target)) continue;
       if (allowed.includes(target)) continue;
       if (inside(dir, target)) {
         if (isTestFile(rel(dir, target))) err(f, spec, 'M1', 'Test files are not part of the mod: do not import them from mod code.');
@@ -278,7 +282,8 @@ export function modDirs(root = ROOT, area = MOD_AREAS[0]) {
 
 /**
  * Lint a host app's own mods: <hostDir>/mods/<id>/ with the M rules. '#agentville/mod' is this package's public barrel.
- * No id is first-party, so `agentville.*` ids and `ambient` fail (M4, M6).
+ * No id is first-party, so `agentville.*` ids and `ambient` fail (M4, M6). A relative import of the host's deprecated stub
+ * <host>/web/src/engine/mod/public.js counts as '#agentville/mod' (HOST_LEGACY_PUBLIC_FILE).
  */
 export function checkHostMods(hostDir, { ids = null, package: pkgRoot = ROOT } = {}) {
   const host = path.resolve(hostDir);
@@ -287,7 +292,7 @@ export function checkHostMods(hostDir, { ids = null, package: pkgRoot = ROOT } =
   if (!fs.existsSync(modsDir)) return { errors: [{ file: 'mods', spec: '', rule: 'M0', fix: `No ${modsDir} folder. A host keeps its mods in <dir>/mods/<id>/.` }] };
   for (const d of modDirs(host, 'mods')) {
     if (ids && !ids.includes(path.basename(d))) continue;
-    errors.push(...checkModImports(d, { root: host, publicFile: path.join(pkgRoot, PUBLIC_FILE), firstParty: [], grandfathered: {} }).errors);
+    errors.push(...checkModImports(d, { root: host, publicFile: path.join(pkgRoot, PUBLIC_FILE), firstParty: [], grandfathered: {}, alsoPublic: [path.join(host, HOST_LEGACY_PUBLIC_FILE)] }).errors);
   }
   return { errors };
 }

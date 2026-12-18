@@ -10,7 +10,7 @@ Chromium for the render), `pngjs` and `pixelmatch` (the visual goldens).
 | `npm run check` | The local gate, in order, stopping at the first failure: the committed plugin indexes are up to date (else: run `npm run plugins`), syntax (`node --check` on every `.js` and `.mjs`), the boundary lint, the types step, then `npm test`. |
 | `npm run test:compat` | Runs `compat/`: the package stays backward compatible with Agentville at `6e6919c` (see `compat/README.md`). |
 | `npm run lint:boundary` | The boundary lint on this package (below). |
-| `node tools/mod-lint.mjs --host <dir>` | Lints a host app's own worlds in `<dir>/mods/<id>/` with the mod rules M1-M7. `#agentville/mod` is this package's public barrel. Agentville runs it from `node_modules/@matthxie/switchboard-city`. |
+| `node tools/mod-lint.mjs --host <dir>` | Lints a host app's own worlds in `<dir>/mods/<id>/` with the mod rules M1-M7. `#agentville/mod` is this package's public barrel; a relative import of the host's deprecated stub `<dir>/web/src/engine/mod/public.js` (exactly that file) counts as `#agentville/mod`. Agentville runs `node node_modules/@matthxie/switchboard-city/tools/mod-lint.mjs --host .`. |
 | `npm run render -- <snapshot.json> <out.png> [options]` | Renders a snapshot to a PNG with headless Chromium (below). |
 | `npm run new -- <world\|adapter\|overlay> <id> [--extends <id>] [--skin-only]` | Makes a plugin from its kind's template (`docs/plugins.md`). |
 | `npm run plugin -- check <kind> <id\|all>` | A plugin's validator, the boundary lint of its folder and its own tests. `npm run plugin -- list [kind]` lists the plugins. |
