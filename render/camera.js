@@ -2,7 +2,7 @@
 // A camera is { x, y, z }: x, y are FLOAT TILES at the view centre, z the zoom (CSS px per 1x world px).
 // Close-up zooms are the integers 1-4; Map levels are 1/2, 1/4, 1/8 (fit levels for the whole town).
 // FINE_ZOOMS is the opt-in ladder (createVillage({ zooms: 'fine' })): it holds every ZOOMS level, adds 1.33-1.5x steps
-// below 1x (1/32 to 3/4; Map tiles stay whole device px: 256 x 1/32 = 8) and 5x, 6x above. From 1x up it keeps whole
+// below 1x (1/64 to 3/4; Map tiles stay whole device px: 256 x 1/64 = 4) and 5x, 6x above. From 1x up it keeps whole
 // numbers only: at any dpr a settled close zoom draws each art pixel as the same whole number of device px (crisp).
 import { toScreen, toTile } from '../engine/index.js';
 
@@ -10,7 +10,7 @@ export const ZOOMS = [0.125, 0.25, 0.5, 1, 2, 3, 4];
 export const MAP_ZOOMS = [0.5, 0.25, 0.125];
 /** A ladder fit keeps this many CSS px round the rect as well (margin is world px, so it shrinks at far zooms). */
 export const FIT_PAD = 32;
-export const FINE_ZOOMS = [0.03125, 0.046875, 0.0625, 0.09375, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75, 1, 2, 3, 4, 5, 6];
+export const FINE_ZOOMS = [0.015625, 0.0234375, 0.03125, 0.046875, 0.0625, 0.09375, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75, 1, 2, 3, 4, 5, 6];
 
 /** The level of ladder `zooms` nearest z (nearest by ratio, so 0.6 goes to 0.5 rather than 0.75). */
 export function nearestZoom(z, zooms = ZOOMS) {

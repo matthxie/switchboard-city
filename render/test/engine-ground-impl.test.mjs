@@ -28,7 +28,7 @@ test('culling: the chunks of any view are exactly those whose box meets it (the 
   let seed = 7;
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
   for (let i = 0; i < 60; i++) {
-    const cam = { x: -40 + rnd() * 380, y: -40 + rnd() * 340, z: [0.03125, 0.0625, 0.25, 1, 2][i % 5] }, view = { cssW: 100 + rnd() * 1400, cssH: 80 + rnd() * 900 };
+    const cam = { x: -40 + rnd() * 380, y: -40 + rnd() * 340, z: [0.015625, 0.03125, 0.0625, 0.25, 1, 2][i % 6] }, view = { cssW: 100 + rnd() * 1400, cssH: 80 + rnd() * 900 };
     const c = { sx: (cam.x - cam.y) * 16, sy: (cam.x + cam.y) * 8 }, hw = view.cssW / 2 / cam.z, hh = view.cssH / 2 / cam.z;
     const [vx0, vy0, vx1, vy1] = [c.sx - hw, c.sy - hh, c.sx + hw, c.sy + hh], want = [];
     for (let cy = 0; cy <= Math.floor(259 / 16); cy++) for (let cx = 0; cx <= Math.floor(299 / 16); cx++) {

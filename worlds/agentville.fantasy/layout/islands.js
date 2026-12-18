@@ -4,7 +4,7 @@
 // the town. Sandbars (isletsOf) lie in the water between islands. There are no roads between islands and no shared
 // square or harbour. Pure in `input`.
 import { ROAD, LAYOUT_GROUND, hash, noise, flood4, distance4, createRaster } from '#agentville/mod';
-import { stampBlocks, ringRoads, PATH, RING, LAND } from './roads.js';
+import { stampBlocks, ringRoads, PATH, STREET, RING, LAND } from './roads.js';
 import { terrainAt } from './terrain-rule.js';
 import { CLASSES } from '../terrain.js';
 
@@ -20,10 +20,13 @@ const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 /** The area a settlement owns: input.settlements[i].area from the engine, else its block grown by 4 tiles. */
 const areaOf = s => s.area ?? { x: s.block.x - 4, y: s.block.y - 4, w: s.block.w + 8, h: s.block.h + 8 };
 
-/** The jetty of a settlement: the pier's west column, the ring-road row it leaves from, and the cove (inclusive). */
+/** The jetty of a settlement: the pier's west column, the road row it leaves from, and the cove (inclusive). On a
+ *  fixed plot (s.core) it leaves from the core's last row, so it stays put while the town grows: a 2-wide lane (lane)
+ *  runs to it from the ring road. Else it leaves from the ring road itself. */
 export function jettyOf(s) {
-  const b = s.block, A = areaOf(s), cx = b.x + (b.w >> 1) - 1, foot = b.y + b.h;
-  return { cx, foot, cove: { x0: cx - 1, x1: cx + 2, y0: foot + 1, y1: A.y + A.h - 1 } };
+  const b = s.block, A = areaOf(s), C = s.core, cx = b.x + (b.w >> 1) - 1;
+  const ring = b.y + b.h, foot = C ? C.y + C.h - 1 : ring;
+  return { cx, foot, lane: foot > ring ? { y0: ring + 1, y1: foot } : null, cove: { x0: cx - 1, x1: cx + 2, y0: foot + 1, y1: A.y + A.h - 1 } };
 }
 
 // The coast: how far the land reaches from the ring box towards the area's edge, as a share of the room on that side,
@@ -35,17 +38,18 @@ function coastOf(name) {
   return th => { let f = COAST.base; for (const [k, amp, ph] of waves) f += amp * Math.sin(k * th + ph); return f; };
 }
 
-/** One island's land inside its area: the ring box, then a reach to the area's edge that headlands and bays (coastOf)
+/** One island's land inside its area: the ring box (on a fixed plot, its core: so the coast never reads the town), then a reach to the area's edge that headlands and bays (coastOf)
  *  and a fine noise make uneven; the cove cut out, with land on both sides of the pier; specks dropped, lakes filled,
  *  one-tile spits removed (as the shared layout's land.js). Sets LAND and `land`. */
 function islandOf(R, s, land) {
-  const { at, flags: F } = R, b = s.block, A = areaOf(s), J = jettyOf(s), coast = coastOf(s.name);
-  const rx0 = b.x - 1, ry0 = b.y - 1, rx1 = b.x + b.w, ry1 = b.y + b.h;   // the ring box, inclusive
+  const { at, flags: F } = R, b = s.block, A = areaOf(s), J = jettyOf(s), C = s.core, coast = coastOf(s.name);
+  // the box the town stands in, inclusive: the ring box, or a fixed plot's core (then nothing here reads the block)
+  const rx0 = C ? C.x : b.x - 1, ry0 = C ? C.y : b.y - 1, rx1 = C ? C.x + C.w - 1 : b.x + b.w, ry1 = C ? C.y + C.h - 1 : b.y + b.h;
   const ax0 = A.x, ay0 = A.y, ax1 = A.x + A.w - 1, ay1 = A.y + A.h - 1;
   const mx = (rx0 + rx1) / 2, my = (ry0 + ry1) / 2, hx = (rx1 - rx0) / 2 + 1, hy = (ry1 - ry0) / 2 + 1;
   const inCove = (x, y) => x >= J.cove.x0 && x <= J.cove.x1 && y >= J.cove.y0 && y <= J.cove.y1;
   // the cove's banks: land on both sides of the pier, out to its end
-  const bank = (x, y) => y > ry1 && y <= J.foot + PIER && x >= J.cove.x0 - 2 && x <= J.cove.x1 + 2;
+  const bank = (x, y) => y > J.foot && y <= J.foot + PIER && x >= J.cove.x0 - 2 && x <= J.cove.x1 + 2;
   const cand = new Uint8Array(R.n), seen = new Uint8Array(R.n), sea = new Uint8Array(R.n), order = [];
   for (let y = ay0; y <= ay1; y++) for (let x = ax0; x <= ax1; x++) {
     if (inCove(x, y)) continue;
@@ -56,7 +60,7 @@ function islandOf(R, s, land) {
     const f = coast(Math.atan2((y - my) / hy, (x - mx) / hx)) + (noise(x, y, 3) - 0.5) * COAST.grain;
     if (d === 0 || r <= COAST_MIN || bank(x, y) || d <= Math.min(0.97, f)) cand[at(x, y)] = 1;
   }
-  const s0 = at(b.x, b.y); seen[s0] = 1;
+  const s0 = at(C ? C.x : b.x, C ? C.y : b.y); seen[s0] = 1;
   flood4(R, [s0], seen, (x, y, j) => cand[j] === 1);
   // sea: every tile reachable from the area's rim without crossing land; anything else in the area is land (lakes)
   const q = [];
@@ -113,6 +117,13 @@ export function* islandsSteps(input, paths) {
   const G = { R, path: [], inBlock: new Int32Array(R.n).fill(-1) };
   stampBlocks(G, S, paths);
   ringRoads(G, S);
+  // on a fixed plot, the 2-wide road from the ring road down to the jetty (a street, as the ring)
+  for (const s of S) {
+    const J = jettyOf(s);
+    if (J.lane) for (let y = J.lane.y0; y <= J.lane.y1; y++) for (const x of [J.cx, J.cx + 1]) {
+      const i = R.at(x, y); R.add(PATH, G.path, i); R.add(STREET, null, i); R.add(RING, null, i);
+    }
+  }
   yield;
   const land = new Uint8Array(R.n);
   for (const s of S) islandOf(R, s, land);

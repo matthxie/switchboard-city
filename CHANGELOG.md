@@ -4,15 +4,26 @@ Semver. Hosts pin a tag. Contract and mod API changes name their version bump an
 
 ## 0.1.8
 
-The fantasy and Agentville goldens are unchanged; the `switchboard-islands` goldens change on purpose (wider sea).
+The fantasy and Agentville goldens are unchanged; the `switchboard-islands` goldens change on purpose (fixed plots,
+wider sea).
 
-- Open sea between islands: agentville.fantasy's `SEA_GAP` is 40 tiles (was 8) and `SEA_GAP_SPREAD` 15 (was 3).
-  Saved islands spread out once: when the world's gap grew past the gap an area was placed with (`apart.g`), every
-  standing area, shown or held, moves out from their common middle by one factor, the least that clears the new gap
-  (`spreadOut` in `apart.js`). The arrangement stays; no island takes a new place.
-- The fine zoom ladder goes down to 1/32 (adds 3/64 and 1/32; below 1x the steps still alternate 1.5x and 4/3x). A
-  ladder fit keeps `FIT_PAD` (32 CSS px) round the archipelago as well as its world margin. 20 islands fit a 720x460
-  window at 3/64 with a level to spare.
+- Every island stands on a fixed plot. `rules.layout.apart.plot: [w, h]` and `fringe` (engine `apart.js`) give every
+  settlement the same area whatever its size; agentville.fantasy uses 104x72 tiles with a 12-tile fringe
+  (`ISLAND_PLOT`, `ISLAND_FRINGE`). The town grows centred inside the core (the plot less the fringe), and the fringe
+  is countryside and beach. The coast is drawn round the core, seeded by the name (`islands.js`), and the jetty leaves
+  from the core's south edge down a 2-wide road from the ring road, so the coast and the jetty do not change as
+  sessions come and go. A position depends only on the name and the plot size, and an island never moves after it is
+  placed. The small-town floor (`minLots`, 0.1.6) and the move of a grown island (`nearestCentre`, 0.1.7) are gone.
+- A town too big for its plot's core (above the default city cap) is planned fresh, then with fewer lots until it
+  fits. The rules phase adds a `plot-clamp` lint; `createVillage({ onWarning })` gets each such message once, and the
+  Mac app shows it with its warnings. The core holds the largest fresh town at the default cap (75x35, 58x43).
+- Open sea between islands: agentville.fantasy's `SEA_GAP` is 40 tiles between plots (was 8) and `SEA_GAP_SPREAD` 15
+  (was 3). Saved islands spread out once: when the gap or the plot size an area was placed with differs from the
+  world's, every standing area, shown or held, moves out from their common middle by one factor, the least that
+  clears the gap at the new size (`spreadOut` in `apart.js`). The arrangement stays; no island takes a new place.
+- The fine zoom ladder goes down to 1/64 (adds 3/64, 1/32, 3/128 and 1/64; below 1x the steps still alternate 1.5x and
+  4/3x). A ladder fit keeps `FIT_PAD` (32 CSS px) round the archipelago as well as its world margin. 20 islands fit a
+  720x460 window at 3/128 with a level to spare.
 - Far zoom stays cheap. A Map tile whose ground is all the clear colour (open sea) is not painted and is kept as an
   empty tile, so the frame's clear fill is the sea. The renderer remembers those tiles for the world and lit state and
   skips them before any signature or cache lookup. `chunkKeys` tries only the chunks a view can meet. A flat stand-in

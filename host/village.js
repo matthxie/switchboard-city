@@ -68,9 +68,11 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {'low' | { preset?: 'low', spriteMB?: number, groundMB?: number, tileMB?: number, atlasPages?: number,
  *   prefetch?: boolean, tileStore?: boolean }} [memory]   render cache budgets (render/memory.js); default: the full
  *   budgets. 'low': smaller caches, no idle prefetch, no Map tiles stored across sessions.
- * @property {'fine' | number[]} [zooms]   a zoom ladder: 'fine' is render's FINE_ZOOMS (1/16 to 6x, every classic level
+ * @property {'fine' | number[]} [zooms]   a zoom ladder: 'fine' is render's FINE_ZOOMS (1/64 to 6x, every classic level
  *   in it). With one, the zoom buttons and keys step through it, wheel and trackpad pinch zoom smoothly round the pointer
  *   and settle on the nearest level, and every zoom pans freely. Default: the classic levels (ZOOMS) and steps.
+ * @property {(message: string) => void} [onWarning]   a world warning for the host to show (a town clamped to its island's
+ *   plot), once each time it starts
  *
  * @typedef {object} Village   what createVillage returns
  * @property {(snapshot?: import('../contract/types.js').SnapshotSource | import('../contract/types.js').SnapshotView) => void} update
@@ -191,6 +193,13 @@ export function createVillage(host, options = {}) {
   // perf (debug): buildMs = buildWorld, rebuildMs = a whole rebuild that built a world (rules, plan, build, nav, sim),
   // pollMs = the last rebuild that kept the world (status changes only), drawMs = the last frame
   let world = null, sig = '', view = null, selected = null, lastError = null, perf = { buildMs: 0, rebuildMs: 0, pollMs: 0, drawMs: 0 };
+  // options.onWarning(message): a world's warnings for the host (a town clamped to its plot), each once while it lasts
+  let warned = new Set();
+  const warnOnce = lint => {
+    const now = new Set((lint || []).filter(l => l.code === 'plot-clamp').map(l => l.message));
+    for (const m of now) if (!warned.has(m)) { try { options.onWarning?.(m); } catch { /* a host's hook does not stop the build */ } }
+    warned = now;
+  };
   // frame times of the last FRAME_RING draws, and the longest main-thread task (longtask entries, ?debug only)
   // simMs: the sim tick inside each of those frames (its fixed 50 ms steps), so the render share is frame - sim
   const FRAME_RING = 600, frameMs = new Float32Array(FRAME_RING), simMs = new Float32Array(FRAME_RING);
@@ -335,6 +344,7 @@ export function createVillage(host, options = {}) {
       ({ world, nav, sim, berths } = out); navMemo = out.navMemo;
       if (out.navReused) reuse.nav++;
       for (const r of world.retired || []) sim?.events?.emit?.('retire', { project: r.project, lot: r.lot });   // city cap cue
+      warnOnce(world.lint);
       pumpEvents();   // P4: the sim read opts.berths in worldSteps' first snapshot
       if (simT != null && !simPinned) {   // ?t pins the clock
         simPinned = true;

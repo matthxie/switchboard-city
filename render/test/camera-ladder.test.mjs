@@ -5,13 +5,13 @@ import { FINE_ZOOMS, ZOOMS, MAP_ZOOMS, stepZoom, nearestZoom, clampZoom, fitCame
 
 const vp = { w: 1440, h: 900 };
 
-test('ladder: ascending, holds every classic level, steps of at most 2x, 1/32 to 6x', () => {
+test('ladder: ascending, holds every classic level, steps of at most 2x, 1/64 to 6x', () => {
   for (let i = 1; i < FINE_ZOOMS.length; i++) {
     assert.ok(FINE_ZOOMS[i] > FINE_ZOOMS[i - 1], `ascending at ${i}`);
     assert.ok(FINE_ZOOMS[i] / FINE_ZOOMS[i - 1] <= 2);
   }
   for (const z of [...ZOOMS, ...MAP_ZOOMS]) assert.ok(FINE_ZOOMS.includes(z), `classic level ${z}`);
-  assert.equal(FINE_ZOOMS[0], 0.03125); assert.equal(FINE_ZOOMS.at(-1), 6);
+  assert.equal(FINE_ZOOMS[0], 0.015625); assert.equal(FINE_ZOOMS.at(-1), 6);
   assert.ok(FINE_ZOOMS.filter(z => z >= 1).every(Number.isInteger), 'close levels are whole numbers (crisp at any dpr)');
   assert.ok(FINE_ZOOMS.filter(z => z <= 0.25).every(z => Number.isInteger(256 * z)), 'Map tiles stay whole device px');
   // below 1x the steps alternate 1.5x and 4/3x (even on a log scale: no gap and no crowding)
@@ -24,7 +24,7 @@ test('ladder: stepZoom walks every level each way and holds at the ends; between
   for (const want of FINE_ZOOMS.slice(1)) { z = stepZoom(z, 1, FINE_ZOOMS); assert.equal(z, want); }
   assert.equal(stepZoom(z, 1, FINE_ZOOMS), 6);
   for (const want of FINE_ZOOMS.slice(0, -1).reverse()) { z = stepZoom(z, -1, FINE_ZOOMS); assert.equal(z, want); }
-  assert.equal(stepZoom(z, -1, FINE_ZOOMS), 0.03125);
+  assert.equal(stepZoom(z, -1, FINE_ZOOMS), 0.015625);
   assert.equal(stepZoom(1.4, 1, FINE_ZOOMS), 2); assert.equal(stepZoom(1.4, -1, FINE_ZOOMS), 1);
   // without a ladder the classic steps are unchanged
   assert.equal(stepZoom(0.25, 1), 1); assert.equal(stepZoom(1, -1), 0.5); assert.equal(stepZoom(4, 1), 4);
@@ -33,9 +33,9 @@ test('ladder: stepZoom walks every level each way and holds at the ends; between
 test('ladder: nearest level by ratio, and the range clamp', () => {
   assert.equal(nearestZoom(1.4, FINE_ZOOMS), 1); assert.equal(nearestZoom(1.42, FINE_ZOOMS), 2);
   assert.equal(nearestZoom(0.6, FINE_ZOOMS), 0.5); assert.equal(nearestZoom(0.62, FINE_ZOOMS), 0.75);
-  assert.equal(nearestZoom(100, FINE_ZOOMS), 6); assert.equal(nearestZoom(0.001, FINE_ZOOMS), 0.03125);
+  assert.equal(nearestZoom(100, FINE_ZOOMS), 6); assert.equal(nearestZoom(0.001, FINE_ZOOMS), 0.015625);
   for (const z of FINE_ZOOMS) assert.equal(nearestZoom(z, FINE_ZOOMS), z);
-  assert.equal(clampZoom(9, FINE_ZOOMS), 6); assert.equal(clampZoom(0.01, FINE_ZOOMS), 0.03125); assert.equal(clampZoom(1.3, FINE_ZOOMS), 1.3);
+  assert.equal(clampZoom(9, FINE_ZOOMS), 6); assert.equal(clampZoom(0.01, FINE_ZOOMS), 0.015625); assert.equal(clampZoom(1.3, FINE_ZOOMS), 1.3);
 });
 
 test('ladder: fit takes the largest level up to 2x that fits; the classic fit is unchanged', () => {
