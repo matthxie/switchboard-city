@@ -4,16 +4,26 @@
 // A world without `art` draws exactly as before: every seam is off by default. Pure: no DOM, no clock.
 //
 // ArtKitDecl (a world's `art`, all keys optional):
-//   buildings: { [name]: ArtModule }   building art: pivot = the footprint's north corner; p = { w, h, v, tier, site, door }
+//   buildings: { [name]: ArtModule }   building art: pivot = the footprint's north corner; p = { w, h, v, tier, homes, site,
+//                                     door, model, rank, core }: model the default model, rank the lot rank 'L'|'M'|'S'|null,
+//                                     core 0 (the settlement's centre) .. 1 (its farthest building), in eighths
 //   props:     { [name]: ArtModule }   prop art: pivot = the foot point; p = { kind, v, dir, len, w, h }
 //   models:    { [model]: name | name[] }   which default models this kit draws, and with which of its own art: a building
 //                                     model maps to a `buildings` name, any other model to a `props` name; a list picks
-//                                     by a hash of the object id. '' draws nothing (a decal the kit drops).
+//                                     by a hash of the object id. '' draws nothing (a decal the kit drops). An entry may be a
+//                                     function of { model, kind, rank, tier, homes, core, w, h, site, hash } that returns any
+//                                     of these: the kit follows the world's own growth (tier, homes, lot rank, distance to the
+//                                     centre) to draw a district, e.g. low art at the fringe and the tallest in the core.
 //   site:      name                   the `buildings` art of a PR building site (data.owner 'pr' and data.building)
 //   craft:     { token?: ArtModule, len?: number }   PR token art (a hull): pivot = the hull centre at the water; p = { head, accent,
-//                                     flag, crates, hl }; len = keel length in tiles
-//   decor(world, village) -> Array<{ model, tx, ty, w?, h?, v?, z?, floor? }>   extra look-only static objects for one
-//                                     settlement (a `props` name each), e.g. a wall along its coast or a monorail track
+//                                     flag, crates, hl }; len = keel length in tiles. berth?: ArtModule drawn under each hull at
+//                                     its held berth (one per held berth, so it comes and goes with the hulls): pivot = the north
+//                                     corner of a 1 x 3 tile bay whose middle tile is the berth; p = { n, v: n, dir, len: 3 },
+//                                     n = 1.. the berth's number among the held berths of its venue
+//   decor(world, village, land) -> Array<{ model, tx, ty, w?, h?, v?, dir?, z?, floor? }>   extra look-only static objects for one
+//                                     settlement (a `props` name each), e.g. a wall along its coast or a monorail track.
+//                                     land = { classAt(tx, ty), water(tx, ty), road(tx, ty), used(tx, ty) } (used: a static
+//                                     object stands there). world.venues and village.prs let a kit dress a venue by its size.
 //   movers(world, village) -> Array<{ id, model, path: [tx, ty][], speed, cars?, gap?, z?, phase? }>   objects that move on
 //                                     a loop of tile centres (a `props` name, drawn per heading 'E'|'S'|'W'|'N' and car
 //                                     index); the position is a pure function of the frame time (ctx.time), never a clock
@@ -37,6 +47,7 @@ export function lintArt(art, modId) {
   }
   if (art.models != null && !isObj(art.models)) add('art.models must be an object: { model: name | name[] }');
   for (const [model, v] of Object.entries(isObj(art.models) ? art.models : {})) {
+    if (typeof v === 'function') continue;   // checked when drawn: a name it returns that the kit lacks draws the default art
     for (const n of Array.isArray(v) ? v : [v]) {
       if (n === '') continue;
       if (typeof n !== 'string' || !(art.buildings?.[n] || art.props?.[n])) add(`art.models.${model}: ${JSON.stringify(n)} is not one of art.buildings or art.props`);
@@ -44,6 +55,7 @@ export function lintArt(art, modId) {
   }
   if (art.site != null && !art.buildings?.[art.site]) add(`art.site: ${JSON.stringify(art.site)} is not one of art.buildings`);
   if (art.craft != null && !(isObj(art.craft) && (art.craft.token == null || isModule(art.craft.token)))) add('art.craft.token must be an art module');
+  if (isObj(art.craft) && art.craft.berth != null && !isModule(art.craft.berth)) add('art.craft.berth must be an art module');
   for (const k of ['decor', 'movers']) if (art[k] != null && typeof art[k] !== 'function') add(`art.${k} must be a function (world, village) -> list`);
   return out;
 }

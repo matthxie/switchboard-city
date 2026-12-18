@@ -20,10 +20,10 @@ test('a world without art has none: the default worlds resolve art null', () => 
 test('lintArt says what is wrong and never throws', () => {
   assert.deepEqual(lintArt(undefined, 'a.b'), []);
   assert.equal(lintArt(5, 'a.b').length, 1);
-  const ok = { buildings: { t: mod() }, props: { p: mod() }, models: { cottage: ['t'], tree: 'p', skiff: '' }, site: 't', decor: () => [], movers: () => [] };
+  const ok = { buildings: { t: mod() }, props: { p: mod() }, models: { cottage: ['t'], tree: 'p', skiff: '', hall: () => 't' }, site: 't', craft: { berth: mod() }, decor: () => [], movers: () => [] };
   assert.deepEqual(lintArt(ok, 'a.b'), []);
-  const bad = lintArt({ buildings: { t: {} }, models: { tree: 'nope' }, site: 'x', decor: 1 }, 'a.b').map(l => l.reason).join('\n');
-  for (const s of ['art.buildings.t', 'art.models.tree', 'art.site', 'art.decor']) assert.ok(bad.includes(s), s);
+  const bad = lintArt({ buildings: { t: {} }, models: { tree: 'nope' }, site: 'x', craft: { berth: {} }, decor: 1 }, 'a.b').map(l => l.reason).join('\n');
+  for (const s of ['art.buildings.t', 'art.models.tree', 'art.site', 'art.craft.berth', 'art.decor']) assert.ok(bad.includes(s), s);
 });
 
 test('artOf takes the nearest world in the chain', () => {

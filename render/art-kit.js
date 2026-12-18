@@ -8,14 +8,16 @@
 //     raster(obj, lit, style) -> raster result | null   as raster.js rasterize(); its emissive image is glowOf(img)
 //     decor() -> object[]                      extra look-only static objects (props of the kit), made once per world
 //     frame(actor, lit, hl) -> { img, pivot, len? } | null   a hull (token) or a mover car, by the kit of its place
-//     withMovers(frame) -> frame               the frame with the movers' cars added to its actors (at frame.t)
+//     withMovers(frame) -> frame               the frame with the movers' cars (at frame.t) and the berth art of the held
+//                                              berths (frame.berths) added to its actors
 //     drawEmissive(g, list, rect, night, dark, drawnItems)   the emissive pixels of the drawn slices, hulls and movers, over the veil
 // Pure apart from canvases: positions come from frame.t (the sim time), never a clock.
 import { toScreen } from '../engine/index.js';
 import { createCanvas, measureBounds, PAD } from './art/raster.js';
 import { READ } from './art/alpha.js';
 
-const HEADS = ['E', 'S', 'W', 'N'];   // engine facing 0 SE (+x), 1 SW (+y), 2 NW (-x), 3 NE (-y)
+const HEADS = ['E', 'S', 'W', 'N'];
+const OFF = { x: [0, 8], y: [0, 8] };   // berth art: its pivot (a bay's north corner) to the hull centre, in px   // engine facing 0 SE (+x), 1 SW (+y), 2 NW (-x), 3 NE (-y)
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const glows = new WeakMap();   // sprite image -> its emissive image (same size, same pivot)
 /** The emissive image drawn with a kit sprite, or undefined. */
@@ -75,10 +77,33 @@ export function createArtKit({ world, mod, resolve }) {
   const homes = new Map();
   for (const o of world?.objects?.values?.() ?? []) if (o.kind === 'building' && o.project != null) homes.set(o.project, (homes.get(o.project) | 0) + 1);
   const tierOf = obj => { const v = obj?.project != null ? villages.find(x => x.name === obj.project) : null; return v?.style?.tier ?? v?.tier ?? 0; };
+  // core: how far an object stands from its settlement's centre, 0 at the centre to 1 at its farthest building (the
+  // density gradient: a kit may draw its tallest art in the core and low art at the fringe)
+  const coreOf = obj => {
+    const v = obj?.project != null ? villages.find(x => x.name === obj.project) : villageAt(obj.tx | 0, obj.ty | 0);
+    const b = v?.block ?? v?.area;
+    if (!b || !(b.w > 0 && b.h > 0)) return 1;
+    const cx = Number.isFinite(v.cx) ? v.cx : b.x + b.w / 2, cy = Number.isFinite(v.cy) ? v.cy : b.y + b.h / 2;
+    const d = o => Math.max(Math.abs((o.tx ?? 0) + (o.w ?? 1) / 2 - cx) / (b.w / 2), Math.abs((o.ty ?? 0) + (o.h ?? 1) / 2 - cy) / (b.h / 2));
+    // scaled by the farthest building of the settlement: 1 is the edge of what is built, not of the block
+    let far = farOf.get(v.name);
+    if (far === undefined) {
+      far = 0;
+      for (const o of world?.objects?.values?.() ?? []) if (o.kind === 'building' && o.project === v.name) far = Math.max(far, d(o));
+      farOf.set(v.name, far);
+    }
+    return Math.min(1, far > 0 ? d(obj) / far : d(obj));
+  };
+  const farOf = new Map();
+  const rankOf = obj => (obj.rank === 'L' || obj.rank === 'M' || obj.rank === 'S' ? obj.rank : null);
+  /** What a kit's model choice may read of an object (models entries may be functions of it). */
+  const infoOf = obj => Object.freeze({ model: obj.model, kind: obj.kind, rank: rankOf(obj), tier: tierOf(obj), homes: homes.get(obj.project) | 0,
+    core: coreOf(obj), w: obj.w | 0 || 1, h: obj.h | 0 || 1, site: obj.data?.owner === 'pr' && !!obj.data?.building, hash: fnv(String(obj.id)) });
   function pick(kit, obj) {
     if (obj.kit) return obj.kit;   // a decor object names its art itself
     const site = obj.data?.owner === 'pr' && !!obj.data?.building;
     let n = site && kit.site ? kit.site : kit.models?.[obj.model] ?? (obj.kind === 'building' ? kit.models?.['*'] : undefined);
+    if (typeof n === 'function') { try { n = n(infoOf(obj)); } catch { n = undefined; } }
     if (Array.isArray(n)) n = n.length ? n[fnv(String(obj.id)) % n.length] : undefined;
     if (n === undefined || n === null) return null;
     if (n === '') return { name: '', building: false };
@@ -90,7 +115,7 @@ export function createArtKit({ world, mod, resolve }) {
     let m = memo.get(obj.id);
     if (m !== undefined) return m;
     const kit = kitOf(obj), p = kit ? pick(kit, obj) : null;
-    m = p ? `kit:${kit.owner}/${p.name}${obj.kit ? '' : `~${salt(obj)}`}${p.building ? `@t${tierOf(obj)}h${homes.get(obj.project) | 0}` : ''}` : null;
+    m = p ? `kit:${kit.owner}/${p.name}${obj.kit ? '' : `~${salt(obj)}`}${p.building ? `@t${tierOf(obj)}h${homes.get(obj.project) | 0}r${rankOf(obj) ?? '-'}c${Math.round(coreOf(obj) * 8)}` : ''}` : null;
     memo.set(obj.id, m);
     return m;
   }
@@ -102,7 +127,8 @@ export function createArtKit({ world, mod, resolve }) {
     const v = Math.abs(obj.variant | 0) + (obj.kit ? 0 : salt(obj));
     if (p.building) {
       const site = obj.data?.owner === 'pr' && !!obj.data?.building;
-      return paint(kit.buildings[p.name], { w: obj.w | 0 || 1, h: obj.h | 0 || 1, v, tier: tierOf(obj), homes: homes.get(obj.project) | 0, site, door: obj.door ?? null }, st, lit);
+      return paint(kit.buildings[p.name], { w: obj.w | 0 || 1, h: obj.h | 0 || 1, v, tier: tierOf(obj), homes: homes.get(obj.project) | 0, site, door: obj.door ?? null,
+        model: obj.model, rank: rankOf(obj), core: Math.round(coreOf(obj) * 8) / 8 }, st, lit);
     }
     const dir = obj.run?.dir ?? obj.dir ?? ((obj.h | 0) > (obj.w | 0) ? 'y' : 'x'), len = obj.run?.len ?? obj.len ?? Math.max(obj.w | 0 || 1, obj.h | 0 || 1);
     return paint(kit.props[p.name], { kind: p.name, v: obj.kit ? obj.variant | 0 : v, dir, len, w: obj.w, h: obj.h }, st, lit);
@@ -122,7 +148,7 @@ export function createArtKit({ world, mod, resolve }) {
       list.forEach((d, i) => {
         if (!d || !kit.props?.[d.model] || !Number.isFinite(d.tx) || !Number.isFinite(d.ty)) return;
         decorList.push({ id: `kit:${v.name}:${i}`, kind: d.floor ? 'decal' : 'prop', model: `kit:${kit.owner}/${d.model}`, kit: { name: d.model, building: false },
-          tx: d.tx, ty: d.ty, w: d.w ?? 1, h: d.h ?? 1, z: d.z ?? 8, variant: d.v | 0, project: v.name, styleKey: '', ...(d.floor ? { walk: 'floor' } : {}) });
+          tx: d.tx, ty: d.ty, w: d.w ?? 1, h: d.h ?? 1, z: d.z ?? 8, variant: d.v | 0, project: v.name, styleKey: '', ...(d.dir === 'x' || d.dir === 'y' ? { dir: d.dir } : {}), ...(d.floor ? { walk: 'floor' } : {}) });
       });
     }
     return decorList;
@@ -131,6 +157,20 @@ export function createArtKit({ world, mod, resolve }) {
   // ---- actors: hulls and movers
   const frames = new Map(), hullKit = new Map();   // hullKit: actor id -> the kit of the settlement it berths at
   function actorFrame(a, lit, hl) {
+    if (a.kind === 'mover' && a.berthArt) {
+      // a berth's own art (craft.berth) under the hull that holds it: pivot = the hull centre (the module is drawn from the
+      // north corner of a 1 x 3 tile bay whose middle tile is the berth)
+      const kit = a.kitRef, m = kit?.craft?.berth;
+      if (!m) return null;
+      const dir = (a.face | 0) & 1 ? 'y' : 'x', key = `b|${kit.owner}|${dir}|${a.n | 0}|${lit ? 1 : 0}`;
+      let f = frames.get(key);
+      if (f === undefined) {
+        const r = paint(m, { kind: 'berth', v: a.n | 0, n: a.n | 0, dir, len: 3 }, null, lit);
+        f = r ? { img: r.img, pivot: { x: r.pivot.x + OFF[dir][0], y: r.pivot.y + OFF[dir][1] } } : null;
+        frames.set(key, f);
+      }
+      return f;
+    }
     if (a.kind === 'mover') {
       const kit = a.kitRef, m = kit?.props?.[a.model];
       if (!m) return null;
@@ -161,6 +201,7 @@ export function createArtKit({ world, mod, resolve }) {
     return f;
   }
 
+  const anyBerthArt = [pageKit, ...byName.values()].some(k => !!k?.craft?.berth);
   const movers = [];
   for (const v of villages) {
     const kit = byName.get(v.name);
@@ -190,9 +231,34 @@ export function createArtKit({ world, mod, resolve }) {
     }
     return out;
   }
+  /** One berth actor per held berth whose settlement's kit draws berths (craft.berth), numbered 1.. in berth order. */
+  const berthMemo = { src: null, list: [] };
+  function berthActors(berths) {
+    if (!anyBerthArt || !berths || typeof berths !== 'object') return [];
+    if (berthMemo.src === berths) return berthMemo.list;
+    // in the venue's own berth order (its first berth is number 1)
+    const venues = Array.isArray(world?.venues) ? world.venues : Object.values(world?.venues ?? {});
+    const order = b => { const v = venues.find(x => x?.id === b.venue), i = v?.berths?.findIndex?.(x => x?.id === b.berth) ?? -1; return i < 0 ? 1e6 : i; };
+    const held = Object.values(berths).filter(b => b && Number.isFinite(b.tx) && Number.isFinite(b.ty))
+      .sort((p, q) => String(p.venue).localeCompare(String(q.venue)) || order(p) - order(q) || String(p.berth).localeCompare(String(q.berth)));
+    const seen = new Set(), count = new Map(), list = [];
+    for (const b of held) {
+      const k = `${b.venue}|${b.berth}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const kit = kitAt(b.tx, b.ty);
+      if (!kit?.craft?.berth) continue;
+      const n = (count.get(b.venue) | 0) + 1; count.set(b.venue, n);
+      // just north of the hull's own depth, so the hull draws over its bay
+      list.push({ id: `berth:${k}`, kind: 'mover', berthArt: true, kitRef: kit, n, face: b.face | 0, z: 0, x: b.tx + 0.5, y: b.ty + 0.48, flags: 0 });
+    }
+    berthMemo.src = berths; berthMemo.list = list;
+    return list;
+  }
   function withMovers(frame) {
-    if (!movers.length) return frame;
-    return { ...frame, actors: [...(frame.actors || []), ...moverActors(frame.t ?? 0)] };
+    const bays = berthActors(frame.berths);
+    if (!movers.length && !bays.length) return frame;
+    return { ...frame, actors: [...bays, ...(frame.actors || []), ...moverActors(frame.t ?? 0)] };
   }
 
   // ---- emissive: the glowing pixels of the drawn static slices (each later slice covers the glow behind it) and of the
@@ -265,18 +331,30 @@ export function createArtKit({ world, mod, resolve }) {
     }
   }
 
-  return { modelOf, raster, decor, frame: actorFrame, withMovers, drawEmissive, hasMovers: movers.length > 0 };
+  return { modelOf, raster, decor, frame: actorFrame, withMovers, drawEmissive, hasMovers: movers.length > 0 || anyBerthArt };
 }
 
-/** What a kit's decor and movers may read of the ground: the terrain class name of a tile, and whether it is water. */
+/** What a kit's decor and movers may read of the ground: the terrain class name of a tile, whether it is water or a road,
+ *  and whether a static object of the world stands on it. */
 function landOf(world) {
   const grid = world?.grid, classes = world?.mod?.terrain?.classes || [];
   const names = [], water = [];
   for (const c of classes) if (c && Number.isInteger(c.code)) { names[c.code] = c.name; water[c.code] = !!c.water; }
   const code = (tx, ty) => { const i = grid?.idx ? grid.idx(tx, ty) : -1; return i < 0 ? -1 : grid.terrain[i]; };
+  let used = null;   // tiles under a static object (made on first use)
+  const usedSet = () => {
+    if (used) return used;
+    used = new Set();
+    for (const o of world?.objects?.values?.() ?? []) {
+      const w = Math.max(1, o.w | 0), h = Math.max(1, o.h | 0);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) used.add(`${(o.tx | 0) + x},${(o.ty | 0) + y}`);
+    }
+    return used;
+  };
   return Object.freeze({
     classAt: (tx, ty) => { const c = code(tx, ty); return c < 0 ? null : names[c] ?? null; },
     water: (tx, ty) => { const c = code(tx, ty); return c < 0 ? true : !!water[c]; },
     road: (tx, ty) => { const i = grid?.idx ? grid.idx(tx, ty) : -1; return i >= 0 && !!grid.road?.[i]; },
+    used: (tx, ty) => usedSet().has(`${tx | 0},${ty | 0}`),
   });
 }

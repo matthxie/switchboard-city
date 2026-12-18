@@ -32,3 +32,29 @@ test('createArtKit: buildings drawn with a different look never share a sprite m
   assert.ok(keys.size > new Set(houses.map(o => k.modelOf(o).replace(/~\d+/, ''))).size);
 });
 
+
+test('createArtKit: a models entry may be a function of the object (growth, rank, distance to the centre)', async () => {
+  const cw = await buildWorldFor('citydemo', 'matthxie.cyberpunk');
+  const seen = [];
+  const art = { ...cw.mod.art, models: { '*': i => { seen.push(i); return i.core < 0.5 ? 'office' : 'walkup'; } } };
+  const k = createArtKit({ world: cw, mod: { ...cw.mod, art }, resolve: () => null });
+  const houses = [...cw.objects.values()].filter(o => o.kind === 'building' && o.data?.owner === 'house');
+  const names = houses.map(o => k.modelOf(o).split('/')[1].split('~')[0]);
+  assert.ok(names.includes('office') && names.includes('walkup'), 'core and fringe draw differently');
+  for (const i of seen) {
+    assert.ok(i.core >= 0 && i.core <= 1 && Number.isInteger(i.tier) && Number.isInteger(i.homes));
+    assert.ok(i.rank === null || ['L', 'M', 'S'].includes(i.rank));
+  }
+});
+
+test('createArtKit: craft.berth draws one bay per held berth, numbered in the venue order, none without ships', async () => {
+  const cw = await buildWorldFor('citydemo', 'matthxie.cyberpunk');
+  const k = createArtKit({ world: cw, mod: cw.mod, resolve: resolveMod });
+  const ven = Object.values(cw.venues)[0];
+  assert.ok(ven && ven.berths.length >= 2);
+  const [b0, b1] = ven.berths;
+  const bays = f => k.withMovers({ t: 0, actors: [], berths: f }).actors.filter(a => a.berthArt);
+  assert.equal(bays({}).length, 0);
+  const two = bays({ p2: { venue: ven.id, berth: b1.id, tx: b1.tx, ty: b1.ty, face: b1.face }, p1: { venue: ven.id, berth: b0.id, tx: b0.tx, ty: b0.ty, face: b0.face } });
+  assert.deepEqual(two.map(a => [a.n, a.x]), [[1, b0.tx + 0.5], [2, b1.tx + 0.5]]);
+});
