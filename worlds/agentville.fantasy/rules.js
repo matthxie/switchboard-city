@@ -23,7 +23,7 @@ export const RESTING_HOMES = 2, PR_LIVE_CAP = 6, PR_DONE_CAP = 3;
 export const MAX_CROWNS = 3;
 // Open sea between two islands in the separate layout (snapshot layout 'apart'): the least gap in tiles, and the most
 // extra tiles a newcomer adds on top, drawn from its name, so the gaps vary. Tune the archipelago's spacing here.
-export const SEA_GAP = 8, SEA_GAP_SPREAD = 3;
+export const SEA_GAP = 40, SEA_GAP_SPREAD = 15;
 // The smallest island: every island is planned for at least this many lots (about what 6 sessions get), so an engineer
 // who shows one or two sessions still has a small town. Above the floor an island grows as before.
 export const ISLAND_MIN_LOTS = 6;

@@ -6,8 +6,9 @@
 //   - An area is the block grown by `reach` tiles on each side. reach grows with the settlement's homes and each side is
 //     clamped to `side` (never below the block plus reach[0] on each side), so a settlement's area scales with its homes.
 //   - A settlement keeps its area centre once it has one (persisted.blocks[name].apart). A block that grows or shrinks
-//     stays centred there. It looks again only when the world's gap grew since it was placed (a one-time spread to the
-//     new spacing), or when it grows to within half the gap of another held area (then it moves the least it can).
+//     stays centred there. When the world's gap grew since they were placed, the standing areas spread out once from
+//     their middle (the arrangement stays). It moves only when it grows to within half the gap of another held area
+//     (then it moves the least it can).
 //   - A newcomer looks along RAYS rays from the middle of the areas already taken, at angles and with an extra gap (0..spread tiles) drawn from its
 //     name, and takes the first free centre on each ray (centres snap to `step` tiles); of those it takes the nearest,
 //     after a small jitter drawn from its name. So a cluster grows outward with uneven gaps and offsets (no lattice look),
@@ -96,6 +97,21 @@ export function freeCentre(name, w, h, size, taken, A = APART) {
   return [best.cx, best.cy];
 }
 
+/** Spread standing areas out from their middle by one factor, so every pair keeps `gap` tiles and the arrangement
+ *  (who sits next to whom, in which direction) stays. items: [{ cx, cy, area }]; returns [[cx, cy], ...] in their order,
+ *  snapped to `step`. The factor grows in 1/20 steps from 1: the least that clears every pair. */
+export function spreadOut(items, gap, step = 1) {
+  if (items.length < 2) return items.map(i => [i.cx, i.cy]);
+  const mx = items.reduce((t, i) => t + i.cx, 0) / items.length, my = items.reduce((t, i) => t + i.cy, 0) / items.length;
+  const snap = v => (Math.round(v / step) * step) || 0;
+  for (let f = 1; f <= 64; f += 0.05) {
+    const c = items.map(i => [snap(mx + (i.cx - mx) * f), snap(my + (i.cy - my) * f)]);
+    const r = items.map((i, n) => ({ x: i.area.x + c[n][0] - i.cx, y: i.area.y + c[n][1] - i.cy, w: i.area.w, h: i.area.h }));
+    if (r.every((a, n) => r.every((b, m) => m <= n || !near(a, b, gap)))) return c;
+  }
+  throw new Error('placeApart: no spread clears the gap');
+}
+
 /** The free centre nearest (cx, cy), on the `step` lattice, where a w x h block with this area size keeps `g` tiles
  *  from every rect in `taken`: for a standing area that grew too close to a neighbour, so it moves as little as it
  *  can. Ties go to the lower y, then the lower x. */
@@ -143,20 +159,36 @@ export function placeApart(villages, plans, persisted, mod, { now, gap0, reserve
     if (!rec || rec.away || !a || !Number.isInteger(a.cx) || !Number.isInteger(a.cy)) { move.push(pv); continue; }
     const p = plans.get(pv.name), s = sizeOf(pv);
     kept.push({ pv, s, cx: a.cx, cy: a.cy, area: areaAt(a.cx, a.cy, p.w, p.h, s).area, same: a.w === s.w && a.h === s.h,
-      was: areaOf(pv.name), spread: !(a.g >= A.gap) });
+      spread: !(a.g >= A.gap) });
   }
   // A kept area stays where it is. It looks again only when:
-  //  - the world's gap grew since it was placed (no `g` or a smaller one): its area as it stood is closer than the new
-  //    gap to another (a one-time spread to the new spacing), or
+  //  - the world's gap grew since it was placed (no `g` or a smaller one): then all standing areas spread out at once
+  //    from their middle by one factor (spreadOut, below), so the arrangement stays, or
   //  - it grew (or a neighbour did) until it is closer than KEEP tiles to another. A newcomer keeps the whole gap; a
   //    standing area that grows only has to keep KEEP, so a size change (more homes, a new floor) does not move it.
   //    When it must move, it takes the nearest centre that keeps KEEP (nearestCentre), not a new place round the cluster.
   // Kept sizes go first, so of two that come too close the grown one moves.
   const KEEP = Math.max(1, Math.ceil(A.gap / 2));
+  // The world's gap grew since some were placed: spread every standing area (shown or held) out from their middle at
+  // once, so the arrangement stays and none takes a new place round the cluster.
+  const hidden = Object.keys(B).filter(n => !shown.has(n) && held(n) && areaOf(n) && Number.isInteger(B[n].apart.cx));
+  if (kept.some(k => k.spread) || hidden.some(n => !(B[n].apart.g >= A.gap))) {
+    const items = kept.map(k => ({ cx: k.cx, cy: k.cy, area: k.area }))
+      .concat(hidden.map(n => ({ cx: B[n].apart.cx, cy: B[n].apart.cy, area: areaOf(n) })));
+    const c = spreadOut(items, A.gap, A.step);
+    kept.forEach((k, i) => {
+      const [x, y] = c[i], dx = x - k.cx, dy = y - k.cy;
+      k.cx = x; k.cy = y; k.area = { ...k.area, x: k.area.x + dx, y: k.area.y + dy }; k.spread = false;
+    });
+    hidden.forEach((n, j) => {
+      const a = B[n].apart, [x, y] = c[kept.length + j], dx = x - a.cx, dy = y - a.cy;
+      B[n].apart = { ...a, cx: x, cy: y, x: a.x + dx, y: a.y + dy, g: A.gap };
+      if (Number.isInteger(B[n].x)) { B[n].x += dx; B[n].y += dy; }
+    });
+  }
   kept.sort((a, b) => Number(b.same) - Number(a.same) || byName(a.pv, b.pv));
   for (const k of kept) {
     const near_ = others(k.pv.name);
-    if (k.spread && k.was && near_.some(o => near(k.was, o, A.gap))) { move.push(k.pv); continue; }
     if (near_.some(o => near(k.area, o, KEEP))) { nudge.set(k.pv.name, [k.cx, k.cy]); move.push(k.pv); continue; }
     placed.set(k.pv.name, k.area); at.set(k.pv.name, [k.cx, k.cy, k.s]);
   }

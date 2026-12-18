@@ -2,6 +2,25 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.8
+
+The fantasy and Agentville goldens are unchanged; the `switchboard-islands` goldens change on purpose (wider sea).
+
+- Open sea between islands: agentville.fantasy's `SEA_GAP` is 40 tiles (was 8) and `SEA_GAP_SPREAD` 15 (was 3).
+  Saved islands spread out once: when the world's gap grew past the gap an area was placed with (`apart.g`), every
+  standing area, shown or held, moves out from their common middle by one factor, the least that clears the new gap
+  (`spreadOut` in `apart.js`). The arrangement stays; no island takes a new place.
+- The fine zoom ladder goes down to 1/32 (adds 3/64 and 1/32; below 1x the steps still alternate 1.5x and 4/3x). A
+  ladder fit keeps `FIT_PAD` (32 CSS px) round the archipelago as well as its world margin. 20 islands fit a 720x460
+  window at 3/64 with a level to spare.
+- Far zoom stays cheap. A Map tile whose ground is all the clear colour (open sea) is not painted and is kept as an
+  empty tile, so the frame's clear fill is the sea. The renderer remembers those tiles for the world and lit state and
+  skips them before any signature or cache lookup. `chunkKeys` tries only the chunks a view can meet. A flat stand-in
+  quad is not drawn for an open-sea chunk. Map plates keep to their town below 1/8 (their lift scales with the zoom).
+- Fly to an island (zoom ladder): a click at Map zoom or a double click on an island's ground at any zoom, or the keys
+  1-9 (islands in name order). The camera crosses at a level that shows both ends, then lands on the fit of the
+  island (`flyTo` in `camera-ctl.js`; reduced motion jumps). An island is hit anywhere in its area.
+
 ## 0.1.7
 
 Goldens unchanged.

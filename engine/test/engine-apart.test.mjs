@@ -130,15 +130,15 @@ test('apart: a cluster grows round with uneven gaps, not in a line or on a latti
     const gx = Math.max(o.area.x - (v.area.x + v.area.w), v.area.x - (o.area.x + o.area.w));
     const gy = Math.max(o.area.y - (v.area.y + v.area.h), v.area.y - (o.area.y + o.area.h));
     const g = Math.max(gx, gy);
-    if (g < 16) gaps.add(g);   // neighbours: the gap (8) plus at most the spread and a lattice step
+    if (g < apartOf(FANTASY).gap + apartOf(FANTASY).spread + 8) gaps.add(g);   // neighbours: the gap plus at most the spread and a lattice step or two
   }
   assert.ok(gaps.size >= 3, `uneven gaps: ${[...gaps].sort((p, q) => p - q).join(', ')}`);
 });
 
 test('apart: the archipelago stays a modest size (grid tiles for 3, 8 and 20 projects)', () => {
   const twenty = [...EIGHT, ['ida', 3], ['jon', 2], ['kim', 7], ['lou', 1], ['max', 4], ['nia', 2], ['oto', 5], ['pia', 3], ['rex', 1], ['sol', 6], ['tia', 2], ['uma', 4]];
-  // the wider sea (SEA_GAP 8) and the small-town floor (6 lots an island) give 8600, 26752 and 60512 tiles; never much larger than that
-  for (const [spec, max] of [[THREE, 9000], [EIGHT, 28000], [twenty, 63000]]) {
+  // the open sea (SEA_GAP 40) and the small-town floor (6 lots an island) give 16592, 53590 and 170996 tiles; never much larger
+  for (const [spec, max] of [[THREE, 17500], [EIGHT, 56000], [twenty, 175000]]) {
     const g = build(spec).grid;
     assert.ok(g.w * g.h <= max, `${spec.length} projects: ${g.w}x${g.h} tiles (at most ${max})`);
   }
@@ -235,6 +235,12 @@ test('apart: a saved town placed with a smaller gap spreads out once to the worl
   }
   const after = JSON.stringify(Object.fromEntries(Object.entries(persisted.blocks).map(([n, b]) => [n, b.apart])));
   assert.notEqual(after, before);
+  // the arrangement stays: each pair keeps its direction (the spread scales out from the middle)
+  const b0 = Object.values(JSON.parse(before)), b1 = Object.values(JSON.parse(after));
+  for (let i = 0; i < b0.length; i++) for (let j = i + 1; j < b0.length; j++) {
+    const d0 = Math.atan2(b0[j].cy - b0[i].cy, b0[j].cx - b0[i].cx), d1 = Math.atan2(b1[j].cy - b1[i].cy, b1[j].cx - b1[i].cx);
+    assert.ok(Math.abs(Math.atan2(Math.sin(d1 - d0), Math.cos(d1 - d0))) < 0.15, `pair ${i}-${j} keeps its direction`);
+  }
   build(THREE, persisted);
   assert.equal(JSON.stringify(Object.fromEntries(Object.entries(persisted.blocks).map(([n, b]) => [n, b.apart]))), after, 'stable once spread');
 });
@@ -275,10 +281,10 @@ test('apart: islands saved before the floor keep their centres when they grow to
 });
 
 test('apart: a grown area that must move takes the nearest free centre, not a new place round the cluster', () => {
-  const noFloor = { ...FANTASY, rules: { ...FANTASY.rules, layout: { ...FANTASY.rules.layout, apart: { ...FANTASY.rules.layout.apart, minLots: 0 } } } };
+  const sea8 = o => ({ ...FANTASY, rules: { ...FANTASY.rules, layout: { ...FANTASY.rules.layout, apart: { ...FANTASY.rules.layout.apart, gap: 8, spread: 3, ...o } } } });
   const spec = [['ana', 1], ['ben', 2], ['cal', 1]], P = { seed: 1, blocks: {}, lots: {} };
   const c = w => Object.fromEntries(w.villages.map(v => [v.name, [v.area.x + (v.area.w >> 1), v.area.y + (v.area.h >> 1)]]));
-  const before = c(build(spec, P, { mod: noFloor })), after = c(build(spec, P));
+  const before = c(build(spec, P, { mod: sea8({ minLots: 0 }) })), after = c(build(spec, P, { mod: sea8() }));
   const moved = Object.keys(after).filter(n => after[n].join() !== before[n].join());
   assert.ok(moved.length >= 1, 'this store crowds one island');
   for (const n of moved) {

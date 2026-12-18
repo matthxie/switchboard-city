@@ -73,9 +73,10 @@ try {
   }, { fps, store, memory: 'low', zooms: 'fine', traffic: createTrafficOverlay({ edges: () => edges }) });
 } catch (e) { warnings.push(`village failed to start: ${e.message}`); }
 
-// + = - 0 step the zoom ladder and refit (with Command they are the View menu's, sent through sb.zoomStep / sb.fit)
+// + = - 0 step the zoom ladder and refit (with Command they are the View menu's, sent through sb.zoomStep / sb.fit);
+// 1-9 fly to the islands in name order
 addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || !['+', '=', '-', '0'].includes(e.key)) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || !/^[-+=0-9]$/.test(e.key)) return;
   e.preventDefault();
   village?.key(e.key);
 });

@@ -2,13 +2,15 @@
 // A camera is { x, y, z }: x, y are FLOAT TILES at the view centre, z the zoom (CSS px per 1x world px).
 // Close-up zooms are the integers 1-4; Map levels are 1/2, 1/4, 1/8 (fit levels for the whole town).
 // FINE_ZOOMS is the opt-in ladder (createVillage({ zooms: 'fine' })): it holds every ZOOMS level, adds 1.33-1.5x steps
-// below 1x (1/16 to 3/4; Map tiles stay whole device px: 256 x 1/16 = 16) and 5x, 6x above. From 1x up it keeps whole
+// below 1x (1/32 to 3/4; Map tiles stay whole device px: 256 x 1/32 = 8) and 5x, 6x above. From 1x up it keeps whole
 // numbers only: at any dpr a settled close zoom draws each art pixel as the same whole number of device px (crisp).
 import { toScreen, toTile } from '../engine/index.js';
 
 export const ZOOMS = [0.125, 0.25, 0.5, 1, 2, 3, 4];
 export const MAP_ZOOMS = [0.5, 0.25, 0.125];
-export const FINE_ZOOMS = [0.0625, 0.09375, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75, 1, 2, 3, 4, 5, 6];
+/** A ladder fit keeps this many CSS px round the rect as well (margin is world px, so it shrinks at far zooms). */
+export const FIT_PAD = 32;
+export const FINE_ZOOMS = [0.03125, 0.046875, 0.0625, 0.09375, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75, 1, 2, 3, 4, 5, 6];
 
 /** The level of ladder `zooms` nearest z (nearest by ratio, so 0.6 goes to 0.5 rather than 0.75). */
 export function nearestZoom(z, zooms = ZOOMS) {
@@ -64,10 +66,10 @@ export function tileRectScreen(r) {
  * The camera that shows tile rect `r` whole: the largest close-up zoom that fits, else the largest Map level. With a
  * ladder (`zooms`), the largest of its levels up to 2x that fits, else its smallest.
  */
-export function fitCamera(r, vp, { margin = 24, zooms } = {}) {
+export function fitCamera(r, vp, { margin = 24, zooms, pad = zooms ? FIT_PAD : 0 } = {}) {
   const [x0, y0, x1, y1] = tileRectScreen(r), w = x1 - x0 + 2 * margin, h = y1 - y0 + 2 * margin;
   const cands = zooms ? zooms.filter(k => k <= 2).reverse() : [2, 1, ...MAP_ZOOMS];
-  const z = cands.find(k => w * k <= vp.w && h * k <= vp.h) ?? cands.at(-1);
+  const z = cands.find(k => w * k + 2 * pad <= vp.w && h * k + 2 * pad <= vp.h) ?? cands.at(-1);
   const c = toTile((x0 + x1) / 2, (y0 + y1) / 2);
   return { x: c.tx, y: c.ty, z };
 }

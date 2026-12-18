@@ -30,6 +30,36 @@ const defaultCanvas = (w, h) => {
 /** @param {{ world: object, mod?: object, cache?: object, createCanvas?: (w:number,h:number)=>any, style?: string }} o
  *  `cache` = createGroundCache(): opts into content-hashed keys, the per-frame bake budget and baked Map LOD. Without one (or with a
  *  plain Map) the legacy behaviour holds: version-keyed chunks all baked at once, per-tile polygons at Map LOD. view = { cssW, cssH, dpr?, cam?, style? }. */
+/** '#rgb' / '#rrggbb' -> 'r,g,b' (null for anything else). */
+const hexRgb = h => {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(h).trim());
+  if (!m) return null;
+  const x = m[1].length === 3 ? m[1].replace(/./g, c => c + c) : m[1];
+  return `${parseInt(x.slice(0, 2), 16)},${parseInt(x.slice(2, 4), 16)},${parseInt(x.slice(4, 6), 16)}`;
+};
+// A tile bitmap's single colour ('r,g,b') when every pixel it paints is that one opaque colour, else null. Once per bitmap.
+const FLAT = new WeakMap();
+function flatRgb(bmp) {
+  if (FLAT.has(bmp)) return FLAT.get(bmp);
+  let out = null;
+  try {
+    const w = bmp.width, h = bmp.height, d = bmp.getContext?.('2d')?.getImageData?.(0, 0, w, h)?.data;
+    if (d) {
+      let r = -1, g = 0, b = 0, ok = true;
+      for (let i = 0; i < d.length && ok; i += 4) {
+        const a = d[i + 3];
+        if (!a) continue;
+        if (a !== 255) ok = false;
+        else if (r < 0) { r = d[i]; g = d[i + 1]; b = d[i + 2]; }
+        else if (d[i] !== r || d[i + 1] !== g || d[i + 2] !== b) ok = false;
+      }
+      if (ok && r >= 0) out = `${r},${g},${b}`;
+    }
+  } catch { /* an unreadable bitmap is painted as it is */ }
+  FLAT.set(bmp, out);
+  return out;
+}
+
 export function createGround({ world, mod = world?.mod, cache, createCanvas = defaultCanvas, style: style0 } = {}) {
   const grid = world.grid;
   const budgeted = !!cache && typeof cache.put === 'function';
@@ -155,8 +185,13 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
   function chunkKeys(view, cam = view.cam, lod = false) {
     const [vx0, vy0, vx1, vy1] = viewRect(cam, view), style = styleOf(view), out = [];
     if (!grid.w || !grid.h) return out;
+    // a chunk's box spans x [CW(cx-cy) - CW, + 2CW] and y [CH(cx+cy), + 2CH] (CW, CH: a chunk's step): only the cx of each
+    // row whose box can meet the view are tried (a far view over a large grid would otherwise test every chunk per call)
+    const CW = CHUNK * HW, CH = CHUNK * HH;
+    const aMin = Math.ceil((vx0 - CW) / CW), aMax = Math.floor((vx1 + CW) / CW), bMin = Math.ceil((vy0 - 2 * CH) / CH), bMax = Math.floor(vy1 / CH);
+    const gx0 = cMin(grid.ox), gx1 = cMax(grid.ox, grid.w);
     for (let cy = cMin(grid.oy), cyE = cMax(grid.oy, grid.h); cy <= cyE; cy++) {
-      for (let cx = cMin(grid.ox), cxE = cMax(grid.ox, grid.w); cx <= cxE; cx++) {
+      for (let cx = Math.max(gx0, aMin + cy, bMin - cy), cxE = Math.min(gx1, aMax + cy, bMax - cy); cx <= cxE; cx++) {
         const [x0, y0, x1, y1] = chunkBox(cx, cy);
         if (x1 < vx0 || x0 > vx1 || y1 < vy0 || y0 > vy1) continue;
         out.push({ cx, cy, key: keyOf(cx, cy, style, lod) });
@@ -242,8 +277,8 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
     return true;
   }
 
-  function paintRect(gfx, rect, style = styleOf(null)) {
-    const render = mod?.ground?.renderTile, memo = new Map();
+  function paintRect(gfx, rect, style = styleOf(null), clear = null) {
+    const render = mod?.ground?.renderTile, memo = new Map(), rgb = clear ? hexRgb(clear) : null;
     const u0 = Math.floor(rect[0] / HW) - 1, u1 = Math.ceil(rect[2] / HW) + 1, v0 = Math.floor(rect[1] / HH) - 2, v1 = Math.ceil(rect[3] / HH);
     let n = 0;
     for (let v = v0; v <= v1; v++) {
@@ -254,9 +289,12 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
         const sx = u * HW, sy = v * HH;
         if (sx + HW <= rect[0] || sx - HW >= rect[2] || sy + 2 * HH <= rect[1] || sy >= rect[3]) continue;
         const bmp = render ? tileBmp(tx, ty, i, style, memo, render) : null;
+        // a tile all in the clear colour (open water) adds nothing to the cleared tile: not painted, not counted
+        if (rgb && bmp && flatRgb(bmp) === rgb) continue;
         if (bmp) gfx.image(bmp, 0, 0, bmp.width ?? 2 * HW, bmp.height ?? 2 * HH, sx - HW, sy, bmp.width ?? 2 * HW, bmp.height ?? 2 * HH);
         else {
           const col = colourAt(i, tx, ty);
+          if (rgb && hexRgb(col) === rgb) continue;
           for (let r = 0; r < 2 * HH; r++) { const half = (r < HH ? 4 * r + 2 : 4 * (2 * HH - 1 - r) + 2) / 2; gfx.rect(sx - half, sy + r, 2 * half, 1, col); }
         }
         n++;
@@ -320,12 +358,14 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
 
   // A not-yet-baked chunk: one flat quad in the colour of its centre tile, clipped to the grid (a chunk on the grid's
   // edge only partly overlaps it; drawing its whole diamond put slabs of colour, or grey, out on the open sea).
-  function flat(gfx, cx, cy) {
+  // clear ('r,g,b'): a chunk whose centre tile's art is all that colour (open sea on a cleared frame) gets no quad.
+  function flat(gfx, cx, cy, clear = null, style = styleOf(null)) {
     const P = (tx, ty) => [(tx - ty) * HW, (tx + ty) * HH];
     const x0 = Math.max(cx * CHUNK, grid.ox), x1 = Math.min((cx + 1) * CHUNK, grid.ox + grid.w);
     const y0 = Math.max(cy * CHUNK, grid.oy), y1 = Math.min((cy + 1) * CHUNK, grid.oy + grid.h);
     if (x1 <= x0 || y1 <= y0) return;
-    const i = idx((x0 + x1 - 1) >> 1, (y0 + y1 - 1) >> 1);
+    const mx = (x0 + x1 - 1) >> 1, my = (y0 + y1 - 1) >> 1, i = idx(mx, my), render = mod?.ground?.renderTile;
+    if (clear && i >= 0 && render) { const bmp = tileBmp(mx, my, i, style, new Map(), render); if (bmp && flatRgb(bmp) === clear) return; }
     gfx.poly([P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)], i < 0 ? UNKNOWN_COL : colourAt(i));
   }
 
@@ -337,12 +377,13 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
    * flat quad (no bake of the chunk exists at all).
    * view.maxBakes caps this frame's bakes (a moving view: 0). A Map LOD chunk whose 1x bake is cached is sampled from it
    * (cheap) within the time budget whatever maxBakes says. view.rescue: up to that many chunks drawn flat by the last
-   * call, with no stand-in, are baked anyway, so flat ground never outlasts a frame.
+   * call, with no stand-in, are baked anyway, so flat ground never outlasts a frame. view.clear (a colour): a flat
+   * stand-in is not drawn for a chunk whose centre tile's art is all that colour.
    */
   function drawChunks(gfx, cam, view) {
     const map = cam.z <= MAP_LOD_ZOOM;
     if (map && !budgeted) return drawMapTiles(gfx, cam, view);
-    const style = styleOf(view), t0 = clock();
+    const style = styleOf(view), t0 = clock(), clearRgb = view.clear ? hexRgb(view.clear) : null;   // view.clear: the frame's clear colour
     const maxBakes = view.maxBakes ?? chunks.bakesPerFrame ?? Infinity, budgetMs = chunks.budgetMs ?? Infinity;
     let baked = 0, drawn = 0, pending = 0, flats = 0, soft = 0, rescue = view.rescue | 0, cheap = 0;
     const flatNow = new Set();
@@ -364,7 +405,7 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
             rescue--; pending--;
             c = map ? bakeLod(cx, cy, style) : bake(cx, cy, style);
             store(cx, cy, style, map, key, c); baked++;
-          } else { flats++; flatNow.add(key); flat(gfx, cx, cy); continue; }
+          } else { flats++; flatNow.add(key); flat(gfx, cx, cy, clearRgb, style); continue; }
         }
       }
       if (c.iw) gfx.image(c.img, 0, 0, c.iw, c.ih, c.x, c.y, c.w, c.h);

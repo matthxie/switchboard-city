@@ -27,7 +27,7 @@ test('zoomLadder: fine, a custom ladder (sorted, deduped), or null for the class
 });
 
 test('ladder: zoomStep and the + / - keys walk every level, free of the Map fit lock', () => {
-  const { c } = mk(); c.set({ v: 2, x: 30, y: 40, z: 0.0625 });
+  const { c } = mk(); c.set({ v: 2, x: 30, y: 40, z: FINE_ZOOMS[0] });
   const seen = [c.cam.z];
   while (c.zoomStep(1)) seen.push(c.cam.z);
   assert.deepEqual(seen, FINE_ZOOMS);
@@ -101,4 +101,28 @@ test('input: ctrl-wheel and WebKit gesture events reach the ladder camera; a pin
   ls.get('gestureend')(ev({ type: 'gestureend', scale: 1.44 }));
   ls.get('wheel')(ev({ deltaY: 8 }));
   assert.deepEqual(calls, [['wheel', -4, true], ['pinch', 1.2, { x: 10, y: 20 }], ['pinch', 1.2, { x: 10, y: 20 }], ['wheel', 8, undefined]]);
+});
+
+test('ladder: flyTo crosses at a level that shows both ends, then lands on the fit of the island', () => {
+  let t = 0;
+  const { c } = mk({ now: () => t });
+  c.set({ v: 2, x: 10, y: 10, z: 2 });
+  const isle = { ox: 150, oy: 160, w: 30, h: 26 };
+  assert.ok(c.flyTo(isle));
+  assert.ok(c.cam.z < 2 && c.tweening, 'zoomed out to cross, a pan in flight');
+  const crossing = c.cam.z;
+  const end = c.get();
+  for (t = 0; t <= 1000; t += 16) c.tick(t);
+  assert.ok(!c.tweening);
+  assert.ok(near(c.cam.x, isle.ox + isle.w / 2) && near(c.cam.y, isle.oy + isle.h / 2), `${c.cam.x},${c.cam.y}`);
+  assert.ok(c.cam.z > crossing && FINE_ZOOMS.includes(c.cam.z), `lands on a ladder level: ${c.cam.z}`);
+  assert.deepEqual(end, c.get(), 'get() during the flight is where it lands');
+});
+
+test('ladder: flyTo with reduced motion jumps; the classic camera has no flight', () => {
+  const { c } = mk({ reduceMotion: true });
+  assert.ok(c.flyTo({ ox: 150, oy: 160, w: 30, h: 26 }));
+  assert.ok(!c.tweening && near(c.cam.x, 165) && near(c.cam.y, 173));
+  const classic = createCameraCtl({ vp: () => VP, now: () => 0 });
+  assert.equal(classic.flyTo({ ox: 0, oy: 0, w: 4, h: 4 }), false);
 });

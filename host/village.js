@@ -203,6 +203,8 @@ export function createVillage(host, options = {}) {
       longestTaskMs = 0;
     } catch { /* no longtask entries in this browser */ }
   }
+  // an island's tile rect for a fly-to: its own area (the separate layout), else its block
+  const islandRect = v => { const a = v.area ?? v.block; return { ox: a.x, oy: a.y, w: a.w, h: a.h }; };
   function frameStats(ring = frameMs) {
     const n = Math.min(frameN, FRAME_RING);
     if (!n) return { n: 0, p50: 0, p95: 0, max: 0 };
@@ -630,10 +632,10 @@ export function createVillage(host, options = {}) {
   const input = attachInput({
     cv, host: root, camera, alphaAt, resolve, app, screenAt, centerOf: centerOfId,
     getHits: () => hits, pick: pickHit,
-    villageAt: (x, y) => {   // Map zoom only: a click on a neighbourhood zooms into it
-      if (!world || camera.cam.z >= 1) return null;
+    villageAt: (x, y, { any = false } = {}) => {   // Map zoom (any: every zoom): a click on a neighbourhood zooms into it
+      if (!world || (!any && camera.cam.z >= 1)) return null;
       const t = camera.cssToTile(x, y), v = villageAtTile(world.villages, t.x, t.y, 1);
-      return v ? { name: v.name, x: v.block.x + v.block.w / 2, y: v.block.y + v.block.h / 2 } : null;
+      return v ? { name: v.name, x: v.block.x + v.block.w / 2, y: v.block.y + v.block.h / 2, rect: islandRect(v) } : null;
     },
     order: () => bucketOrder(view?.agents || [], id => !!sim?.actors.has(toOpaqueId(id))),
     selected: () => selected,
@@ -741,7 +743,15 @@ export function createVillage(host, options = {}) {
     },
     refit() { if (!camera.userMoved && !selected) camera.home({ animate: false }); invalidate(); },
     // parity: camera.keys
-    key(k) { if (camera.key(k)) invalidate(); },
+    // 1-9 (a zoom ladder): fly to the islands in name order
+    key(k) {
+      if (/^[1-9]$/.test(k) && camera.flyTo && world) {
+        const v = [...(world.villages || [])].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))[+k - 1];
+        if (v && camera.flyTo(islandRect(v))) invalidate();
+        return;
+      }
+      if (camera.key(k)) invalidate();
+    },
     // parity: lbl.alt-shows-all-tags
     showAllTags(on) { alt = !!on; invalidate(); },
     setBubbles(on) { bubbles = !!on; invalidate(); },

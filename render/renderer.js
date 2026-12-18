@@ -869,7 +869,12 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   const atlas = D.createActorAtlas ? D.createActorAtlas({ createCanvas: canvasOf, maxPages: M.atlasPages }) : null;
   let slotScale = 1, debugNoAtlas = false;
   const tileSigs = new Map();   // tile key -> signature, for the current world and lit state (mapSigAt)
+  // Tiles found to be open sea (their bake is the clear colour) for the same world and lit state: a far view over a wide
+  // sea skips them before any signature or cache lookup. Numeric keys (seaKey): the frame loop builds no strings for them.
+  const seaTiles = new Set();
+  const seaKey = (ix, iy) => (ix + 32768) * 65536 + (iy + 32768);
   let mapSigAt = null;
+  const syncSigs = () => { const at = `${worldSeq}|${dark}`; if (mapSigAt !== at) { tileSigs.clear(); objSigs.clear(); seaTiles.clear(); mapSigAt = at; } };
   function mapObjs(rect) {
     const out = [], { minX, maxX, minY, maxY } = chunkRange(rect);
     for (let cy = minY; cy <= maxY; cy++) for (let cx = minX; cx <= maxX; cx++) {
@@ -888,8 +893,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
    * accent edges. Null when it is not worked out yet and `deadline` has passed (the work is spread over frames).
    */
   function tileSig(ix, iy, deadline = Infinity) {
-    const at = `${worldSeq}|${dark}`;
-    if (mapSigAt !== at) { tileSigs.clear(); objSigs.clear(); mapSigAt = at; }
+    syncSigs();
     const k = `${ix},${iy}`;
     let s = tileSigs.get(k);
     if (s !== undefined) return s;
@@ -993,14 +997,14 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     const tg = now();
     // the ground straight from its tile art (ground.js paintRect), else through the chunk bakes
     let land = 1;
-    if (ground.paintRect) land = ground.paintRect(tileG, r);
+    if (ground.paintRect) land = ground.paintRect(tileG, r, undefined, SEA());
     else { const gr = ground.drawChunks(tileG, cam1, { ...TILE_VIEW, rect: r, maxBakes: Infinity }); if (gr?.pending) { tileG.end(); mb.groundWait++; return false; } }
     mb.groundMs += now() - tg;
     if (edges.length && D.drawAccentEdges) D.drawAccentEdges(tileG, edges, { rect: r });
     for (const it of items) tileG.image(it.img, it.sx, it.sy, it.sw, it.sh, it.dx, it.dy, it.sw, it.sh);
     tileG.end();
     // open sea (no ground tile, no sprite): nothing to keep, the frame's clear colour is the tile
-    if (!land && !items.length) { keep(ix, iy, scale, sig, mapTiles.store(ix, iy, scale, sig, null)); mb.sea++; return true; }
+    if (!land && !items.length) { keep(ix, iy, scale, sig, mapTiles.store(ix, iy, scale, sig, null)); seaTiles.add(seaKey(ix, iy)); mb.sea++; return true; }
     tileCv.getContext?.('2d')?.getImageData?.(0, 0, 1, 1);   // the canvas draws lazily: run it here, so drawMs holds it
     const t2 = now(); mb.drawMs += t2 - t; mb.maxDraw = Math.max(mb.maxDraw, t2 - t);
     const ok = mapTiles.store(ix, iy, scale, sig, tileCv);
@@ -1055,8 +1059,10 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     // the store opens in a few ms: until then nothing is baked that it may hold (the ground stands in meanwhile)
     if (tileStore?.state() === 'opening') return n;
     const stored = tileStore?.state() === 'ready';
+    syncSigs();
     for (const { ix, iy } of list) {
       if (tried && now() >= deadline) break;
+      if (seaTiles.has(seaKey(ix, iy))) continue;
       const sig = tileSig(ix, iy, deadline), e = mapTiles.peek(ix, iy, v.scale);
       if (sig === null) break;
       if (e && e.sig === sig) continue;
@@ -1111,9 +1117,12 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       const blits = [];
       let pending = 0, bare = false;
       const sigBy = now() + MAP_SIG_MS;
+      syncSigs();
       for (const { ix, iy } of tiles) {
+        if (seaTiles.has(seaKey(ix, iy))) continue;
         const sig = tileSig(ix, iy, sigBy);
         let e = mapTiles.get(ix, iy, scale);
+        if (e && sig !== null && e.sig === sig && !e.img) { seaTiles.add(seaKey(ix, iy)); continue; }
         if (!e || sig === null || e.sig !== sig) {
           pending++;
           e = e ?? mapTiles.peek(ix, iy, scale * 2) ?? mapTiles.peek(ix, iy, scale / 2);   // a stale bake, another scale's
@@ -1126,7 +1135,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       if (bare) {
         // under the tiles not baked at any scale yet: the ground bakes already cached, else one flat quad per chunk. It
         // bakes nothing (maxBakes 0): the tiles paint the same ground, so a stand-in bake would be the work done twice
-        const gr = ground.drawChunks(g, cam, { ...gview, maxBakes: 0 });
+        const gr = ground.drawChunks(g, cam, { ...gview, maxBakes: 0, clear: SEA() });
         gp = gr?.pending | 0;
         if (debug) { draws.flat += gr?.flat | 0; draws.softGround += gr?.soft | 0; }
       }
