@@ -28,6 +28,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import '../test-support/ensure-mods-index.mjs';
+import { isMain } from '../is-main.mjs';
 
 const { buildWorld } = await import('../../engine/world/build.js');
 const { viewFromFixture } = await import('../../contract/snapshot.js');
@@ -105,7 +106,7 @@ export function makeHistory(fx, { fractions = FRACTIONS, seed = SEED, salt = SAL
   return { persisted, projects, steps, settlePolls: settle };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const fx = JSON.parse(fs.readFileSync(SRC, 'utf8'));
   const { persisted, projects, steps, settlePolls } = makeHistory(fx);
   // the point of the fixture: every city grew hamlet -> village -> town -> city, one tier per step

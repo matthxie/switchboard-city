@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from './plugins/args.mjs';
 import { fixtureNames } from './test-support/plugin-harness.mjs';
+import { isMain } from './is-main.mjs';
 
 export { validateNewId, newMod, newSkinMod, skinTest, checkMod } from './plugins/world.mjs';
 
@@ -97,6 +98,6 @@ async function main(argv) {
   return 2;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   main(process.argv.slice(2)).then(c => process.exit(c), e => { console.error(`error: ${e.message}`); process.exit(1); });
 }

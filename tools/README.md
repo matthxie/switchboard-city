@@ -5,12 +5,12 @@ Chromium for the render), `pngjs` and `pixelmatch` (the visual goldens).
 
 | Command | What it does |
 |---|---|
-| `npm test` | Runs every `*.test.mjs` under `contract engine render host worlds adapters overlays compat tools` with `node --test` (no browser). Regenerates the plugin indexes first and prints the files it ran. `npm test -- adapters/switchboard tools/test/mod-layers.test.mjs` runs only those folders and files. |
+| `npm test` | Runs every `*.test.mjs` under `contract engine render host worlds adapters overlays compat tools` with `node --test` (no browser). Prints the files it ran. It does not rewrite the plugin indexes; a test fails when a committed index is out of date. `npm test -- adapters/switchboard tools/test/mod-layers.test.mjs` runs only those folders and files. |
 | `npm test -- tools` | Runs only the tests of these tools. |
-| `npm run check` | The local gate, in order, stopping at the first failure: syntax (`node --check` on every `.js` and `.mjs`), the boundary lint, the types step, then `npm test`. |
+| `npm run check` | The local gate, in order, stopping at the first failure: the committed plugin indexes are up to date (else: run `npm run plugins`), syntax (`node --check` on every `.js` and `.mjs`), the boundary lint, the types step, then `npm test`. |
 | `npm run test:compat` | Runs `compat/`: the package stays backward compatible with Agentville at `6e6919c` (see `compat/README.md`). |
 | `npm run lint:boundary` | The boundary lint on this package (below). |
-| `node tools/mod-lint.mjs --host <dir>` | Lints a host app's own worlds in `<dir>/mods/<id>/` with the mod rules M1-M7. `#agentville/mod` is this package's public barrel. Agentville runs it from `node_modules/@matthxie/switchboard-city`. |
+| `node tools/mod-lint.mjs --host <dir>` | Lints a host app's own worlds in `<dir>/mods/<id>/` with the mod rules M1-M7. `#agentville/mod` is this package's public barrel; a relative import of the host's deprecated stub `<dir>/web/src/engine/mod/public.js` (exactly that file) counts as `#agentville/mod`. Agentville runs `node node_modules/@matthxie/switchboard-city/tools/mod-lint.mjs --host .`. |
 | `npm run render -- <snapshot.json> <out.png> [options]` | Renders a snapshot to a PNG with headless Chromium (below). |
 | `npm run new -- <world\|adapter\|overlay> <id> [--extends <id>] [--skin-only]` | Makes a plugin from its kind's template (`docs/plugins.md`). |
 | `npm run plugin -- check <kind> <id\|all>` | A plugin's validator, the boundary lint of its folder and its own tests. `npm run plugin -- list [kind]` lists the plugins. |
@@ -19,7 +19,7 @@ Chromium for the render), `pngjs` and `pixelmatch` (the visual goldens).
 | `npm run skin -- <world-id> [options]`, `npm run gallery`, `npm run new-adapter -- <id>` | Presets: `preview world <id>`, `preview gallery`, `new adapter <id>`. |
 | `npm run test:visual` | Renders a fixed set of scenes and compares them with the goldens (below). |
 | `npm run goldens:update` | Renders the scenes again and rewrites the goldens of this platform. |
-| `npm run plugins` | Regenerates `worlds/index.js`, `adapters/index.js` and `overlays/index.js` (`tools/plugins-index.mjs`). They are generated and gitignored; `npm test`, `npm run check` and `npm run render` do it for you. |
+| `npm run plugins` | Regenerates `worlds/index.js`, `adapters/index.js` and `overlays/index.js` (`tools/plugins-index.mjs`). They are generated and committed, so a host that installs the package with scripts off still has them. `npm run new`, `npm run render` and `npm run preview` rewrite them; `npm run check` and `npm test` only check that the committed files are up to date. |
 | `node tools/mod.mjs new <id>` | Alias of `npm run new -- world <id>`: copies `worlds/_template` to `worlds/<id>` (id like `acme.autumn`, never `agentville.*`). |
 | `npm run mod new <id> --skin-only --extends <world>` | A skin-only world in `worlds/<id>`: `index.js` (`extends`, the parent's `features`, `skin`) and `skin.js`. The parent must have a skin. See `docs/skins.md`. |
 | `node tools/mod.mjs check <id\|all\|_template>` | Alias of `npm run plugin -- check world`: boundary check, registry lint, a determinism run on every fixture, and the world's tests. |
@@ -42,15 +42,19 @@ Mod rules, the same as Agentville's. They judge `worlds/<id>/` and a host's `mod
 | M2 | No package, `node:` or URL specifier, and no `import()` with a non-literal argument. |
 | M3 | No import from another mod's folder. |
 | M4 | The folder name equals `mod.id`, the id is reverse-DNS, and the `agentville.` prefix is for first-party worlds. Folders starting with `_` are exempt. |
-| M5 | No `Math.random`, `Date.now`, `performance.now` or `new Date(`. |
+| M5 | No `Math.random`, `Date.now`, `performance.now`, `new Date(`, a bare `Date()` call or `crypto` (`randomUUID`, `getRandomValues`). |
 | M6 | Only first-party worlds may declare `ambient`. |
 | M7 | No `fetch`, `XMLHttpRequest`, `WebSocket`, `localStorage`, `sessionStorage`, `indexedDB`, `document`, `window` or `navigator`. |
+
+M5 and M7 match a name used bare or as a property of `globalThis`, `self` or `window` (`globalThis.fetch`,
+`self.crypto`), not a property of another object (`opts.fetch`) or an object key.
 
 `GRANDFATHERED` (in `mod-lint.mjs`) is the list of named files a first-party world may still import from outside its
 folder. It is empty: `city-plan.js` and `styles-pool.js` moved into `worlds/agentville.fantasy/classic/`. The mechanism stays.
 
 Which plugin folder gets which rules comes from the kind table (`tools/kinds.mjs`, field `lint`): M1-M7 for worlds,
-L3 for adapters and overlays. `lintPlugin(folder, id)` lints one plugin folder (`npm run plugin -- check` uses it).
+L3, M5 and M7 for adapters and overlays (`lint.pure`). `engine/**` gets M7: the engine is pure, with no DOM, storage or network (it
+may read its own clock). `lintPlugin(folder, id)` lints one plugin folder (`npm run plugin -- check` uses it).
 
 Package rules. The layers are `contract <- engine <- render <- host`, each one importing only the ones to its left.
 
@@ -114,6 +118,9 @@ pixel by pixel (pixelmatch, threshold 0.1) with `tools/visual/goldens/<platform>
 render is deterministic here (two renders, same bytes). A mismatch fails with the image name and the pixel count, and writes
 the render and a diff to `test-results/visual/{actual,diff}/`. `npm run test:visual -- busy` runs the scenes whose name
 contains `busy`. After a wanted change, run `npm run goldens:update` and commit the PNGs.
+
+The goldens and the package's own tests (`test/` folders, `compat/*.test.mjs`) are not in the npm tarball (`.npmignore`); the
+plugin templates keep their test. `compat/packed-install.test.mjs` checks that every path Agentville uses stays in it.
 
 **Goldens are per platform.** Chromium can draw a few pixels differently on macOS and on Linux, so the folders are
 `goldens/darwin/` and `goldens/linux/`, and a run compares only with its own platform. The committed set is `darwin`.

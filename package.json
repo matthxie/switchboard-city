@@ -33,8 +33,6 @@
   },
   "scripts": {
     "plugins": "node tools/plugins-index.mjs",
-    "prepare": "node tools/plugins-index.mjs",
-    "pretest": "node tools/plugins-index.mjs",
     "test": "node tools/run-tests.mjs",
     "test:compat": "node tools/run-tests.mjs compat",
     "test:visual": "node tools/visual/run.mjs",

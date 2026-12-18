@@ -12,7 +12,7 @@ other's public entry files, that layers depend one way, and that plugins never i
 ## Plugins
 
 Worlds, adapters and overlays are plugins: a folder under `worlds/`, `adapters/` or `overlays/`, owned by its author.
-The plugin indexes are generated and gitignored, so two people adding plugins never conflict. Start with
+The plugin indexes (`worlds/index.js`, `adapters/index.js`, `overlays/index.js`) are generated and committed. Commit the index that `npm run new` rewrites with your plugin. If two plugin PRs conflict on an index, do not merge it by hand: run `npm run plugins` and commit the result. Start with
 `npm run new -- <kind> <id>` and follow [docs/plugins.md](docs/plugins.md). A plugin PR touches only its folder and
 adds one line to `.github/CODEOWNERS`:
 

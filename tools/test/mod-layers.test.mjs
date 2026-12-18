@@ -160,6 +160,28 @@ test('--host lints <dir>/mods/<id>/ with the M rules and the package barrel', ()
   } finally { fs.rmSync(host, { recursive: true, force: true }); }
 });
 
+test("--host accepts the host's deprecated stub web/src/engine/mod/public.js, and only that file", () => {
+  const host = fs.mkdtempSync(path.join(os.tmpdir(), 'hostmods-stub-'));
+  const w = (f, body) => { fs.mkdirSync(path.dirname(path.join(host, f)), { recursive: true }); fs.writeFileSync(path.join(host, f), body); };
+  const idx = (id, extra) => `${extra}\nexport default { id: '${id}', name: 'x', version: '1.0.0', apiVersion: 1 };\n`;
+  try {
+    w('web/src/engine/mod/public.js', "export * from '@matthxie/switchboard-city/mod';\n");
+    w('web/src/engine/mod/registry.js', 'export const r = 1;\n');
+    w('web/src/engine/index.js', 'export const e = 1;\n');
+    w('mods/acme.stub/index.js', idx('acme.stub', "import { hash } from '../../web/src/engine/mod/public.js';\nimport { API_VERSION } from '../../web/src/engine/mod/public';"));
+    w('mods/acme.near/index.js', idx('acme.near', "import { r } from '../../web/src/engine/mod/registry.js';\nimport { e } from '../../web/src/engine/index.js';"));
+    const r = checkHostMods(host);
+    const by = id => r.errors.filter(e => e.file.startsWith(`mods/${id}/`)).map(e => `${e.rule} ${e.spec}`);
+    assert.deepEqual(by('acme.stub'), []);
+    assert.deepEqual(by('acme.near'), ['M1 ../../web/src/engine/mod/registry.js', 'M1 ../../web/src/engine/index.js']);
+    // Not in --host mode: the package's own worlds get no such path.
+    fs.mkdirSync(path.join(host, 'worlds'));
+    fs.cpSync(path.join(host, 'mods/acme.stub'), path.join(host, 'worlds/acme.stub'), { recursive: true });
+    w('worlds/acme.stub/index.js', idx('acme.stub', "import { hash } from '../../web/src/engine/mod/public.js';"));
+    assert.deepEqual(checkModImports(path.join(host, 'worlds/acme.stub'), { root: host }).errors.map(e => e.rule), ['M1']);
+  } finally { fs.rmSync(host, { recursive: true, force: true }); }
+});
+
 test('a test file inside a mod is skipped, but mod code cannot import it', () => {
   withPkg({ 'worlds/t.world/index.js': "import './test/helper.js';\nexport default { id: 't.world' };", 'worlds/t.world/test/helper.js': "import fs from 'node:fs';", 'worlds/t.world/test/a.test.mjs': "import t from 'node:test';" }, root => {
     assert.deepEqual(checkModImports(path.join(root, 'worlds/t.world'), { root }).errors.map(e => e.rule), ['M1']);
