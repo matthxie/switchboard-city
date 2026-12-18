@@ -99,8 +99,9 @@ export function* islandsSteps(input, paths) {
     let id = `jetty-${hash(`jetty:${s.name}`).toString(36)}`;
     for (let k = 1; used.has(id); k++) id = `jetty-${hash(`jetty:${s.name}:${k}`).toString(36)}`;
     used.add(id);
+    // owner: the jetty berths only this island's PRs; sea: the first row past the island's area (open water to moor in)
     venues[id] = { kind: 'jetty', rect: { x: J.cove.x0, y: J.cove.y0, w: COVE, h: PIER }, anchor: { tx: J.cx, ty: J.foot },
-      data: { cx: J.cx, foot: J.foot, len: PIER } };
+      data: { cx: J.cx, foot: J.foot, len: PIER, sea: J.cove.y1 + 1 }, owner: s.name };
   }
   const bounds = { ox: R.ox, oy: R.oy, w: R.w, h: R.h };
   return {

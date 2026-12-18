@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // npm run check: the whole local gate, in order. Stops at the first step that fails, exit code 1.
-//   0 indexes  the committed plugin indexes equal what tools/plugins-index.mjs writes (it does not rewrite them)
+//   0 indexes  the committed plugin indexes equal what tools/plugins-index.mjs writes (it does not rewrite them), and
+//              every island file (islands/<handle>.json) passes islands/schema.js and has its CODEOWNERS line
 //   1 syntax   node --check on every .js and .mjs file (not node_modules, test-results, .tmp)
 //   2 boundary node tools/mod-lint.mjs (rules M1-M7, E1, L1-L6)
 //   3 types    no TypeScript here, so a plain check of the public entry files (see checkEntries below)
@@ -12,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { lintAll, formatErrors } from './mod-lint.mjs';
 import { staleIndexes } from './plugins-index.mjs';
 import { isMain } from './is-main.mjs';
+import { islandProblems } from './islands.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKIP_DIRS = new Set(['node_modules', 'test-results', '.tmp', '.git']);
@@ -166,10 +168,13 @@ function fail(step, lines) {
 
 export async function main() {
   const t0 = Date.now();
-  console.log('check 0/4 indexes: the committed plugin indexes are up to date');
+  console.log('check 0/4 indexes: the committed plugin indexes are up to date; the island files are valid');
   const stale = indexProblems();
   if (stale.length) return fail('0 (indexes)', stale.join('\n'));
   console.log('  plugin indexes ok');
+  const islands = await islandProblems();
+  if (islands.length) return fail('0 (islands)', islands.map(p => `  ${p}`).join('\n'));
+  console.log('  island files ok');
 
   console.log('check 1/4 syntax: node --check on every .js and .mjs');
   const files = sourceFiles();

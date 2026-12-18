@@ -236,19 +236,27 @@ function squarePlan({ site }) {
 }
 
 // An island's jetty (layout/islands.js, the separate layout): a plank pier off the ring road into the island's cove, a
-// bollard on each corner of its end and a skiff moored beside it. No berths: PRs do not sail from a jetty.
+// bollard on each corner of its end and a skiff moored beside it. Its berths take the island's open PRs as ships, as the
+// harbour does (the jetty `takes` the PRs that name the harbour; the site's owner keeps them to their own island): one
+// along the west side of the pier, then JETTY_ANCHORS at anchor in the open water south of the island, JETTY_BERTHS in
+// all. A PR past them takes no berth (the host counts it).
+export const JETTY_ANCHORS = [3, -3, 6, -6, 9];   // x offsets from the pier's west column, on the first row past the island
+export const JETTY_BERTHS = 1 + JETTY_ANCHORS.length;
 function jettyPlan({ site }) {
   const d = site.data && typeof site.data === 'object' ? site.data : {};
   const cx = Number.isInteger(d.cx) ? d.cx : site.anchor.tx, foot = Number.isInteger(d.foot) ? d.foot : site.anchor.ty;
   const len = Number.isInteger(d.len) ? d.len : site.rect.h, end = foot + len;
+  const sea = Number.isInteger(d.sea) && d.sea > end ? d.sea : end + 1;
   const objects = [
     { id: 'pier', kind: 'venue', model: 'pier', tx: cx, ty: foot + 1, w: PIER_W, h: len, z: 0, walk: 'floor', deck: true, variant: (cx + foot) & 3 },
     { id: 'bol.w', kind: 'prop', model: 'bollard', tx: cx, ty: end, w: 1, h: 1, z: 6, walk: 'floor', variant: 0 },
     { id: 'bol.e', kind: 'prop', model: 'bollard', tx: cx + 1, ty: end, w: 1, h: 1, z: 6, walk: 'floor', variant: 0 },
     { id: 'skiff', kind: 'prop', model: 'skiff', tx: cx + 2, ty: foot + 1, w: 1, h: Math.min(3, len), z: 0, walk: 'floor', variant: 1 },
   ];
-  return { objects, nodes: { foot: { tx: cx, ty: foot }, end: { tx: cx, ty: end } }, berths: [] };
+  const berths = [{ id: 'jw', tx: cx - 1, ty: foot + 1, face: MOOR_FACE },
+    ...JETTY_ANCHORS.map((dx, i) => ({ id: `ja${i}`, tx: cx + dx, ty: sea, face: MOOR_FACE }))];
+  return { objects, nodes: { foot: { tx: cx, ty: foot }, end: { tx: cx, ty: end } }, berths };
 }
 
 export const VENUES = { harbour: { level, plan, assign, shrinkAfterMs: SHRINK_MS }, square: { level: () => 1, plan: squarePlan },
-  jetty: { level: () => 1, plan: jettyPlan } };
+  jetty: { level: () => 1, plan: jettyPlan, takes: ['harbour'] } };

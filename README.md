@@ -92,6 +92,8 @@ Other hosts' worlds: `registerWorlds([mod, ...])` before `createVillage`, same m
 
 - `bucket`: `building` (working), `waiting` (needs a person), `stalled` (an error or a prompt), `resting` (idle).
 - `project.world` (contract 1.1): the world whose skin draws that project's island. The layout stays the page world's.
+- `project.label` (contract 1.3): optional; the text of the project's sign in place of its name (display only: `name`
+  stays the key). The Switchboard adapter sets it from an engineer's island file (`islands/`).
 - `layout` (contract 1.3): optional. `'apart'` gives every project an area of its own, apart from the others (the
   fantasy world draws each as an island with sea between: an archipelago). Absent or `'shared'`: every project round
   one square, as before. Placement is seeded by the project name, and a project never moves when another one comes or
@@ -122,6 +124,7 @@ to `contract/upgrade.js`, so old inputs keep working. Every contract change gets
 | `adapters/<id>/` | `index.js` | `toSnapshot(input, opts) -> SnapshotView`: `agentville`, `switchboard`. |
 | `overlays/<id>/` | `index.js` | drawing hooks: `message-traffic`. |
 | `fixtures/engine/` | | frozen snapshots; the tests' and goldens' inputs. |
+| `islands/` | `schema.js` | one file per engineer (`<handle>.json`: island name, world); `islands/README.md`. |
 | `tools/`, `compat/`, `demo/`, `docs/` | | tooling, compatibility tests, demo page, guides. |
 
 Layers are one-way: `contract <- engine <- render <- host`. Plugins import only `contract/index.js` (adapters,
@@ -137,6 +140,7 @@ overlays) or `#agentville/mod` (worlds). `npm run lint:boundary` enforces it.
 | `npm run test:visual` / `npm run goldens:update` | headless renders against goldens |
 | `npm run render -- <snapshot.json> <out.png>` | render any snapshot to a PNG |
 | `npm run new -- <kind> <id>` | scaffold a world, adapter or overlay |
+| `npm run new -- island <handle> [--github <login>]` | add your island file and its CODEOWNERS line |
 | `npm run plugin -- check <kind> <id\|all>` | validate, lint and test one plugin |
 | `npm run preview -- <kind> <id>` | render fixtures with a plugin beside its base, with a diff |
 | `npm run gallery` | every world and overlay times every fixture (`out/`, gitignored) |

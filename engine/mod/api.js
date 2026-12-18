@@ -95,7 +95,8 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *   paths: the plan ground codes that count as walkable path (mod.rules.layout.paths, else terrain types tagged street/walk)
  *   apart (additive, WorldInput.layout 'apart'): every settlement also has `area: Rect`, the ground it owns (its block
  *   grown with its homes); two areas keep mod.rules.layout.apart.gap tiles apart. The square is then a zero rect.
- * @typedef {{ kind: string, rect: Rect, anchor: { tx: number, ty: number }, data?: object }} VenueSite
+ * @typedef {{ kind: string, rect: Rect, anchor: { tx: number, ty: number }, data?: object, owner?: string }} VenueSite
+ *  owner (additive v1): a project key. The venue then berths only that project's PRs (each project's own venue).
  * @typedef {{
  *   bounds: { ox: number, oy: number, w: number, h: number },   // world grid rect; must contain every block (engine lints + grows it if not)
  *   focus: { ox: number, oy: number, w: number, h: number },    // what a camera fit shows
@@ -132,6 +133,7 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *   assign?: (prIds: string[], berths: object[], prev: Record<string, string>, ctx: ModCtx,
  *             info: Record<string, { model?: string, state?: string }>) => Record<string, string>,
  *   shrinkAfterMs?: number,
+ *   takes?: string[],
  * }} VenueDef
  *  mod.venues: Record<kind, VenueDef> (functions allowed: trusted, in-process). assign defaults to stable first-free.
  *  plan is memoised on kind + level + site; objects outside site.rect, and nodes/berths outside the world, are dropped
@@ -141,7 +143,10 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *     (ctx.time.now; the engine keeps the low-since time in persisted.venues[siteId].low). Higher levels are taken at once.
  *   - a plan object `deck: true` (walk 'floor' only): its footprint becomes walkable ground (LAYOUT_GROUND.VENUE where the
  *     ground is empty, ROAD.PATH where there is no road), so actors and the road graph reach a pier over water.
- *   - assign's 5th argument: prId -> { model?, state? } (the PrSpec model and the PR state), e.g. to berth by size. world.venues[siteId] = { id, kind, tx, ty, rect, level, nodes, berths }; resolvePlace('venue:<siteId>')
+ *   - assign's 5th argument: prId -> { model?, state? } (the PrSpec model and the PR state), e.g. to berth by size.
+ *   - takes: other venue kinds whose PRs this kind also berths (a PrSpec naming one of them may take a berth here), e.g. a
+ *     layout that has a small venue of its own instead of the big one the PRs name.
+ *  world.venues[siteId] = { id, kind, tx, ty, rect, level, nodes, berths, owner? }; resolvePlace('venue:<siteId>')
  *  goes to (tx, ty), the site anchor.
  *
  * @typedef {{ key?: string, demoKey?: string, also?: string[], import?: string[] }} PersistDecl

@@ -5,7 +5,7 @@
 //   now: number,                 // ms; pinned by ?t= or the fixture
 //   agents: Agent[],             // only the agents the village shows (quiet projects removed; the selected agent's project kept)
 //   byId: Map<string, Agent>,    // every agent the server sent (shown, quiet or hidden), for parent lookups
-//   projects: Project[],         // { name, prs: [{ id, live }], transcriptBytes, agentsEver }
+//   projects: Project[],         // { name, prs: [{ id, live }], transcriptBytes, agentsEver, world? (1.1), label? (1.3) }
 //   quiet: string[],             // hidden quiet project names
 //   dock: { loading: [], sailed: [], total: number, level: number },
 //   hideQuiet: boolean, reduceMotion: boolean, demo: boolean,
@@ -61,9 +61,19 @@ const pickAgent = a => {
   o.prs = (a.prs || []).map(p => ({ ...p, id: String(p.id) }));
   return o;
 };
-const pickProject = p => ({ name: p.name, prs: (p.prs || []).map(r => ({ id: String(r.id), live: !!r.live, ...(typeof r.title === 'string' ? { title: r.title } : {}) })),
-  transcriptBytes: p.transcriptBytes || 0, agentsEver: p.agentsEver || 0, ...(p.style != null ? { style: p.style } : {}),
-  ...(typeof p.world === 'string' ? { world: p.world } : {}) });
+/** contract 1.3 Project.label: its first line, whitespace collapsed, at most LABEL_MAX characters; '' when there is none. */
+const LABEL_MAX = 40;
+function cleanLabel(raw) {
+  if (typeof raw !== 'string') return '';
+  const t = [...raw.split(/[\r\n\u0085\u2028\u2029]/)[0].replace(/\s+/g, ' ').trim()];
+  return t.length > LABEL_MAX ? `${t.slice(0, LABEL_MAX - 1).join('').trimEnd()}\u2026` : t.join('');
+}
+const pickProject = p => {
+  const label = cleanLabel(p.label);
+  return { name: p.name, prs: (p.prs || []).map(r => ({ id: String(r.id), live: !!r.live, ...(typeof r.title === 'string' ? { title: r.title } : {}) })),
+    transcriptBytes: p.transcriptBytes || 0, agentsEver: p.agentsEver || 0, ...(p.style != null ? { style: p.style } : {}),
+    ...(typeof p.world === 'string' ? { world: p.world } : {}), ...(label ? { label } : {}) };   // label: 1.3; no key without one
+};
 
 /**
  * @param {{ agents: object[], byId?: Map, projects?: object[], dock?: object, hideQuiet?: boolean, reduceMotion?: boolean, layout?: string }} src

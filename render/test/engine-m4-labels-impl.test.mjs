@@ -149,3 +149,11 @@ test('[lbl.map-plates-counts] plate html escapes names and renders counts; plain
   layer.render([{ key: 'v:x', cls: 'sign', text: '<b>', left: 1, top: 2, rect: {} }]);
   assert.equal(n.textContent, '<b>'); assert.equal(n.dataset.html, undefined);
 });
+
+test('a village sign shows its label (contract 1.3 Project.label) in place of its name; the key and hover stay on the name', () => {
+  const [c] = labelCands({ zoom: 1, villages: [{ name: 'ana', label: 'Ana Rock', x: 0, y: 0 }], hoverVil: 'ana' });
+  assert.equal(c.text, 'Ana Rock');
+  assert.equal(c.key, 'v:ana');
+  assert.equal(c.pri, 0, 'hovered by its name');
+  assert.equal(labelCands({ zoom: 1, villages: [{ name: 'ben', x: 0, y: 0 }] })[0].text, 'ben');
+});

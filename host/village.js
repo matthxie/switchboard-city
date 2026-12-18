@@ -96,7 +96,10 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {{ w: number, h: number }} viewport
  * @property {number|null} snapshotAt   the snapshot's `now` (ms)
  * @property {string} layout             'shared' or 'apart'
- * @property {{ name: string, tiles: { x: number, y: number, w: number, h: number }, rect: CssRect, accent: string|null }[]} projects
+ * @property {{ name: string, label: string|null, tiles: { x: number, y: number, w: number, h: number }, rect: CssRect,
+ *   accent: string|null, prs: number }[]} projects   label: the sign's text when the snapshot gives one (contract 1.3
+ *   Project.label), else null (the sign shows the name). prs: that project's PRs drawn as ships (they hold a venue berth
+ *   this poll; a merged PR sailing away is not counted), 0 when none
  * @property {{ id: string, name: string, project: string, bucket: string, needsYou: boolean, rect: CssRect|null }[]} agents
  *   rect: the drawn sprite, null when the agent is indoors or off screen
  * @property {{ text: string, cls: string, x: number, y: number }[]} labels
@@ -508,7 +511,8 @@ export function createVillage(host, options = {}) {
     const villages = world.villages.map(v => {
       const pz = v.plaza || { x: v.block.x, y: v.block.y, w: v.block.w };
       const p = css(pz.x + pz.w / 2, pz.y + 1);
-      return { name: v.name, accent: renderer?.accents?.().get(v.name) ?? v.accent, x: p.x, y: p.y, ...(counts ? { counts: counts.get(v.name) } : {}) };
+      const label = labelsOf().get(v.name);
+      return { name: v.name, ...(label ? { label } : {}), accent: renderer?.accents?.().get(v.name) ?? v.accent, x: p.x, y: p.y, ...(counts ? { counts: counts.get(v.name) } : {}) };
     });
     const prs = [];
     // tags on the hulls at zoom 3 (the PR number of the item a token carries), at the top of its sprite: a hull drawn in
@@ -548,6 +552,19 @@ export function createVillage(host, options = {}) {
     const cands = labelCands({ zoom: z, agents, villages, prs, indoorsSel, selected, cursor, hover, hoverVil, alt, bubbles });
     placed = layoutLabels(cands, labelBlockers(agents, z), { w, h, measure });
     labelLayer?.render(placed);
+  }
+
+  // contract 1.3 Project.label by project name, kept per view (the label pass runs every drawn frame)
+  let labelsView = null, labelsMap = new Map();
+  function labelsOf() {
+    if (labelsView !== view) { labelsView = view; labelsMap = new Map((view?.projects ?? []).filter(p => p.label).map(p => [p.name, p.label])); }
+    return labelsMap;
+  }
+  /** PRs that hold a venue berth (drawn as ships) per project name, from this poll's assignment. */
+  function berthedByProject() {
+    const out = new Map();
+    for (const id of Object.keys(berths?.prs ?? {})) { const k = id.slice(0, id.lastIndexOf('#')); out.set(k, (out.get(k) || 0) + 1); }
+    return out;
   }
 
   // parity: aria.summary-label
@@ -715,11 +732,12 @@ export function createVillage(host, options = {}) {
         const id = toServerId(hh.id) ?? hh.id;
         if (!drawn.has(id)) { const [x0, y0, x1, y1] = hh.rect; drawn.set(id, rect(x0, y0, x1 - x0, y1 - y0)); }
       }
+      const labels = labelsOf(), ships = berthedByProject();
       const projects = (world?.villages ?? []).map(v => {
         const b = v.block, pts = [css(b.x, b.y), css(b.x + b.w, b.y), css(b.x, b.y + b.h), css(b.x + b.w, b.y + b.h)];
         const xs = pts.map(p => p.x), ys = pts.map(p => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
-        return { name: v.name, tiles: { x: b.x, y: b.y, w: b.w, h: b.h }, rect: rect(x0, y0, Math.max(...xs) - x0, Math.max(...ys) - y0),
-          accent: renderer?.accents?.().get(v.name) ?? v.accent ?? null };
+        return { name: v.name, label: labels.get(v.name) ?? null, tiles: { x: b.x, y: b.y, w: b.w, h: b.h }, rect: rect(x0, y0, Math.max(...xs) - x0, Math.max(...ys) - y0),
+          accent: renderer?.accents?.().get(v.name) ?? v.accent ?? null, prs: ships.get(v.name) ?? 0 };
       });
       const agents = (view?.agents ?? []).filter(a => !a.hidden).map(a => ({ id: a.id, name: a.name ?? a.id, project: a.project ?? null,
         bucket: a.bucket, needsYou: !!a.needsYou, rect: drawn.get(a.id) ?? null }));

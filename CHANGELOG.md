@@ -34,6 +34,34 @@ unchanged).
 - Host: `village.describe()` returns what the last frame drew as plain JSON (projects with tile and screen bounds,
   agents with `needsYou` and sprite rects, labels, badges, camera, loop state), for hosts and agents that check a
   village without screen capture. Computed only when called. Test: `host/test/village.test.mjs`.
+- Snapshot contract 1.3 (no new minor: 1.3 is unreleased), additive: optional `projects[].label`, the text of a
+  project's sign in place of its name. Display only: `name` stays the key and world hooks never see it (WorldInput is
+  unchanged). The view keeps its first line, whitespace collapsed, at most 40 characters, and has no `label` key without
+  one. Compat: `compat/project-label.test.mjs` (every frozen fixture has the same view and WorldInput; a label changes
+  neither the WorldInput nor the world).
+- Engine (mod API, additive, no `API_VERSION` change): a `VenueSite` may name an `owner` (a project key); that venue then
+  berths only the owner's PRs, and `world.venues[id].owner` carries it. A `VenueDef` may list `takes: [kind]`, other
+  venue kinds whose PRs it also berths. Test: `engine/test/mod-venue.test.mjs`.
+- agentville.fantasy: each island's jetty has 6 berths (one along the pier, five at anchor in the open water south of the
+  island), `takes: ['harbour']`, and its site's `owner` is the island's project. So an open PR that would be a ship at
+  the harbour is a ship at its own island's jetty in the separate layout. The ships are the harbour's ships (moored,
+  bobbing, sailing away when the PR merges); the jetty adds no tug, boats or gulls and nothing to the static layer.
+- Switchboard adapter 0.6.0: `input.islands` (`{ [engineerHandle]: { name?, world? } }`, from the island files): `name`
+  becomes `project.label`, `world` the island's look (`worlds[engineer]` still wins, then `islands[engineer].world`,
+  then `session.world`). `input.prs` (`{ [engineerHandle]: [{ id, title?, state?: 'open'|'merged' }] }`): the first 6
+  open PRs per engineer become `dock.loading` entries (ships at that engineer's jetty), merged ones `dock.sailed` (not
+  drawn). Titles are dropped. A PR that cannot be drawn is skipped with an `onWarning` message. Without `prs` the dock
+  stays empty, as before. Test: `adapters/switchboard/test/islands-prs.test.mjs`.
+- Render and host: a village sign shows its project's `label` when it has one. `village.describe()` gives each project
+  `label` (or null) and `prs`, the number of its PRs drawn as ships (they hold a berth this poll).
+- Island files: `islands/<handle>.json` (`{ v: 1, handle, github?, name?, world?, decor?: [] }`), one per engineer, seeded
+  for don, matt and qin. `islands/schema.js` holds the rules (pure, for apps too: `validateIsland`, `islandsInput`);
+  `npm run check` checks every file and its CODEOWNERS line (`tools/islands.mjs`); `npm run new -- island <handle>
+  [--github <login>]` writes a file and its CODEOWNERS line. `.github/CODEOWNERS`: `/islands/` for the maintainers, then
+  one line per file that adds its engineer. Test: `tools/test/islands.test.mjs`.
+- Visual: new scene `switchboard-islands-ships` (`adapters/switchboard/fixtures/islands/islands-ships.json`: 3 islands
+  with 0, 2 and 5 ships). Darwin goldens rendered; the Linux goldens are copies of them, as for the other island scenes.
+  Every other golden is unchanged.
 
 ## 0.1.3
 

@@ -68,6 +68,8 @@ export function validateSnapshot(src) {
       else if (Array.isArray(p.prs)) objItems(errs, `projects[${i}].prs`, p.prs, '{ id, live }');
       if (isObj(p) && p.world !== undefined && p.world !== null && (typeof p.world !== 'string' || !p.world))
         errs.push(`projects[${i}].world: expected a world id string like 'agentville.dusk', got ${JSON.stringify(p.world)?.slice(0, 40)}. Leave it out to draw this project with the village's world.`);
+      if (isObj(p) && p.label !== undefined && p.label !== null && typeof p.label !== 'string')
+        errs.push(`projects[${i}].label: expected a string (the sign's text), got ${kindOf(p.label)}. Leave it out to show the project name.`);
     });
   }
   if (src.dock !== undefined && src.dock !== null) {

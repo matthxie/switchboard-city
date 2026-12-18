@@ -7,12 +7,13 @@ Chromium for the render), `pngjs` and `pixelmatch` (the visual goldens).
 |---|---|
 | `npm test` | Runs every `*.test.mjs` under `contract engine render host worlds adapters overlays compat tools` with `node --test` (no browser). Prints the files it ran. It does not rewrite the plugin indexes; a test fails when a committed index is out of date. `npm test -- adapters/switchboard tools/test/mod-layers.test.mjs` runs only those folders and files. |
 | `npm test -- tools` | Runs only the tests of these tools. |
-| `npm run check` | The local gate, in order, stopping at the first failure: the committed plugin indexes are up to date (else: run `npm run plugins`), syntax (`node --check` on every `.js` and `.mjs`), the boundary lint, the types step, then `npm test`. |
+| `npm run check` | The local gate, in order, stopping at the first failure: the committed plugin indexes are up to date (else: run `npm run plugins`), every island file (`islands/<handle>.json`) passes `islands/schema.js` and has its CODEOWNERS line (`tools/islands.mjs`), syntax (`node --check` on every `.js` and `.mjs`), the boundary lint, the types step, then `npm test`. |
 | `npm run test:compat` | Runs `compat/`: the package stays backward compatible with Agentville at `6e6919c` (see `compat/README.md`). |
 | `npm run lint:boundary` | The boundary lint on this package (below). |
 | `node tools/mod-lint.mjs --host <dir>` | Lints a host app's own worlds in `<dir>/mods/<id>/` with the mod rules M1-M7. `#agentville/mod` is this package's public barrel; a relative import of the host's deprecated stub `<dir>/web/src/engine/mod/public.js` (exactly that file) counts as `#agentville/mod`. Agentville runs `node node_modules/@matthxie/switchboard-city/tools/mod-lint.mjs --host .`. |
 | `npm run render -- <snapshot.json> <out.png> [options]` | Renders a snapshot to a PNG with headless Chromium (below). |
 | `npm run new -- <world\|adapter\|overlay> <id> [--extends <id>] [--skin-only]` | Makes a plugin from its kind's template (`docs/plugins.md`). |
+| `npm run new -- island <handle> [--github <login>]` | Writes `islands/<handle>.json` (`{ v, handle, github }`) and its line in `.github/CODEOWNERS` (`tools/islands.mjs`; see `islands/README.md`). An island is a file, not a plugin kind. |
 | `npm run plugin -- check <kind> <id\|all>` | A plugin's validator, the boundary lint of its folder and its own tests. `npm run plugin -- list [kind]` lists the plugins. |
 | `npm run preview -- <kind> <id> [--fixtures a,b] [--zoom 0.25\|0.5\|1\|2] [--base <world-id>]` | Renders a plugin on the fixtures beside its base (a world: its `extends` parent, else `agentville.fantasy`; an overlay: the render without it; an adapter: none, it renders its own samples). Writes `out/preview/<kind>/<id>/<fixture>-<zoom>.png`, `.base.png`, `.diff.png`, `.side.png` (base \| plugin \| diff) and `index.html` with the pixel counts. |
 | `npm run preview -- gallery [--zoom 0.5]` | Every world and overlay on every fixture into `out/preview/gallery/index.html`. `out/` is gitignored. |
@@ -113,7 +114,7 @@ Use `openRenderer()` from `tools/render/render.mjs` to render many snapshots wit
 
 `npm run test:visual` renders `busy`, `citydemo`, `harbour-6` (camera on the harbour), `six-styles` and, when
 `adapters/switchboard/fixtures/fake-roster.json` exists, the Switchboard roster (through its adapter in `adapters/index.js`
-unless the file already is a snapshot), and the island scenes `switchboard-islands-1`, `-3`, `-8` and `-join` from
+unless the file already is a snapshot), and the island scenes `switchboard-islands-1`, `-3`, `-8`, `-join` and `-ships` (0, 2 and 5 ships at the jetties) from
 `adapters/switchboard/fixtures/islands/` (the adapter with `islands: true`). Each scene is rendered at 800x520, at a map zoom (0.25) and a town zoom (1), and compared
 pixel by pixel (pixelmatch, threshold 0.1) with `tools/visual/goldens/<platform>/<scene>-<zoom>.png`. First it checks that a
 render is deterministic here (two renders, same bytes). A mismatch fails with the image name and the pixel count, and writes

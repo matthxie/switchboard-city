@@ -271,9 +271,29 @@ test('describe: the drawn scene as plain JSON (projects, agents, labels, badges,
   assert.equal(d.snapshotAt, NOW);
   assert.deepEqual(d.projects.map(p => p.name), ['alpha-service']);
   assert.ok(d.projects[0].tiles.w > 0 && d.projects[0].rect.w > 0);
+  assert.equal(d.projects[0].label, null, 'no label: the sign shows the name');
+  assert.equal(d.projects[0].prs, 0, 'no ships');
   assert.deepEqual(d.agents.map(a => [a.id, a.needsYou]), [['a0', false], ['a1', false], ['n1', true]]);
   assert.equal(d.loop.engine, 'ready');
   assert.equal(d.loop.fps, 8);
+  assert.deepEqual(JSON.parse(JSON.stringify(d)), d, 'serialisable');
+  v.destroy();
+});
+
+test('describe: each project has its label (contract 1.3) and the number of its PRs drawn as ships at its own jetty', () => {
+  const { v, dom } = mount();
+  const crew = (p, n) => agents(n, p).map(a => ({ ...a, id: `${p}-${a.id}` }));
+  v.update(snap({
+    layout: 'apart', agents: [...crew('ana', 2), ...crew('ben', 3), ...crew('cy', 2)],
+    projects: [{ name: 'ana' }, { name: 'ben', label: 'Ben Rock' }, { name: 'cy', label: 'Cy\nsecond line' }],
+    dock: { loading: [7, 8].map(id => ({ id, agentId: 'ben-a0' })).concat([1, 2, 3, 4, 5].map(id => ({ id, agentId: 'cy-a1' }))),
+      sailed: [{ id: 9, agentId: 'cy-a0' }] },
+  }));
+  dom.flush();
+  const d = v.describe();
+  assert.equal(d.layout, 'apart');
+  const by = Object.fromEntries(d.projects.map(p => [p.name, [p.label, p.prs]]));
+  assert.deepEqual(by, { ana: [null, 0], ben: ['Ben Rock', 2], cy: ['Cy', 5] }, 'a merged PR is not a ship');
   assert.deepEqual(JSON.parse(JSON.stringify(d)), d, 'serialisable');
   v.destroy();
 });

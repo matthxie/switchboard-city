@@ -232,3 +232,32 @@ test('P6 venue: assignBerths does not mutate its inputs', { skip: NEEDS_ASSIGN }
   V.assignBerths(v, specs, prev);
   assert.equal(JSON.stringify([v, prev, specs]), snap);
 });
+
+test('venue owner and takes: a site with an owner berths only its project\'s PRs; a kind that takes another berths its PRs', { skip: NEEDS_ASSIGN }, () => {
+  const { mod } = fakeMod();
+  const pad = { level: () => 1, plan: ({ site }) => ({ objects: [], nodes: {}, berths: [0, 1].map(i => ({ id: `p${i}`, tx: site.rect.x + i, ty: site.rect.y, face: 1 })) }), takes: ['spaceport'] };
+  const m = { ...mod, venues: { ...mod.venues, pad } };   // no spaceport site: the PRs that name it go to the pads
+  const sites = { venues: {
+    a: { kind: 'pad', rect: { x: 2, y: 2, w: 4, h: 2 }, anchor: { tx: 2, ty: 2 }, owner: 'beta' },
+    b: { kind: 'pad', rect: { x: 20, y: 2, w: 4, h: 2 }, anchor: { tx: 20, ty: 2 }, owner: 'alpha' },
+  } };
+  const input = mkInput(0);
+  input.prs = [...prs(3), ...prs(1).map(p => ({ ...p, id: 'beta#9', project: 'beta', number: 9 }))];
+  const world = mkWorld(), persisted = {};
+  V.buildVenues(world, sites, input, m, persisted, ctx());
+  assert.equal(world.venues.a.owner, 'beta');
+  assert.equal(world.venues.b.owner, 'alpha');
+  const out = V.venueAssignments(world, input, m, persisted, ctx());
+  assert.deepEqual(out.venues, { a: { 'beta#9': 'p0' }, b: { 'alpha#1': 'p0', 'alpha#2': 'p1' } }, 'alpha#3 has no berth left at its own venue and takes none elsewhere');
+  // without an owner, a venue takes any project's PRs, first venue (by id) first, as before
+  const open = { venues: { a: { ...sites.venues.a, owner: undefined }, b: { ...sites.venues.b, owner: undefined } } };
+  const w2 = mkWorld(), p2 = {};
+  V.buildVenues(w2, open, input, m, p2, ctx());
+  assert.equal('owner' in w2.venues.a, false);
+  assert.deepEqual(V.venueAssignments(w2, input, m, p2, ctx()).venues, { a: { 'alpha#1': 'p0', 'alpha#2': 'p1' }, b: { 'alpha#3': 'p0', 'beta#9': 'p1' } });
+  // a kind without takes ignores PRs that name another kind
+  const { takes, ...plain } = pad;
+  const w3 = mkWorld(), p3 = {}, m3 = { ...mod, venues: { ...mod.venues, pad: plain } };
+  V.buildVenues(w3, sites, input, m3, p3, ctx());
+  assert.deepEqual(V.venueAssignments(w3, input, m3, p3, ctx()).prs, {});
+});

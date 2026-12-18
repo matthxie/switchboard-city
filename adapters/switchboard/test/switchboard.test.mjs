@@ -154,6 +154,6 @@ test('islands: opts.islands asks for the separate layout (snapshot layout apart)
   for (const f of fixturesIn(new URL('../fixtures/islands', import.meta.url))) {
     const view = adapter.toSnapshot(f.data, { now: f.data.now, islands: true });
     assert.equal(view.layout, 'apart', f.name);
-    assert.equal(view.projects.length, Number(f.name.replace('islands-', '').replace('join', '4')), `${f.name}: one project per engineer`);
+    assert.equal(view.projects.length, Number(f.name.replace('islands-', '').replace('join', '4').replace('ships', '3')), `${f.name}: one project per engineer`);
   }
 });

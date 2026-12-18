@@ -40,16 +40,31 @@ duplicate sessions) still throws an `Error`.
 ## Input
 
 ```
-{ sessions: Session[], exchanges?: Exchange[], worlds?: { [engineerHandle]: worldId }, now?: number }
+{ sessions: Session[], exchanges?: Exchange[], worlds?: { [engineerHandle]: worldId },
+  islands?: { [engineerHandle]: { name?: string, world?: string } },
+  prs?: { [engineerHandle]: Array<{ id: number|string, title?: string, state?: 'open'|'merged' }> }, now?: number }
 Session  = { engineerHandle, handle, repo, branch, status, summary, lastHeartbeat, runtime, model, world? }
            status: 'working' | 'idle' | 'needs_human' | 'sleeping'   (another value draws as idle, with a warning)
            lastHeartbeat: ISO string or ms                         (missing or invalid: 0, with a warning)
 Exchange = { id, from, to, kind? }   a pending message; from and to are session handles
 ```
 
-`worlds` and `session.world` are optional: the id of the world whose skin draws that engineer's island (for example
-`agentville.dusk`). Only the look changes; the layout stays the village's world. `worlds[engineer]` wins over
-`session.world`; of an engineer's sessions, the first that names a world counts. An id the village does not know draws
+`islands` comes from the island files (`islands/<handle>.json`, see `islands/README.md`; `islandsInput(files)` in
+`islands/schema.js` builds it). `name` is the text of that engineer's sign in place of the handle (contract 1.3
+`project.label`; the project name stays the handle, the stable key). `world` is the island's look, like `worlds`.
+
+`prs` holds each engineer's open and recently merged pull requests. An open PR is a ship moored at that engineer's
+jetty (with `islands: true`; on the shared island, at the shared harbour). The first 6 open PRs per engineer, in the
+order given, are drawn (`MAX_SHIPS`, the jetty's berths); the others are not drawn, so show the full count from your
+own data. A merged PR is not drawn: a ship that was open when the last snapshot came sails away. `id` is the PR number
+(a positive integer or a string of digits). `title` is accepted and never passed on: no free text reaches the village,
+and the village shows only the PR number, on the hull, at zoom 3. A PR with a bad `id`, an unknown `state`, or an
+engineer with no session is skipped with a warning (`opts.onWarning`).
+
+`worlds`, `islands[engineer].world` and `session.world` are optional: the id of the world whose skin draws that
+engineer's island (for example `agentville.dusk`). Only the look changes; the layout stays the village's world.
+`worlds[engineer]` wins, then `islands[engineer].world`, then `session.world` (of an engineer's sessions, the first
+that names a world counts). An id the village does not know draws
 with the village's own skin (contract 1.1 `project.world`, `docs/skins.md`).
 
 If two engineers have a session with the same handle, write the end as `<engineerHandle>:<handle>`. A bare handle that matches two sessions is an error. An end that matches no session is dropped.
@@ -66,16 +81,20 @@ If two engineers have a session with the same handle, write the end as `<enginee
 | sleeping | bucket `resting`, `live: false`. Draws the same as idle: `live: false` changes the look only of an agent marked important, and the adapter marks none |
 | pending exchange to a session | the same "needs you" marker on that session |
 | lastHeartbeat | `lastActivityAt` in ms |
-| dock | `null` (empty) |
-| projects | one per engineer, `prs: []` |
-| `worlds[engineer]` or `session.world` | `project.world` (that island's skin) |
+| dock | `null` (empty) without `prs` |
+| `prs[engineer]`, `state: 'open'` (or none) | `dock.loading` entry `{ id: <number>, agentId: <engineer's first session> }`: a ship at that engineer's jetty (the fantasy world: the jetty `takes` the PRs that name its harbour, and the jetty site's `owner` keeps them to their own island). At most 6 per engineer. A ship is a cutter (no size is sent) with a cream pennant |
+| `prs[engineer]`, `state: 'merged'` | `dock.sailed` entry (at most 6): not drawn; a ship that was open sails away |
+| `prs[...].title` | dropped |
+| projects | one per engineer, `prs: []` (PRs are ships, never building sites in the town) |
+| `islands[engineer].name` | `project.label` (contract 1.3): the sign shows it in place of the handle |
+| `worlds[engineer]`, else `islands[engineer].world`, else `session.world` | `project.world` (that island's skin) |
 | `opts.islands: true` | snapshot `layout: 'apart'` (contract 1.3): an island per engineer, sea between, a jetty each |
 
 The "needs you" marker is `needsYou: true` (contract 1.2) with `prompt: 'question'` and `severity: 'attention'`. `needsYou` gives the sprite its own badge, a question mark on magenta, unlike the blue wait badge of plain waiting (`render/overlay/badges.js`, `badgeKind`). The `prompt` field is what the engine reads as "needs" for the villager (`engine/mod/input.js:163`; `badgeKind` uses the same field for stalled agents). `severity: 'attention'` is the contract's value for it (`contract/types.js:20`).
 
 ## Privacy
 
-`summary`, `repo`, `branch`, `runtime` and `model` are dropped. Summary text can hold conversation text, so no free text reaches the village. The only text shown is the session handle and the engineer handle.
+`summary`, `repo`, `branch`, `runtime`, `model` and PR titles are dropped. Summary text can hold conversation text, so no free text reaches the village. The only text shown is the session handle, the engineer handle (or the island name from the engineer's own island file) and, at zoom 3, PR numbers.
 
 ## Test
 
@@ -83,3 +102,5 @@ The "needs you" marker is `needsYou: true` (contract 1.2) with `prompt: 'questio
 
 The fake roster is `fixtures/fake-roster.json` (invented handles only). `fixtures/islands/islands-{1,3,8,join}.json`
 are rosters of 1, 3 and 8 engineers, and the 3 plus one more, for the island scenes of `npm run test:visual`.
+`fixtures/islands/islands-ships.json` is the 3-engineer roster with island names and 0, 2 and 5 open PRs (and one merged),
+for the scene `switchboard-islands-ships`. `test/islands-prs.test.mjs` tests islands and prs.

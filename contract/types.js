@@ -52,6 +52,9 @@
  * @property {string} [world]  contract 1.1: the id of the world whose skin draws this project (e.g. 'agentville.dusk').
  *   Looks only: the layout stays the village's world. An unknown id, or a world whose skin does not fit the village's
  *   world, draws with the village's own skin.
+ * @property {string} [label]  contract 1.3: the text of the project's sign, in place of its name (e.g. an island's own
+ *   name). Display only: `name` stays the key. The view keeps its first line, whitespace collapsed, at most 40
+ *   characters; an empty label is dropped.
  */
 
 /**
