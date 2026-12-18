@@ -96,6 +96,9 @@ const PIER_BERTH = /^p\d/;
  *  its berth on a pier (a brig, which venues.js assign gave the berth inside this one too), whose bow sits at the berth's
  *  sea end and whose stern lies over the inner berth. */
 export function mooring(b) {
+  // a berth facing along x (engine facing 0 or 2, e.g. a quay bay on an east or west edge) runs SHIP_LEN tiles along x
+  const f = b?.berthFace ?? b?.face;
+  if (f === 0 || f === 2) return { x: b.tx + SHIP_LEN / 2, y: b.ty + 0.5 };
   const len = HULL_TILES[b?.model] ?? 0;
   const y = len > SHIP_LEN && PIER_BERTH.test(String(b?.berth ?? '')) ? b.ty + SHIP_LEN - len / 2 : b.ty + SHIP_LEN / 2;
   return { x: b.tx + 0.5, y };
