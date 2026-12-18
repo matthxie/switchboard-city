@@ -20,7 +20,10 @@ village.update(view);
 - `showHidden`: show agents the server marks `hidden`.
 - `hideQuiet`: leave out projects that are quiet for a day. The selected agent's project always stays.
 - `reduceMotion`: no walking or animation.
-- `selected`: the selected agent id.
+- `selected`: the selected agent id. With `hideQuiet`, the selected agent's project is kept only in a view built with
+  that id. The village cannot rebuild a `SnapshotView` itself, so when the selection changes to an agent the last view
+  left out, build the view again with the new `selected` and call `village.update(view)` before
+  `village.setSelected(id)`. Agentville's `web/src/village-engine.js` does this in its `setSelected`.
 - `now`: the clock for the quiet check, in ms. Default: the host clock.
 
 Agentville itself keeps its app state mapping (`S`, DOM ids, the `va:dock` event, Settings) in its own

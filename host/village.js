@@ -66,7 +66,10 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  *
  * @typedef {object} Village   what createVillage returns
  * @property {(snapshot?: import('../contract/types.js').SnapshotSource | import('../contract/types.js').SnapshotView) => void} update
- *   a new snapshot (a source is validated and throws SnapshotError); no argument: rebuild from the last one
+ *   a new snapshot (a source is validated and throws SnapshotError); no argument: rebuild from the last one.
+ *   With a SnapshotSource, setSelected(id) rebuilds by itself when the agent's project was hidden as quiet. With a built
+ *   SnapshotView it cannot: the host builds the view again with `selected: id` and calls update(view) before
+ *   setSelected(id) (adapters/agentville/README.md).
  * @property {(id: string|null, opts?: { pan?: boolean }) => void} setSelected
  * @property {(on?: boolean) => void} setActive   start (true, default) or stop (false) the draw loop
  * @property {() => void} refit
