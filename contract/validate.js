@@ -13,6 +13,15 @@ export class SnapshotError extends Error {
 
 const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const isNum = x => typeof x === 'number' && Number.isFinite(x);
+const kindOf = x => (x === null ? 'null' : Array.isArray(x) ? 'an array' : typeof x);
+// Each element of a list must be an object: makeView reads fields of every element.
+const objItems = (errs, path, list, shape) => list.forEach((x, i) => { if (!isObj(x)) errs.push(`${path}[${i}]: expected an object like ${shape}, got ${kindOf(x)}. Remove the entry or send an object.`); });
+// agents[] and everyone[] elements share this: prs must be an array of { id } objects.
+const prsOf = (errs, p, prs) => {
+  if (prs === undefined || prs === null) return;
+  if (!Array.isArray(prs)) errs.push(`${p}.prs: expected an array of { id }, got ${typeof prs}.`);
+  else objItems(errs, `${p}.prs`, prs, '{ id }');
+};
 const optType = (errs, path, v, type, fix) => { if (v !== undefined && v !== null && typeof v !== type) errs.push(`${path}: expected a ${type}, got ${typeof v}. ${fix}`); };
 
 /**
@@ -37,16 +46,23 @@ export function validateSnapshot(src) {
       optType(errs, `${p}.name`, a.name, 'string', 'Use the label text.');
       optType(errs, `${p}.project`, a.project, 'string', 'Use the project (island) name.');
       optType(errs, `${p}.bucket`, a.bucket, 'string', 'Use building, waiting, stalled or resting.');
-      if (a.prs !== undefined && a.prs !== null && !Array.isArray(a.prs)) errs.push(`${p}.prs: expected an array of { id }, got ${typeof a.prs}.`);
+      prsOf(errs, p, a.prs);
       for (const k of ['since', 'lastActivityAt']) if (a[k] !== undefined && a[k] !== null && !isNum(a[k])) errs.push(`${p}.${k}: expected ms as a number, got ${JSON.stringify(a[k])}.`);
     });
   }
-  if (src.everyone !== undefined && src.everyone !== null && !Array.isArray(src.everyone)) errs.push(`everyone: expected an array of agents, got ${typeof src.everyone}.`);
+  if (src.everyone !== undefined && src.everyone !== null) {
+    if (!Array.isArray(src.everyone)) errs.push(`everyone: expected an array of agents, got ${typeof src.everyone}.`);
+    else src.everyone.forEach((a, i) => {
+      if (!isObj(a)) errs.push(`everyone[${i}]: expected an agent object like { id }, got ${kindOf(a)}. Remove the entry or send an object.`);
+      else prsOf(errs, `everyone[${i}]`, a.prs);
+    });
+  }
   if (src.projects !== undefined && src.projects !== null) {
     if (!Array.isArray(src.projects)) errs.push(`projects: expected an array of { name }, got ${typeof src.projects}.`);
     else src.projects.forEach((p, i) => {
       if (!isObj(p) || typeof p.name !== 'string') errs.push(`projects[${i}].name: expected a string project name. Every project needs a name.`);
       else if (p.prs !== undefined && p.prs !== null && !Array.isArray(p.prs)) errs.push(`projects[${i}].prs: expected an array of { id, live }, got ${typeof p.prs}.`);
+      else if (Array.isArray(p.prs)) objItems(errs, `projects[${i}].prs`, p.prs, '{ id, live }');
       if (isObj(p) && p.world !== undefined && p.world !== null && (typeof p.world !== 'string' || !p.world))
         errs.push(`projects[${i}].world: expected a world id string like 'agentville.dusk', got ${JSON.stringify(p.world)?.slice(0, 40)}. Leave it out to draw this project with the village's world.`);
     });
