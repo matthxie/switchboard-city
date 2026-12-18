@@ -2,6 +2,14 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.7
+
+Goldens unchanged.
+
+- A standing island that grows too close to a neighbour (within half the gap) now moves the least it can: to the
+  nearest centre that keeps half the gap (`nearestCentre` in `apart.js`). Before, it took a new place round the
+  cluster, which could be on the far side. Islands that keep half the gap still do not move.
+
 ## 0.1.6
 
 The fantasy and Agentville goldens are unchanged; the `switchboard-islands` goldens change on purpose (larger small

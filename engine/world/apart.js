@@ -7,7 +7,7 @@
 //     clamped to `side` (never below the block plus reach[0] on each side), so a settlement's area scales with its homes.
 //   - A settlement keeps its area centre once it has one (persisted.blocks[name].apart). A block that grows or shrinks
 //     stays centred there. It looks again only when the world's gap grew since it was placed (a one-time spread to the
-//     new spacing), or when it grows to within half the gap of another held area.
+//     new spacing), or when it grows to within half the gap of another held area (then it moves the least it can).
 //   - A newcomer looks along RAYS rays from the middle of the areas already taken, at angles and with an extra gap (0..spread tiles) drawn from its
 //     name, and takes the first free centre on each ray (centres snap to `step` tiles); of those it takes the nearest,
 //     after a small jitter drawn from its name. So a cluster grows outward with uneven gaps and offsets (no lattice look),
@@ -96,6 +96,28 @@ export function freeCentre(name, w, h, size, taken, A = APART) {
   return [best.cx, best.cy];
 }
 
+/** The free centre nearest (cx, cy), on the `step` lattice, where a w x h block with this area size keeps `g` tiles
+ *  from every rect in `taken`: for a standing area that grew too close to a neighbour, so it moves as little as it
+ *  can. Ties go to the lower y, then the lower x. */
+export function nearestCentre(cx, cy, w, h, size, taken, g, A = APART) {
+  const S = A.step, fits = (x, y) => { const { area } = areaAt(x, y, w, h, size); return !taken.some(o => near(area, o, g)); };
+  if (fits(cx, cy)) return [cx, cy];
+  let far = 0;
+  for (const o of taken) far = Math.max(far, Math.abs(o.x - cx), Math.abs(o.y - cy), Math.abs(o.x + o.w - cx), Math.abs(o.y + o.h - cy));
+  far += Math.max(size.w, size.h) + g + S;
+  let best = null;
+  for (let r = S; r <= far; r += S) {
+    if (best && r > best.d) break;   // every centre on this ring and past it is farther than the best found
+    for (let dy = -r; dy <= r; dy += S) for (let dx = -r; dx <= r; dx += Math.abs(dy) === r ? S : 2 * r) {   // the ring only
+      const d = Math.hypot(dx, dy);
+      if (best && (d > best.d || (d === best.d && (cy + dy > best.cy || (cy + dy === best.cy && cx + dx >= best.cx))))) continue;
+      if (fits(cx + dx, cy + dy)) best = { cx: cx + dx, cy: cy + dy, d };
+    }
+  }
+  if (!best) throw new Error(`placeApart: no room for a ${w}x${h} block`);
+  return [best.cx, best.cy];
+}
+
 /**
  * placeBlocks for the separate layout (sites.js calls it when the input asks for it). Same bookkeeping as the shared
  * placement (persisted.blocks: rect, accent, tier, cap, crowns, seen, fit, nest; repack is not used here) plus
@@ -115,7 +137,7 @@ export function placeApart(villages, plans, persisted, mod, { now, gap0, reserve
   const placed = new Map();
   const others = self => [...placed.entries()].filter(([n]) => n !== self).map(([, r]) => r)
     .concat(Object.keys(B).filter(n => n !== self && !placed.has(n) && !shown.has(n) && held(n)).map(areaOf).filter(Boolean));
-  const kept = [], move = [], at = new Map();
+  const kept = [], move = [], at = new Map(), nudge = new Map();   // nudge: grown too close, moves the least it can
   for (const pv of villages) {
     const rec = B[pv.name], a = rec?.apart;
     if (!rec || rec.away || !a || !Number.isInteger(a.cx) || !Number.isInteger(a.cy)) { move.push(pv); continue; }
@@ -128,19 +150,21 @@ export function placeApart(villages, plans, persisted, mod, { now, gap0, reserve
   //    gap to another (a one-time spread to the new spacing), or
   //  - it grew (or a neighbour did) until it is closer than KEEP tiles to another. A newcomer keeps the whole gap; a
   //    standing area that grows only has to keep KEEP, so a size change (more homes, a new floor) does not move it.
+  //    When it must move, it takes the nearest centre that keeps KEEP (nearestCentre), not a new place round the cluster.
   // Kept sizes go first, so of two that come too close the grown one moves.
   const KEEP = Math.max(1, Math.ceil(A.gap / 2));
   kept.sort((a, b) => Number(b.same) - Number(a.same) || byName(a.pv, b.pv));
   for (const k of kept) {
     const near_ = others(k.pv.name);
     if (k.spread && k.was && near_.some(o => near(k.was, o, A.gap))) { move.push(k.pv); continue; }
-    if (near_.some(o => near(k.area, o, KEEP))) { move.push(k.pv); continue; }
+    if (near_.some(o => near(k.area, o, KEEP))) { nudge.set(k.pv.name, [k.cx, k.cy]); move.push(k.pv); continue; }
     placed.set(k.pv.name, k.area); at.set(k.pv.name, [k.cx, k.cy, k.s]);
   }
   move.sort((a, b) => (B[a.name]?.apart ? 0 : 1) - (B[b.name]?.apart ? 0 : 1) || byName(a, b));
   for (const pv of move) {
     const p = plans.get(pv.name), s = sizeOf(pv);
-    const [cx, cy] = freeCentre(pv.name, p.w, p.h, s, others(pv.name), A);
+    const [cx, cy] = nudge.has(pv.name) ? nearestCentre(...nudge.get(pv.name), p.w, p.h, s, others(pv.name), KEEP, A)
+      : freeCentre(pv.name, p.w, p.h, s, others(pv.name), A);
     placed.set(pv.name, areaAt(cx, cy, p.w, p.h, s).area); at.set(pv.name, [cx, cy, s]);
   }
   // records, accents and the per-village site

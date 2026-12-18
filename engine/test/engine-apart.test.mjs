@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { toSnapshotView } from '../../contract/index.js';
 import { toWorldInput, resolveMod } from '../index.js';
 import { buildWorld } from '../world/build.js';
-import { APART, apartOf, areaSize, areaAt, freeCentre } from '../world/apart.js';
+import { APART, apartOf, areaSize, areaAt, freeCentre, nearestCentre } from '../world/apart.js';
 import { ISLET_SEA } from '../../worlds/agentville.fantasy/layout/islands.js';
 import { near } from '../mod/kit/layout.js';
 
@@ -272,4 +272,20 @@ test('apart: islands saved before the floor keep their centres when they grow to
   build([['ana', 1], ['ben', 2], ['cal', 1]], P, { mod: noFloor });
   const w = build([['ana', 1], ['ben', 2], ['cal', 1]], P);
   for (const v of w.villages) for (const o of w.villages) if (o !== v) assert.ok(!near(v.area, o.area, Math.ceil(apartOf(FANTASY).gap / 2)), `${v.name}-${o.name} keep sea`);
+});
+
+test('apart: a grown area that must move takes the nearest free centre, not a new place round the cluster', () => {
+  const noFloor = { ...FANTASY, rules: { ...FANTASY.rules, layout: { ...FANTASY.rules.layout, apart: { ...FANTASY.rules.layout.apart, minLots: 0 } } } };
+  const spec = [['ana', 1], ['ben', 2], ['cal', 1]], P = { seed: 1, blocks: {}, lots: {} };
+  const c = w => Object.fromEntries(w.villages.map(v => [v.name, [v.area.x + (v.area.w >> 1), v.area.y + (v.area.h >> 1)]]));
+  const before = c(build(spec, P, { mod: noFloor })), after = c(build(spec, P));
+  const moved = Object.keys(after).filter(n => after[n].join() !== before[n].join());
+  assert.ok(moved.length >= 1, 'this store crowds one island');
+  for (const n of moved) {
+    const d = Math.hypot(after[n][0] - before[n][0], after[n][1] - before[n][1]);
+    assert.ok(d <= 20, `${n} moved ${d.toFixed(1)} tiles (about its growth, not to the far side of the cluster)`);
+  }
+  assert.deepEqual(nearestCentre(0, 0, 4, 4, { w: 8, h: 8 }, [], 3), [0, 0]);
+  const [x, y] = nearestCentre(0, 0, 4, 4, { w: 8, h: 8 }, [{ x: -4, y: -4, w: 8, h: 8 }], 3);
+  assert.ok(Math.max(Math.abs(x), Math.abs(y)) <= 12 && (Math.abs(x) >= 11 || Math.abs(y) >= 11), `${x},${y}`);
 });
