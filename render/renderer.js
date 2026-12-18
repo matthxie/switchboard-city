@@ -593,9 +593,45 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   }
   const SEA = () => mod?.skin?.sea ?? mod?.sea?.color ?? mod?.terrain?.sea?.color ?? '#2b6f9c';
 
+  // ---- zoom gestures: the last frame, scaled
+  // While the host's camera is in a wheel or pinch zoom (frame.gesture), a frame draws the last settled frame (held as a
+  // layer: holdFrame) scaled from its camera to the gesture's, and nothing else: no ground, sprite, tile or atlas page is
+  // made or drawn for the in-between zooms. The first frame after the gesture settles draws (and keeps) the view as usual.
+  let lastDrawn = null, held = null;   // the camera and canvas of the last frame drawn; the held one
+  const builds = { full: 0, keep: 0, map: 0, gesture: 0 };   // frames by how they drew the static world (stats)
+  /** Keep what the canvas shows now (the last frame) for a zoom gesture's frames. The host calls it before it clears the
+   *  canvas for the first gesture frame. False when there is nothing to hold. */
+  function holdFrame() {
+    if (held) return true;
+    if (!lastDrawn || !g.saveLayer || !g.drawLayer || !g.saveLayer('held')) return false;
+    held = lastDrawn;
+    return true;
+  }
+  function dropHeld() { if (held) { g.dropLayer?.('held'); held = null; } }
+  function drawHeld(frame) {
+    const { cam, view } = frame, { cssW, cssH, dpr } = view;
+    if (!held || held.seq !== worldSeq || held.cssW !== cssW || held.cssH !== cssH || held.dpr !== dpr) return null;
+    const c = toScreen(cam.x, cam.y), k = cam.z / held.z, W = cssW * dpr / 2, H = cssH * dpr / 2;
+    g.begin(dpr, cam);
+    g.clear(SEA());
+    const ok = g.drawLayer('held', [k, W * (1 - k) + (held.sx - c.sx) * cam.z * dpr, H * (1 - k) + (held.sy - c.sy) * cam.z * dpr]);
+    g.end();
+    if (!ok) return null;
+    builds.gesture++; lastWay = 'gesture';
+    return [];
+  }
+
   // ---- draw
   function draw(frame) {
     if (!world) return [];
+    if (frame.gesture && held) { const h = drawHeld(frame); if (h) return h; }
+    dropHeld();
+    const hits = drawView(frame);
+    const { cam, view } = frame, c = toScreen(cam.x, cam.y);
+    lastDrawn = { z: cam.z, sx: c.sx, sy: c.sy, cssW: view.cssW, cssH: view.cssH, dpr: view.dpr, seq: worldSeq };
+    return hits;
+  }
+  function drawView(frame) {
     const { cam, view } = frame, { cssW, cssH, dpr } = view, z = cam.z;
     frameStill = !!frame.still;
     dark = (frame.night ?? 0) > 0.5;
@@ -738,6 +774,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       hits = mergeHits(stat.hits, D.buildHits(items, toCss, { index: stat.index }));
     }
     if (debug) draws.frames++;
+    if (way === 'full' || way === 'keep') builds[way]++;
     const drawnSlices = stat.list;   // the slices drawn this frame (all of the view's), for the x-ray
     lastWay = way;
     lap('world');
@@ -1086,7 +1123,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       groundPending = pending + gp;
       // keep the layer only once every tile is fresh (a stand-in must not stick)
       mapKey = keepOn && !groundPending && g.saveLayer?.() ? key : null;
-      lastWay = 'map';
+      lastWay = 'map'; builds.map++;
     }
     // every actor from the actor atlas at the device scale. A page that fills up starts over: then the slots found
     // before it did are gone, and the frame's slots are all found again on the fresh page before any is drawn
@@ -1248,7 +1285,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
 
   /** Sprite streaming state (captures wait for pending = 0): chunks' placeholder objects and the cache queue. */
   function stats() {
-    return { pending: visPending, way: lastWay, phase: { ...phase }, prefetch: pre ? { done: pre.done, full: pre.full, chunks: pre.todo?.length ?? null, at: pre.i } : null, artReady, artFailed, actorArt: actorArt?.ready ?? null, actorLooks: actorArt?.stats?.().looks ?? null, actorDoll: actorArt?.stats?.().doll ?? null, effects: effects?.stats?.() ?? null, rasterN, failed: failedN,
+    return { pending: visPending, way: lastWay, builds: { ...builds }, held: !!held, phase: { ...phase }, prefetch: pre ? { done: pre.done, full: pre.full, chunks: pre.todo?.length ?? null, at: pre.i } : null, artReady, artFailed, actorArt: actorArt?.ready ?? null, actorLooks: actorArt?.stats?.().looks ?? null, actorDoll: actorArt?.stats?.().doll ?? null, effects: effects?.stats?.() ?? null, rasterN, failed: failedN,
       rasterMs: Math.round(rasterMs), groundPending, mapTiles: mapTiles?.stats?.() ?? null, actorAtlas: atlas?.stats?.() ?? null, mapStore: tileStore?.stats?.() ?? null, mapBake: Object.fromEntries(Object.entries(mb).map(([k, v]) => [k, Math.round(v)])), ...(debug ? { draws: { ...draws } } : {}), keys: keys.size, failedKeys: failedKeys.slice(), sprites: { failed: failedN, failedKeys: failedKeys.slice() }, ...(cache.stats?.() || {}) };
   }
   /** Debug: false always takes the full draw (no kept layers), true (default) keeps the still view. */
@@ -1261,7 +1298,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
    * calls it (village.release) when its view has been hidden a while.
    */
   function release() {
-    g.dropLayers?.();
+    g.dropLayers?.(); held = null; lastDrawn = null;
     layerKey = null; mapKey = null; stat = null; lastCamKey = null; lastMap = null; pre = null; lastTown = null;
     sliceCache.clear();
     for (const c of chunks.values()) { c.built = false; c.list = []; c.pending = new Map(); }
@@ -1399,5 +1436,5 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     if (!more && v.groundDone) v.done = true;
     return { built, baked, more };
   }
-  return { setWorld, draw, stats, setKeep, setAtlas, release, memory: M, rasterIdle, prefetchIdle, wantsPrefetch, entryOf, noteSeen: ids => actorArt?.noteSeen?.(ids), accents: () => accents };
+  return { setWorld, draw, holdFrame, stats, setKeep, setAtlas, release, memory: M, rasterIdle, prefetchIdle, wantsPrefetch, entryOf, noteSeen: ids => actorArt?.noteSeen?.(ids), accents: () => accents };
 }
