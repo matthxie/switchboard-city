@@ -74,7 +74,7 @@ export async function checkPlugin(kindName, id, { root = ROOT, tests = true } = 
   report.lines.push(...v.lines);
   for (const e of lintPlugin(kind.folder, id, root).errors) report.problems.push(`boundary ${e.rule}: ${e.file}${e.spec ? ` (${e.spec})` : ''}${e.fix ? `: ${e.fix}` : ''}`);
   if (tests) {
-    const t = runTests([`${rel}/${kind.tests}`], { root, quiet: true, regenerate: false });
+    const t = runTests([`${rel}/${kind.tests}`], { root, quiet: true });
     report.tests = t;
     if (t.status !== 0 && t.files.length) report.problems.push(`tests failed: ${t.summary || 'see node --test ' + t.files.join(' ')}`);
   }

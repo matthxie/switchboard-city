@@ -33,7 +33,7 @@ export function pickFrame(snapshot, frame = 0) {
 export const readJson = file => JSON.parse(fs.readFileSync(path.resolve(file), 'utf8'));
 
 export async function openRenderer({ size = DEFAULT_SIZE, root = PACKAGE_ROOT } = {}) {
-  writeIndexes(root); // worlds/index.js is generated and gitignored
+  writeIndexes(root); // picks up a plugin folder added since the last `npm run plugins`
   const { chromium } = createRequire(import.meta.url)('playwright-core');
   const server = await serveStatic({ root, port: 0 });
   let browser;

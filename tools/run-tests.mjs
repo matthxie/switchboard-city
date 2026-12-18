@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 // npm test: runs every *.test.mjs under contract engine render host worlds adapters overlays compat tools with node --test
 // (no browser). `npm test -- adapters/switchboard tools/test/mod-layers.test.mjs` runs only those folders and files.
-// The plugin indexes are regenerated first. Prints the test files it runs, then the node:test report.
+// The committed plugin indexes are not rewritten (a test checks they are fresh). Prints the test files it runs, then the node:test report.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { writeIndexes } from './plugins-index.mjs';
 import { listFiles } from './mod-lint.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,10 +29,9 @@ export function findTests(args = [], root = ROOT) {
  * Runs the tests of the given folders and files with node --test. Returns { files, missing, status, output, summary }:
  * status 0 when there is nothing to run. quiet: capture the output (summary: "N pass, M fail") instead of printing it.
  */
-export function runTests(targets = [], { root = ROOT, quiet = false, regenerate = true } = {}) {
+export function runTests(targets = [], { root = ROOT, quiet = false } = {}) {
   const { files, missing } = findTests(targets, root);
   if (!files.length) return { files, missing, status: 0, output: '', summary: 'no tests' };
-  if (regenerate) writeIndexes(root);
   const r = spawnSync(process.execPath, ['--test', ...files], { cwd: root, encoding: 'utf8', stdio: quiet ? 'pipe' : 'inherit' });
   const output = quiet ? `${r.stdout}${r.stderr}` : '';
   const count = k => (output.match(new RegExp(`^\\S+ ${k} (\\d+)$`, 'm')) || [])[1];

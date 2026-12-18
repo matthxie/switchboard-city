@@ -99,8 +99,8 @@ The templates' tests use it, so a new plugin starts with a test that passes.
    `scaffold` only when copying the template is not enough). Import package code lazily inside the functions: the lint
    reads the kind table and must not load the engine.
 3. Add one entry to `KINDS` in `tools/kinds.mjs` with the fields above.
-4. Add `/<folder>/index.js` to `.gitignore` (the index is generated) and, if hosts import the plugins one by one, an
-   `exports` entry in `package.json`.
+4. Run `npm run plugins` and commit `<folder>/index.js` (generated, but committed so that an install without scripts
+   has it). If hosts import the plugins one by one, add an `exports` entry in `package.json`.
 5. If `picture` is new, teach `renderBatch` in `tools/preview/lib.mjs` and the render page what the render option means.
 6. Run `npm run plugin -- check <kind> all` and `npm run check`.
 

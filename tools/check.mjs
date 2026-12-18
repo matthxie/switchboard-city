@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // npm run check: the whole local gate, in order. Stops at the first step that fails, exit code 1.
+//   0 indexes  the committed plugin indexes equal what tools/plugins-index.mjs writes (it does not rewrite them)
 //   1 syntax   node --check on every .js and .mjs file (not node_modules, test-results, .tmp)
 //   2 boundary node tools/mod-lint.mjs (rules M1-M7, E1, L1-L6)
 //   3 types    no TypeScript here, so a plain check of the public entry files (see checkEntries below)
@@ -9,7 +10,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { lintAll, formatErrors } from './mod-lint.mjs';
-import { writeIndexes } from './plugins-index.mjs';
+import { staleIndexes } from './plugins-index.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKIP_DIRS = new Set(['node_modules', 'test-results', '.tmp', '.git']);
@@ -150,6 +151,11 @@ export async function checkEntries(root = ROOT) {
   return problems;
 }
 
+/** Step 0: one line per committed plugin index that differs from what tools/plugins-index.mjs would write. */
+export function indexProblems(root = ROOT) {
+  return staleIndexes(root).map(area => `  ${area}/index.js is out of date: run \`npm run plugins\` and commit it`);
+}
+
 // ---- runner ----------------------------------------------------------------------------------------------------
 
 function fail(step, lines) {
@@ -159,7 +165,10 @@ function fail(step, lines) {
 
 export async function main() {
   const t0 = Date.now();
-  writeIndexes(ROOT);
+  console.log('check 0/4 indexes: the committed plugin indexes are up to date');
+  const stale = indexProblems();
+  if (stale.length) return fail('0 (indexes)', stale.join('\n'));
+  console.log('  plugin indexes ok');
 
   console.log('check 1/4 syntax: node --check on every .js and .mjs');
   const files = sourceFiles();
