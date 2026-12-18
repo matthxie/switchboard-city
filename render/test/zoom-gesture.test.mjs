@@ -43,7 +43,7 @@ test('a gesture scales the held frame: no rebuild until it settles, then one ful
   const { r, ops } = mk();
   const cam0 = { x: 2, y: 2, z: 2 };
   r.draw(frame(cam0)); r.draw(frame(cam0));
-  assert.deepEqual(r.stats().builds, { full: 1, keep: 1, map: 0, gesture: 0 });
+  assert.deepEqual(r.stats().ways, { full: 1, keep: 1, map: 0, gesture: 0 });
   assert.equal(r.holdFrame(), true);
   assert.deepEqual(ops.at(-1), ['save', 'held']);
   ops.length = 0;
@@ -61,11 +61,11 @@ test('a gesture scales the held frame: no rebuild until it settles, then one ful
   }
   assert.ok(!ops.includes('ground') && !ops.includes('image'), 'no ground or sprite drawn during the gesture');
   assert.ok(!ops.some(o => o[0] === 'save'), 'no layer saved during the gesture');
-  assert.deepEqual(r.stats().builds, { full: 1, keep: 1, map: 0, gesture: 5 });
+  assert.deepEqual(r.stats().ways, { full: 1, keep: 1, map: 0, gesture: 5 });
   assert.equal(r.stats().held, true);
   ops.length = 0;
   r.draw(frame({ x: 2.3, y: 1.9, z: 3 }));
-  assert.deepEqual(r.stats().builds, { full: 2, keep: 1, map: 0, gesture: 5 }, 'one draw of the settled view');
+  assert.deepEqual(r.stats().ways, { full: 2, keep: 1, map: 0, gesture: 5 }, 'one draw of the settled view');
   assert.deepEqual(ops[0], ['drop', 'held']);
   assert.equal(r.stats().held, false);
 });
@@ -73,8 +73,8 @@ test('a gesture scales the held frame: no rebuild until it settles, then one ful
 test('a gesture with nothing held, or after the canvas size changed, draws the view as usual', () => {
   const { r } = mk();
   r.draw(frame({ x: 0, y: 0, z: 1.5 }, { gesture: true }));
-  assert.equal(r.stats().builds.full, 1);
+  assert.equal(r.stats().ways.full, 1);
   assert.ok(r.holdFrame());
   r.draw({ ...frame({ x: 0, y: 0, z: 1.7 }, { gesture: true }), view: { ...view, cssW: 900 } });
-  assert.equal(r.stats().builds.full, 2); assert.equal(r.stats().builds.gesture, 0);
+  assert.equal(r.stats().ways.full, 2); assert.equal(r.stats().ways.gesture, 0);
 });

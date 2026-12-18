@@ -598,7 +598,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   // layer: holdFrame) scaled from its camera to the gesture's, and nothing else: no ground, sprite, tile or atlas page is
   // made or drawn for the in-between zooms. The first frame after the gesture settles draws (and keeps) the view as usual.
   let lastDrawn = null, held = null;   // the camera and canvas of the last frame drawn; the held one
-  const builds = { full: 0, keep: 0, map: 0, gesture: 0 };   // frames by how they drew the static world (stats)
+  const builds = { full: 0, keep: 0, map: 0, gesture: 0 };   // frames by how they drew the static world (stats().ways)
   /** Keep what the canvas shows now (the last frame) for a zoom gesture's frames. The host calls it before it clears the
    *  canvas for the first gesture frame. False when there is nothing to hold. */
   function holdFrame() {
@@ -1285,7 +1285,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
 
   /** Sprite streaming state (captures wait for pending = 0): chunks' placeholder objects and the cache queue. */
   function stats() {
-    return { pending: visPending, way: lastWay, builds: { ...builds }, held: !!held, phase: { ...phase }, prefetch: pre ? { done: pre.done, full: pre.full, chunks: pre.todo?.length ?? null, at: pre.i } : null, artReady, artFailed, actorArt: actorArt?.ready ?? null, actorLooks: actorArt?.stats?.().looks ?? null, actorDoll: actorArt?.stats?.().doll ?? null, effects: effects?.stats?.() ?? null, rasterN, failed: failedN,
+    return { pending: visPending, way: lastWay, ways: { ...builds }, held: !!held, phase: { ...phase }, prefetch: pre ? { done: pre.done, full: pre.full, chunks: pre.todo?.length ?? null, at: pre.i } : null, artReady, artFailed, actorArt: actorArt?.ready ?? null, actorLooks: actorArt?.stats?.().looks ?? null, actorDoll: actorArt?.stats?.().doll ?? null, effects: effects?.stats?.() ?? null, rasterN, failed: failedN,
       rasterMs: Math.round(rasterMs), groundPending, mapTiles: mapTiles?.stats?.() ?? null, actorAtlas: atlas?.stats?.() ?? null, mapStore: tileStore?.stats?.() ?? null, mapBake: Object.fromEntries(Object.entries(mb).map(([k, v]) => [k, Math.round(v)])), ...(debug ? { draws: { ...draws } } : {}), keys: keys.size, failedKeys: failedKeys.slice(), sprites: { failed: failedN, failedKeys: failedKeys.slice() }, ...(cache.stats?.() || {}) };
   }
   /** Debug: false always takes the full draw (no kept layers), true (default) keeps the still view. */
