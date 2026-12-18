@@ -136,7 +136,7 @@ export function createVillage(host, options = {}) {
     win.fetch(fixtureUrl(fixtureName))
       .then(r => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then(fx => { fixture = fx; fixtureState = 'ready'; rebuild(); })
-      .catch(e => { fixtureState = 'failed'; console.warn(`engine: fixture ${fixtureName} unavailable: ${e.message}`); cv.dataset.engine = 'failed'; });
+      .catch(e => { fixtureState = 'failed'; if (destroyed) return; console.warn(`engine: fixture ${fixtureName} unavailable: ${e.message}`); cv.dataset.engine = 'failed'; });
   }
 
   const vp = () => ({ w: root.clientWidth, h: root.clientHeight });
@@ -195,6 +195,7 @@ export function createVillage(host, options = {}) {
 
   // parity: loop.visibility-rules (the host's part: host.visible(); setActive(false) stops the loop)
   let wanted = true, latest = null;   // latest: the last snapshot the host gave update()
+  let destroyed = false;              // destroy(): no rebuild, frame or DOM write after it (the canvas may be reused)
   const active = () => wanted && !doc.hidden && (host.visible ? !!host.visible() : true) && root.clientWidth > 0;
 
   function currentView() {
@@ -213,7 +214,8 @@ export function createVillage(host, options = {}) {
     quietNote.dataset.n = String(n);
     quietNote.innerHTML = `<span>${n} quiet project${n === 1 ? '' : 's'} hidden</span><button type="button" class="ghost">Show</button>`;
   }
-  quietNote?.addEventListener('click', e => { if (e.target.closest('button')) host.showQuiet?.(); });
+  const onQuietClick = e => { if (e.target.closest('button')) host.showQuiet?.(); };
+  quietNote?.addEventListener('click', onQuietClick);
 
   // The cold build (no world yet) runs in slices (core/slices.js): the rules, the world build, the nav, the sim and the
   // first snapshot each end a task, so no frame or input waits behind all of them at once. A rebuild asked for while it
@@ -221,15 +223,19 @@ export function createVillage(host, options = {}) {
   const SLICE_COLD = params.get('slice') !== '0';
   let building = null;
   function rebuild() {
-    if (fixtureState === 'loading') return;
+    if (destroyed || fixtureState === 'loading') return;
     if (building) { building.again = true; return; }
     if (world || !SLICE_COLD) { drainSync(rebuildSteps()); return; }
     const b = building = { again: false };
     // 16 ms slices: a slice ends after the step that crosses the budget, so the longest task is about the budget plus the
     // longest step (~25 ms, the road graph, on the 1,000-agent town), inside the 50 ms long-task budget
-    drainSliced(rebuildSteps(), { budgetMs: 16 })
-      .catch(e => { lastError = e.message; console.warn(`engine: world build failed: ${e.message}`); cv.dataset.engine = 'failed'; })
+    drainSliced(untilDestroyed(rebuildSteps()), { budgetMs: 16 })
+      .catch(e => { if (destroyed) return; lastError = e.message; console.warn(`engine: world build failed: ${e.message}`); cv.dataset.engine = 'failed'; })
       .finally(() => { building = null; if (b.again) rebuild(); });
+  }
+  /** A sliced build stops at its next slice once the village is destroyed. */
+  function* untilDestroyed(steps) {
+    for (let r = steps.next(); !r.done; r = destroyed ? { done: true } : steps.next()) yield r.value;
   }
   function* rebuildSteps() {
     const r0 = perfNow();
@@ -315,7 +321,7 @@ export function createVillage(host, options = {}) {
   // Frames run at 8 fps while visible and animating (a live sim), every animation frame during a camera tween or while
   // sprites stream in, and on demand otherwise (a pinned ?t, a stepped capture, reduced motion with nothing moving).
   let timer = 0;
-  function invalidate() { if (!raf && active()) { clearTimeout(timer); timer = 0; raf = win.requestAnimationFrame(frame); } }
+  function invalidate() { if (!destroyed && !raf && active()) { clearTimeout(timer); timer = 0; raf = win.requestAnimationFrame(frame); } }
   function schedule() {
     const animating = !!world && mode === 'town' && simT == null && !stepped && !view?.reduceMotion;
     const next = nextFrame({ active: active(), tweening: camera.tweening, streaming: !!world && streaming(), animating });
@@ -323,9 +329,9 @@ export function createVillage(host, options = {}) {
     if (next === 'raf') raf = win.requestAnimationFrame(frame);
     else if (next != null) timer = setTimeout(() => { timer = 0; if (!raf) raf = win.requestAnimationFrame(frame); }, next);
   }
-  function frame() { raf = 0; draw(); schedule(); rasterSoon(); prefetchSoon(); }
+  function frame() { raf = 0; draw(); schedule(); idleWork.rasterSoon(); idleWork.prefetchSoon(); }
   // Sprites still queued after a frame and the idle prefetch run between frames (idle-work.js).
-  const { rasterSoon, prefetchSoon } = createIdleWork({ renderer: () => renderer, canRun: () => active() && mode === 'town', invalidate });
+  const idleWork = createIdleWork({ renderer: () => renderer, canRun: () => active() && mode === 'town', invalidate });
   /** Drains the sim's events into the mod's events hook (10 ms deadline, throw-safe) and stamps the specs at the sim clock. */
   function pumpEvents() {
     if (!sim?.events?.drain) return;
@@ -425,7 +431,7 @@ export function createVillage(host, options = {}) {
   function syncArt() {
     const art = renderer ? artState(renderer.stats?.()) : 'loading';
     if (art !== 'loading') { if (cv.dataset.art !== art) cv.dataset.art = art; return true; }
-    if (!artTimer && renderer) artTimer = setTimeout(() => { artTimer = 0; syncArt(); }, 200);
+    if (!artTimer && renderer && !destroyed) artTimer = setTimeout(() => { artTimer = 0; syncArt(); }, 200);
     return false;
   }
   function streaming() {
@@ -577,9 +583,12 @@ export function createVillage(host, options = {}) {
     },
   });
   // every camera move goes through these events or the zoom buttons: draw the next frame
-  for (const ev of ['wheel', 'pointermove', 'pointerup', 'keydown']) cv.addEventListener(ev, () => invalidate(), { passive: true });
-  bindZoomButtons(doc, camera);
-  for (const id of ['zoom-in', 'zoom-out', 'zoom-reset']) doc.getElementById(id)?.addEventListener('click', () => invalidate());
+  const onCanvasMove = () => invalidate();
+  const CANVAS_MOVES = ['wheel', 'pointermove', 'pointerup', 'keydown'];
+  for (const ev of CANVAS_MOVES) cv.addEventListener(ev, onCanvasMove, { passive: true });
+  const offZoom = bindZoomButtons(doc, camera);
+  const zoomEls = ['zoom-in', 'zoom-out', 'zoom-reset'].map(id => doc.getElementById(id)).filter(Boolean);
+  for (const z of zoomEls) z.addEventListener('click', onCanvasMove);
   // parity: camera.refit-after-peek
   // parity: camera.fit-waits-hidden
   const resizeObs = new win.ResizeObserver(() => { if (world) camera.onResize(); invalidate(); });
@@ -616,6 +625,7 @@ export function createVillage(host, options = {}) {
   const api = {
     /** A new snapshot: a SnapshotSource (validated; throws SnapshotError) or a built SnapshotView. */
     update(snapshot) {
+      if (destroyed) return;
       if (snapshot !== undefined) { if (!isView(snapshot)) toSnapshotView(snapshot, { now: wallNow() }); latest = snapshot; }
       rebuild(); invalidate();
     },
@@ -630,15 +640,25 @@ export function createVillage(host, options = {}) {
       if (id && pan && (host.canPan ? host.canPan() : true)) { const c = centerOfId(id); if (c) camera.centerOn(c, { animate: true, zoomIn: true }); }
       invalidate();
     },
-    setActive(on = true) { wanted = !!on; if (active()) invalidate(); else { win.cancelAnimationFrame(raf); raf = 0; clearTimeout(timer); timer = 0; } },
+    setActive(on = true) { if (destroyed) return; wanted = !!on; if (active()) invalidate(); else { win.cancelAnimationFrame(raf); raf = 0; clearTimeout(timer); timer = 0; } },
     /** Registers an overlay; returns its remove function. */
     addOverlay(o) {
       if (!o || typeof o.draw !== 'function') throw new TypeError('addOverlay(overlay): overlay.draw(frame) must be a function');
       hooks.push(o); invalidate();
       return () => { const i = hooks.indexOf(o); if (i >= 0) hooks.splice(i, 1); invalidate(); };
     },
-    /** Stops the loop and removes the listeners this village added. */
-    destroy() { wanted = false; win.cancelAnimationFrame(raf); raf = 0; clearTimeout(timer); timer = 0; resizeObs.disconnect(); doc.removeEventListener('visibilitychange', onVis); },
+    /** Stops the loop, the timers and any build in progress, and removes the listeners this village added. After it,
+     *  update() and setActive() do nothing, so a new village can take over the same canvas. */
+    destroy() {
+      if (destroyed) return;
+      destroyed = true; wanted = false;
+      win.cancelAnimationFrame(raf); raf = 0; clearTimeout(timer); timer = 0; clearTimeout(artTimer); artTimer = 0; idleWork.stop();
+      resizeObs.disconnect(); doc.removeEventListener('visibilitychange', onVis);
+      input.detach(); offZoom();
+      for (const ev of CANVAS_MOVES) cv.removeEventListener(ev, onCanvasMove, { passive: true });
+      for (const z of zoomEls) z.removeEventListener('click', onCanvasMove);
+      quietNote?.removeEventListener('click', onQuietClick);
+    },
     refit() { if (!camera.userMoved && !selected) camera.home({ animate: false }); invalidate(); },
     // parity: camera.keys
     key(k) { if (camera.key(k)) invalidate(); },
@@ -713,6 +733,5 @@ export function createVillage(host, options = {}) {
       return api.debug();
     };
   }
-  void input;
   return api;
 }
