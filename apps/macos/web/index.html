@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Switchboard City</title>
+<script type="importmap">{ "imports": { "#agentville/mod": "./pkg/engine/mod/public.js" } }</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #10243b; color: #e8eef5; font: 12px -apple-system, system-ui, sans-serif; overflow: hidden; -webkit-user-select: none; cursor: default; }
+  #village { position: fixed; inset: 0; overflow: hidden; }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  #labels div { position: absolute; white-space: nowrap; transform: translate(-50%, -100%); font: 11px -apple-system, system-ui, sans-serif; color: #fff; background: rgba(12, 26, 43, 0.85); padding: 1px 5px; border-radius: 3px; }
+  #labels .sign { font-weight: 600; font-size: 12px; border-bottom: 2px solid var(--accent, #3d7be0); }
+  #labels .cnt { margin-left: 6px; }
+  #labels .cnt i { font-style: normal; margin-left: 4px; }
+  #quiet-note { display: none; }
+</style>
+</head>
+<body>
+<div id="village"><canvas id="cv"></canvas><div id="labels"></div><div id="quiet-note"></div></div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
