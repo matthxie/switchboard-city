@@ -131,3 +131,28 @@ test('destroy: a cold build still in its slices stops and does not mark a reused
   assert.equal(dom.cv.dataset.engine, 'new');
   assert.equal(v.debug().villages.length, 0, 'the build stopped at destroy');
 });
+
+test('the default (memory) store: the same snapshot draws the same town on every load', () => {
+  const town = now => {
+    const { v, dom } = mount({ clock: { now: () => now }, search: '?slice=0&debug' });
+    const s = snap({ agents: [...agents(4, 'alpha-service'), ...agents(3, 'beta-app').map(a => ({ ...a, id: `b${a.id}` }))] });
+    v.update(s);
+    const d = v.dev.step(5);
+    v.destroy();
+    void dom;
+    return JSON.stringify({ villages: d.villages, homes: d.homes, outdoors: d.outdoors, walkers: d.walkers });
+  };
+  assert.equal(town(NOW), town(NOW + 86_400_000), 'a reload a day later draws the same town');
+});
+
+test("a host store keeps Agentville's per-install seed (from the clock) and random salt, stored once", async () => {
+  const { memoryStore } = await import('../store.js');
+  const { hash } = await import('../../engine/index.js');
+  const store = memoryStore();
+  const { v } = mount({ store });
+  v.update(snap());
+  assert.equal(store.get('va.engine2.seed'), hash(`va.engine2:${NOW}`));
+  assert.match(store.get('va.engine2.salt'), /^[0-9a-f]{32}$/);
+  assert.notEqual(store.get('va.engine2.salt'), '5eed0000000000000000000000000000');
+  v.destroy();
+});

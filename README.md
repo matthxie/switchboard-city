@@ -56,7 +56,7 @@ village.update({ agents: [{ id: 'a1', name: 'api-refactor', project: 'payments-s
 | `options` | |
 |---|---|
 | `elements` | `{ root, canvas, labels?, quietNote?, doc? }`. Default: `#village`, `#cv`, `#labels`, `#quiet-note`. |
-| `store` | `{ get(key, fallback), set(key, value) }`. Default: in memory. `webStore(localStorage)` persists. |
+| `store` | `{ get(key, fallback), set(key, value) }`. Default: in memory, with a fixed seed, so each load of a snapshot draws the same town. `webStore(localStorage)` persists; the town's seed is then made once per install. |
 | `world` | world id (default `agentville.fantasy`). Unknown ids fall back to the default. |
 | `clock` | `{ now(), perf() }` in ms. Default `Date.now` and `performance.now`. |
 | `dev` | `{ search, fixtureUrl }`: dev query params (`?fixture=`, `?t=`, `?seed=`, `?debug`, ...). Default: none. |

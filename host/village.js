@@ -24,6 +24,9 @@ const BG = '#1b4a7a';   // behind the grid when the mod's terrain class 0 has no
 const MODES = new Set(['town', 'ground', 'walk', 'cover', 'lot']);   // 'town' = the M2/M3 renderer; the rest are M1 debug grids
 const STEP_S = 0.05;
 const ONSCREEN_MARGIN = 4;   // tiles round the view the sim still counts as on screen (walk vs fade, design §4)
+// No store passed: nothing persists, so the seed and the opaque-id salt are fixed and every load of the same snapshot
+// draws the same town. A host store keeps the per-install seed (derived from the clock) and a random salt, stored once.
+const MEMORY_SALT = '5eed0000000000000000000000000000';
 
 /**
  * @typedef {object} VillageHost   callbacks into the app (all but select and activate are optional)
@@ -95,7 +98,7 @@ export function createVillage(host, options = {}) {
   const labels = el.labels !== undefined ? el.labels : doc.getElementById('labels');
   const quietNote = el.quietNote !== undefined ? el.quietNote : doc.getElementById('quiet-note');
   if (!root || !cv) throw new Error('createVillage: no root element or canvas (pass options.elements.root and .canvas, or add #village and #cv)');
-  const store = options.store || memoryStore();
+  const ownStore = !!options.store, store = options.store || memoryStore();
   const icon = options.icon || (() => '');
   const wallNow = options.clock?.now || (() => Date.now());
   const perfNow = options.clock?.perf || (() => win.performance.now());
@@ -128,8 +131,8 @@ export function createVillage(host, options = {}) {
   catch (e) { console.warn(`world ${picked} failed to load, using ${DEFAULT_MOD}: ${e.message}`); mod = resolveMod(DEFAULT_MOD); }
   const CAM_KEY = mod.id === DEFAULT_MOD ? 'va.cam.e2' : `va.cam.e2.${mod.id}`;   // each world keeps its own camera
   const BG_COL = mod.terrain?.classes?.find(c => c.code === 0)?.color || BG;   // outside the grid is terrain class 0
-  const persisted = loadWorld(store, { demo: DEMO || !!fixtureName, now: wallNow(), mod, adopt: !fixtureName });   // a classic import is kept at once
-  const salt = loadSalt(store);              // secret, never in WorldInput (review M1): opaque ids are not a public hash of the seed
+  const persisted = loadWorld(store, { demo: DEMO || !!fixtureName, now: ownStore ? wallNow() : undefined, mod, adopt: !fixtureName });   // a classic import is kept at once
+  const salt = ownStore ? loadSalt(store) : MEMORY_SALT;   // secret, never in WorldInput (review M1): opaque ids are not a public hash of the seed
   const buildCache = createBuildCache();     // incremental rebuilds: only changed projects re-plan and re-stamp
   let fixture = null, fixtureState = fixtureName ? 'loading' : 'none', demo = null;
   if (fixtureName) {
