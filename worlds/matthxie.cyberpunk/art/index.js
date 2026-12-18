@@ -5,16 +5,17 @@ import { BUILDINGS } from './buildings/index.js';
 import { PROPS as STREET } from './props/index.js';
 import { CRAFT } from './craft/index.js';
 import { MOVERS, RAIL_Z } from './movers/index.js';
+import { home, civic, landmark, industry } from './district.js';
+import { placeOf, terminal, streets, traffic } from './port.js';
 
-const TOWERS = ['tower-glass', 'tower-block', 'tower-spire', 'tower-stack'];
-const CIVIC = 'megatower';
+const IND = industry;
 
-/** Which default model each piece of art stands in for ('' draws nothing). */
+/** Which default model each piece of art stands in for ('' draws nothing). Homes follow the settlement's growth (district.js). */
 export const MODELS = Object.freeze({
   // buildings
-  '*': TOWERS, cottage: TOWERS, farmhouse: TOWERS, timber: TOWERS, townhouse: TOWERS, smithy: TOWERS, inn: TOWERS,
-  granary: TOWERS, barn: TOWERS, markethall: TOWERS, chapel: 'tower-spire', clocktower: 'tower-spire',
-  hall: CIVIC, guildhall: CIVIC, cathedral: CIVIC, palace: CIVIC, manor: CIVIC, windmill: 'mast',
+  '*': home, cottage: home, farmhouse: home, timber: home, townhouse: home, inn: home, markethall: home,
+  smithy: IND, granary: IND, barn: IND, chapel: landmark, clocktower: landmark,
+  hall: civic, guildhall: civic, cathedral: civic, palace: 'hq', manor: civic, windmill: 'mast',
   // trees and greens
   tree: 'holotree', sapling: 'holotree', pine: 'antenna', bush: 'vent', hedge: 'barrier', rock: 'cargo',
   // street and farm props
@@ -43,12 +44,16 @@ export function railLoop(village, land, out = 2) {
   return path.some(([x, y]) => land.classAt(x, y) == null) ? [] : path;
 }
 
-/** Look-only extra objects: a seawall on every coast tile of the settlement's area, and the monorail track. */
+/** Look-only extra objects: the harbour terminal, a seawall on the rest of the coast, the monorail with a station near the
+ *  core, and street lamps and neon (port.js). */
 export function decor(world, village, land) {
   const out = [], a = village?.area ?? village?.block;
   if (!a) return out;
+  const place = placeOf(world, village), taken = new Set();
+  const port = terminal(world, village, land, place, taken);
+  out.push(...port.out);
   for (let y = a.y; y < a.y + a.h; y++) for (let x = a.x; x < a.x + a.w; x++) {
-    if (land.water(x, y)) continue;
+    if (land.water(x, y) || port.quay.has(`${x},${y}`)) continue;
     const m = (land.water(x, y - 1) ? N : 0) | (land.water(x + 1, y) ? E : 0) | (land.water(x, y + 1) ? S : 0) | (land.water(x - 1, y) ? W : 0);
     if (m) out.push({ model: 'seawall', tx: x, ty: y, v: m | (((x * 7 + y * 13) & 1) << 5), z: 2, floor: true });
   }
@@ -59,13 +64,22 @@ export function decor(world, village, land) {
     for (const [px, py] of [prev, next]) v |= py < y ? N : px > x ? E : py > y ? S : W;
     out.push({ model: 'rail', tx: x, ty: y, v: v | (i % 3 === 0 && !land.water(x, y) ? PILLAR : 0), z: RAIL_Z + 4 });
   });
+  if (loop.length) {
+    // the station: on the north side of the loop, at the column nearest the centre
+    const y0 = loop[0][1], x = Math.round(place.cx) - 1;
+    out.push({ model: 'station', tx: x, ty: y0, w: 2, h: 2, dir: 'x', v: 0, z: RAIL_Z + 2 });
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) taken.add(`${x + i},${y0 + j}`);
+  }
+  out.push(...streets(world, village, land, place, taken));
   return out;
 }
 
-/** One three-car train on the loop. */
+/** A three-car train on the loop, and hover cars along the longest straight roads. */
 export function movers(world, village, land) {
-  const path = railLoop(village, land);
-  return path.length ? [{ id: 'monorail', model: 'train', path, speed: 1.6, cars: 3, gap: 1, z: RAIL_Z }] : [];
+  const path = railLoop(village, land), out = [];
+  if (path.length) out.push({ id: 'monorail', model: 'train', path, speed: 1.6, cars: 3, gap: 1, z: RAIL_Z });
+  out.push(...traffic(village, land, placeOf(world, village)));
+  return out;
 }
 
 // The towers give no ridge anchor: the default look hangs a pennant on every ridge, and a tower has none.
@@ -76,7 +90,7 @@ export const ART = Object.freeze({
   props: { ...STREET, ...MOVERS },
   models: MODELS,
   site: 'site',
-  craft: { token: CRAFT.barge, len: CRAFT.barge.len ?? 2 },
+  craft: { token: CRAFT.barge, len: CRAFT.barge.len ?? 2, berth: STREET.bay },
   decor, movers,
 });
 export default ART;

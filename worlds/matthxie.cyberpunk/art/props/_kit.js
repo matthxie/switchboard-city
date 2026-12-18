@@ -90,3 +90,12 @@ export function topFill(c, x0, y0, x1, y1, z, cb) {
   }
 }
 export const blinkOn = (t, rate = 1) => ((Math.floor((t || 0) * 2 * rate) & 1) === 0);
+/** A thick straight bar between two 3D points [wx, wy, z], w px wide (steep bars widen in x, flat ones in y).
+ *  cols: array of w colours (index k across the bar) or fn(k, t) -> colour. Written in order; draw far bars first. */
+export function bar(c, A, B, w, cols) {
+  const [x0, y0] = view(...A), [x1, y1] = view(...B), n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1) * 2, steep = Math.abs(y1 - y0) >= Math.abs(x1 - x0);
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, x = Math.round(x0 + (x1 - x0) * t), y = Math.round(y0 + (y1 - y0) * t);
+    for (let k = 0; k < w; k++) { const col = typeof cols === 'function' ? cols(k, t) : cols[Math.min(k, cols.length - 1)]; if (col) c.set(steep ? x + k : x, steep ? y : y + k, col); }
+  }
+}

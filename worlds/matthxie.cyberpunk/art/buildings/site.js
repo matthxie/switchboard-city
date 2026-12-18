@@ -1,13 +1,18 @@
 // A tower under construction: bare steel frame floors, scaffold, a crane arm, work lights (glow at night).
-import { canvasOf, ramp, hex, dk, hash01, iso, BODY, NEON, dims, bodyH, accentOf, extentOf, inset, box, winFn, faceSW, faceSE, topFace, neon, halo, line } from './kit.js';
+import { levelOf } from '../district.js';
+import { canvasOf, ramp, hex, dk, hash01, iso, BODY, NEON, dims, accentOf, extentOf, inset, box, winFn, faceSW, faceSE, topFace, neon, halo, line } from './kit.js';
 
 export const name = 'site';
 export const frames = 1;
 export const emissive = true;
 
 const FL = 20, CRANE = 64;
+// a site is as tall as the class its lot will hold (district.js): a walk-up in a neighbourhood, an office in a city core
+const SITE_H = [44, 64, 110, 170];
+const bodyH = d => SITE_H[levelOf({ tier: d.tier, homes: d.homes, rank: d.rank, core: d.core, hash: d.v })] + 6 * (d.v % 3);
+const dimsOf = p => ({ ...dims(p), tier: Math.max(0, p?.tier | 0), homes: p?.homes | 0, rank: p?.rank ?? null, core: Number.isFinite(p?.core) ? p.core : 1 });
 export function extent(p, style) {
-  const d = dims(p), e = extentOf(d, Math.round(bodyH(d) * 0.85) + CRANE + 12), cx = (d.w - d.h) * 8;
+  const d = dimsOf(p), e = extentOf(d, Math.round(bodyH(d) * 0.85) + CRANE + 12), cx = (d.w - d.h) * 8;
   return [Math.min(e[0], cx - 30), e[1], Math.max(e[2], cx + 62), e[3]];
 }
 const frame = d => ({ x0: inset(d.w, 0.25), y0: inset(d.h, 0.25), x1: d.w - inset(d.w, 0.25), y1: d.h - inset(d.h, 0.25) });
@@ -74,13 +79,13 @@ function build(c, d, lit, style) {
 }
 
 export function draw(g, p, fx, fy, t, lit, style, eg) {
-  const d = dims(p), c = canvasOf(...extent(p, style));
+  const d = dimsOf(p), c = canvasOf(...extent(p, style));
   build(c, d, !!lit, style);
   c.outline();
   c.flush(g, fx, fy, eg);
 }
 export function anchors(p, style) {
-  const d = dims(p), f = frame(d), n = nFloors(d), pts = [];
+  const d = dimsOf(p), f = frame(d), n = nFloors(d), pts = [];
   for (let k = 2; k < n && pts.length < 6; k += 2) pts.push(iso(f.x0 + (f.x1 - f.x0) * 0.5, f.y1 - 0.1, 8 + k * FL));
   return { door: iso(d.w / 2, d.h - 0.05, 3), ridge: iso(d.w / 2, d.h / 2, 2 + n * FL + CRANE), windows: pts };
 }
