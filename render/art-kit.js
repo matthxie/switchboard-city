@@ -174,10 +174,13 @@ export function createArtKit({ world, mod, resolve }) {
     if (a.kind === 'mover') {
       const kit = a.kitRef, m = kit?.props?.[a.model];
       if (!m) return null;
-      const head = HEADS[(a.face | 0) & 3], key = `m|${kit.owner}|${a.model}|${head}|${a.car | 0}|${lit ? 1 : 0}`;
+      // a line mover draws one frame per heading of its own (a.heads) and bank; a tile-path mover one per 'E'|'S'|'W'|'N'
+      const head = HEADS[(a.face | 0) & 3], n = a.heads | 0, h = n ? ((a.head | 0) % n + n) % n : 0, bank = n ? Math.sign(a.bank | 0) : 0;
+      const key = `m|${kit.owner}|${a.model}|${n ? `${h}/${n}|${bank}` : head}|${a.car | 0}|${lit ? 1 : 0}`;
       let f = frames.get(key);
       if (f === undefined) {
-        const r = paint(m, { kind: a.model, v: 0, head, car: a.car | 0 }, null, lit);
+        const p = n ? { kind: a.model, v: 0, head, car: a.car | 0, dir: h, heads: n, ang: (h * 2 * Math.PI) / n, bank } : { kind: a.model, v: 0, head, car: a.car | 0 };
+        const r = paint(m, p, null, lit);
         f = r ? { img: r.img, pivot: { x: r.pivot.x, y: r.pivot.y + (a.z | 0) } } : null;
         frames.set(key, f);
       }
@@ -209,16 +212,83 @@ export function createArtKit({ world, mod, resolve }) {
     let list = [];
     try { list = kit.movers(world, v, LAND) || []; } catch { list = []; }
     for (const m of list) {
-      if (!m || !kit.props?.[m.model] || !Array.isArray(m.path) || m.path.length < 2) continue;
+      if (!m || !kit.props?.[m.model]) continue;
+      const base = { id: `mover:${v.name}:${m.id}`, kit, model: m.model, speed: +m.speed || 1, cars: Math.max(1, m.cars | 0 || 1), gap: +m.gap || 1, z: m.z | 0, phase: +m.phase || 0 };
+      if (Array.isArray(m.line)) {
+        // a continuous line (float tiles), arc-length parameterised: closed (a loop) or open (a shuttle, there and back)
+        const pts = m.line.filter(q => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1])).map(([x, y]) => [+x, +y]);
+        if (pts.length < 2) continue;
+        const closed = !m.shuttle && m.closed !== false, n = pts.length, cum = new Float64Array(n + 1);
+        for (let i = 1; i <= n; i++) { const a = pts[i - 1], b = pts[closed ? i % n : Math.min(i, n - 1)]; cum[i] = cum[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]); }
+        const L = closed ? cum[n] : cum[n - 1];
+        if (!(L > 0)) continue;
+        movers.push({ ...base, line: true, pts, cum, L, closed, dwell: Math.max(0, +m.dwell || 0), heads: [4, 8, 16, 32].includes(m.heads) ? m.heads : 16, bank: m.bank !== false });
+        continue;
+      }
+      if (!Array.isArray(m.path) || m.path.length < 2) continue;
       const pts = m.path.map(([x, y]) => [x + 0.5, y + 0.5]), cum = [0];
       for (let i = 1; i <= pts.length; i++) { const a = pts[i - 1], b = pts[i % pts.length]; cum.push(cum[i - 1] + Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1])); }
-      movers.push({ id: `mover:${v.name}:${m.id}`, kit, model: m.model, pts, cum, L: cum[pts.length], speed: +m.speed || 1, cars: Math.max(1, m.cars | 0 || 1), gap: +m.gap || 1, z: m.z | 0, phase: +m.phase || 0 });
+      movers.push({ ...base, pts, cum, L: cum[pts.length] });
+    }
+  }
+  /** The point of a line mover at arc length s (wrapped on a closed line, clamped on an open one), into o[0..1]. */
+  function pointAt(m, s, o) {
+    if (m.closed) s = ((s % m.L) + m.L) % m.L; else s = Math.max(0, Math.min(m.L, s));
+    const n = m.pts.length, last = m.closed ? n - 1 : n - 2;
+    let lo = 0, hi = last;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (m.cum[mid] <= s) lo = mid; else hi = mid - 1; }
+    const a = m.pts[lo], b = m.pts[m.closed ? (lo + 1) % n : lo + 1], seg = m.cum[lo + 1] - m.cum[lo] || 1, k = Math.max(0, Math.min(1, (s - m.cum[lo]) / seg));
+    o[0] = a[0] + (b[0] - a[0]) * k; o[1] = a[1] + (b[1] - a[1]) * k;
+    return o;
+  }
+  const P0 = [0, 0], P1 = [0, 0], TAU = 2 * Math.PI;
+  /** The heading (radians) of a line mover at s: the chord over +-r, so a car turns with its bogies. */
+  function angleAt(m, s, r) {
+    pointAt(m, s + r, P0); pointAt(m, s - r, P1);
+    return Math.atan2(P0[1] - P1[1], P0[0] - P1[0]);
+  }
+  /** Where a shuttle's rear car is at time t (0..U) and which way it runs (+1, -1): eased runs with a dwell at each end. */
+  function shuttleAt(m, t) {
+    const U = Math.max(0, m.L - (m.cars - 1) * m.gap), run = U / m.speed, cyc = 2 * (run + m.dwell);
+    if (!(U > 0) || !(cyc > 0)) return [0, 1];
+    let q = (((t + m.phase) % cyc) + cyc) % cyc;
+    const ease = k => k * k * (3 - 2 * k);
+    if (q < run) return [U * ease(q / run), 1];
+    q -= run;
+    if (q < m.dwell) return [U, 1];
+    q -= m.dwell;
+    if (q < run) return [U * (1 - ease(q / run)), -1];
+    return [0, -1];
+  }
+  /** The cars of a line mover at time t, pushed onto out. */
+  function lineCars(m, t, out) {
+    let s0, dirn = 1;
+    if (m.closed) s0 = t * m.speed + m.phase;
+    else { const [u, d] = shuttleAt(m, t); dirn = d; s0 = u + (m.cars - 1) * m.gap; }
+    const step = TAU / m.heads;
+    for (let c = 0; c < m.cars; c++) {
+      // car c keeps its place in the train (its id); its role (front, middle, rear) follows the direction of travel
+      const s = s0 - c * m.gap, role = dirn > 0 ? c : m.cars - 1 - c;
+      pointAt(m, s, P0);
+      const x = P0[0], y = P0[1];
+      let ang = angleAt(m, s, 0.4) + (dirn < 0 ? Math.PI : 0);
+      let bank = 0;
+      if (m.bank) {
+        let d = angleAt(m, s + 0.6, 0.3) - angleAt(m, s - 0.6, 0.3);
+        d = ((d + 3 * Math.PI) % TAU) - Math.PI;
+        bank = d * dirn > 0.12 ? 1 : d * dirn < -0.12 ? -1 : 0;
+      }
+      ang = ((ang % TAU) + TAU) % TAU;
+      const face = Math.round(ang / (Math.PI / 2)) & 3;
+      out.push({ id: `${m.id}:${c}`, kind: 'mover', model: m.model, kitRef: m.kit, car: role === 0 ? 0 : role === m.cars - 1 ? 2 : 1, z: m.z,
+        x, y, face, head: Math.round(ang / step) % m.heads, heads: m.heads, bank, flags: 0 });
     }
   }
   /** The cars of every mover at time t, as actors (kind 'mover'). */
   function moverActors(t) {
     const out = [];
     for (const m of movers) {
+      if (m.line) { lineCars(m, t, out); continue; }
       for (let c = 0; c < m.cars; c++) {
         let s = ((t * m.speed + m.phase - c * m.gap) % m.L + m.L) % m.L, i = 0;
         while (i < m.pts.length - 1 && m.cum[i + 1] <= s) i++;
@@ -327,8 +397,31 @@ export function createArtKit({ world, mod, resolve }) {
       if (!gl) continue;
       const p = toScreen(it.x, it.y), dx = Math.round(p.sx - f.pivot.x), dy = Math.round(p.sy - f.pivot.y + (a.kind === 'token' ? Math.round(+a.bob || 0) : 0));
       if (dx > rect[2] || dy > rect[3] || dx + gl.width < rect[0] || dy + gl.height < rect[1]) continue;
-      g.image(gl, 0, 0, gl.width, gl.height, dx, dy, gl.width, gl.height, k);
+      g.image(a.kind === 'mover' ? coveredGlow(gl, dx, dy, it.key, list) : gl, 0, 0, gl.width, gl.height, dx, dy, gl.width, gl.height, k);
     }
+  }
+  // A car's glow without the parts that a slice drawn after it (a tower in front) covers: the slices in front of the car
+  // in its rect are cut out of a copy, on one kept scratch canvas (it grows to the largest car glow, never per frame).
+  let scratch = null, sctx = null;
+  function coveredGlow(gl, dx, dy, key, list) {
+    if (!Number.isFinite(key) || !Array.isArray(list)) return gl;
+    const w = gl.width, h = gl.height;
+    let any = false;
+    for (const it of list) {
+      if (!it.img || !(it.key > key) || it.dx >= dx + w || it.dx + it.sw <= dx || it.dy >= dy + h || it.dy + it.sh <= dy) continue;
+      if (!any) {
+        if (!scratch || scratch.width < w || scratch.height < h) { scratch = createCanvas(Math.max(w, scratch?.width ?? 0), Math.max(h, scratch?.height ?? 0)); sctx = scratch.getContext('2d'); }
+        sctx.globalCompositeOperation = 'source-over';
+        sctx.clearRect(0, 0, scratch.width, scratch.height);
+        sctx.drawImage(gl, 0, 0);
+        sctx.globalCompositeOperation = 'destination-out';
+        any = true;
+      }
+      sctx.drawImage(it.img, it.sx, it.sy, it.sw, it.sh, it.dx - dx, it.dy - dy, it.sw, it.sh);
+    }
+    if (!any) return gl;
+    sctx.globalCompositeOperation = 'source-over';
+    return scratch;
   }
 
   return { modelOf, raster, decor, frame: actorFrame, withMovers, drawEmissive, hasMovers: movers.length > 0 || anyBerthArt };

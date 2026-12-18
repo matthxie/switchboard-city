@@ -58,3 +58,37 @@ test('createArtKit: craft.berth draws one bay per held berth, numbered in the ve
   const two = bays({ p2: { venue: ven.id, berth: b1.id, tx: b1.tx, ty: b1.ty, face: b1.face }, p1: { venue: ven.id, berth: b0.id, tx: b0.tx, ty: b0.ty, face: b0.face } });
   assert.deepEqual(two.map(a => [a.n, a.x]), [[1, b0.tx + 0.5], [2, b1.tx + 0.5]]);
 });
+
+test('createArtKit: line movers run arc-length on a closed line or there and back, with more headings; tile paths keep 4', () => {
+  const dot = { name: 'dot', extent: () => [-2, -2, 2, 2], draw() {} };
+  const ring = Array.from({ length: 64 }, (_, i) => [5 + 3 * Math.cos((i / 64) * 2 * Math.PI), 5 + 3 * Math.sin((i / 64) * 2 * Math.PI)]);
+  const art = { owner: 'x', props: { dot }, movers: () => [
+    { id: 'ring', model: 'dot', line: ring, speed: 2, cars: 3, gap: 1, z: 30, heads: 16 },
+    { id: 'shuttle', model: 'dot', line: [[1.5, 1.5], [6.5, 1.5]], shuttle: true, dwell: 2, speed: 1, cars: 2, gap: 1 },
+    { id: 'old', model: 'dot', path: [[0, 0], [3, 0], [3, 3], [0, 3]], speed: 1 },
+  ] };
+  const world = { villages: [{ name: 'v', block: { x: 0, y: 0, w: 10, h: 10 } }], objects: new Map(), grid: null, mod: { art } };
+  const k = createArtKit({ world, mod: { art }, resolve: () => null });
+  const at = t => Object.fromEntries(k.withMovers({ t, actors: [] }).actors.map(a => [a.id.split(':').slice(2).join(':'), a]));
+  const r = (a, t) => Math.hypot(a.x - 5, a.y - 5);
+  let prev = at(0);
+  for (let t = 0.02; t < 30; t += 0.02) {
+    const cur = at(t);
+    for (const [id, a] of Object.entries(cur)) {
+      const p = prev[id];
+      assert.ok(Math.hypot(a.x - p.x, a.y - p.y) < 0.1, `${id} is continuous at t=${t}`);
+      if (id.startsWith('ring')) { assert.ok(Math.abs(r(a) - 3) < 0.05); assert.equal(a.heads, 16); assert.ok(a.head >= 0 && a.head < 16); }
+      if (id.startsWith('shuttle')) assert.ok(a.y === 1.5 && a.x >= 1.5 - 1e-9 && a.x <= 6.5 + 1e-9, 'the shuttle stays on its line');
+      if (id.startsWith('old')) { assert.equal(a.heads, undefined, 'a tile path mover keeps the 4 headings'); assert.ok([0, 1, 2, 3].includes(a.face)); }
+    }
+    prev = cur;
+  }
+  // the ring runs at its speed: 2 tiles a second along the arc
+  const a0 = at(1)['ring:0'], a1 = at(1.25)['ring:0'];
+  assert.ok(Math.abs(Math.hypot(a1.x - a0.x, a1.y - a0.y) - 0.5) < 0.02);
+  // the shuttle reaches both ends, dwells, and turns round (its front car faces the way it runs)
+  const lo = [], hi = []; for (let t = 0; t < 12; t += 0.1) { lo.push(at(t)['shuttle:1'].x); hi.push(at(t)['shuttle:0'].x); }
+  assert.ok(Math.min(...lo) < 1.6 && Math.max(...hi) > 6.4);
+  assert.equal(at(1)['shuttle:0'].car, 0); assert.equal(at(7)['shuttle:0'].car, 2);
+  assert.deepEqual(at(3.3), at(3.3), 'a pure function of t');
+});
