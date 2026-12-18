@@ -124,12 +124,15 @@ tx('effects: smoke never exceeds 6 puffs on screen [bld.smoke-puff-cap]', (ctx) 
   assert.ok(max <= 6, `saw ${max} puffs`);
 });
 
-tx('effects: the bird V flies every 40 s, not more often [amb.bird-v-every-40s]', (ctx) => {
+tx('effects: a V of birds crosses a 1x view about every 40 s, not more often [amb.bird-v-every-40s]', (ctx) => {
   if (skip) return;
-  const w = world(), e = FX.createEffects({ world: w, mod: null }), { g, calls } = recorder();
+  const w = world(), e = FX.createEffects({ world: w, mod: null }), { g } = recorder();
   if (!e.stats) return ctx.todo('effects needs stats() -> { birds } to count flocks');
+  // a 1x view (640 x 400 css px) on the town centre: the birds are fixed to the world, so a view the size of the
+  // whole world sees more of them
+  const v = viewOf(w, 1), cx = (v.rect[0] + v.rect[2]) / 2, cy = (v.rect[1] + v.rect[3]) / 2, view1x = { ...v, rect: [cx - 320, cy - 200, cx + 320, cy + 200] };
   let flocks = 0, was = 0;
-  for (let f = 0; f < 60 * 130; f += 4) { e.draw(g, { v: 2, x: 0, y: 0, z: 1 }, viewOf(w, 1), { t: f / 60, night: 0, actors: [] }); const b = e.stats().birds || 0; if (b && !was) flocks++; was = b; }
+  for (let f = 0; f < 60 * 130; f += 4) { e.draw(g, { v: 2, x: 0, y: 0, z: 1 }, view1x, { t: f / 60, night: 0, actors: [] }); const b = e.stats().birds || 0; if (b && !was) flocks++; was = b; }
   assert.ok(flocks >= 2 && flocks <= 4, `${flocks} flocks in about 130 s`);
 });
 

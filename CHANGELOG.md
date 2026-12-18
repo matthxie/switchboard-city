@@ -2,6 +2,65 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.5
+
+Additive and off by default for every existing world: the fantasy and Agentville goldens are unchanged, except the
+`switchboard-islands-skins` scene and the birds (below).
+
+- Panning no longer smears or flickers. The night lightmap sat on a grid fixed to the view, so its light pools slid
+  through its 4 px cells as the world moved, and their flicker stepped once per frame drawn (a drag draws at full
+  rate): now the grid is fixed to the world and the flicker steps with the sim time (`lighting.draw(..., t)`). At 1/2
+  and 3/4 zoom the camera translation was not snapped, so each drag frame sampled other art rows and columns of every
+  sprite: now it is whole device px at every zoom (`worldToDevice`). `renderer.release()` also drops the lightmap and a
+  world's emissive layer. `npm run test:visual` runs a pan check (`tools/visual/pan.check.mjs`). Goldens unchanged.
+- Everything drawn for the world now moves with the camera. The V of birds was placed from the view rect, so it stayed
+  fixed on screen while the world panned: the birds are now a flock field fixed to the world (`effects.js`, a V every
+  `BIRD_GAP` px along rows `BIRD_LANE` px apart, flying east; a 1x view still sees about one every 40 s). Labels,
+  badges, click areas and the overlays' `pointOf` used the unsnapped camera (up to 1/2 CSS px off the picture at 1/2
+  and 3/4): `worldToDevice` moved to `render/camera.js`, `worldToCss(cam, { w, h, dpr })` and the renderer's hit rects
+  use it, and DOM labels snap to whole device px. A zoom gesture's held frame maps through the same snapped transform,
+  so a settle does not jump. Goldens: a V of birds is now in view at t = 20 in most scenes (darwin goldens updated).
+- New world `matthxie.cyberpunk`: a look-only world (skin and art kit) over agentville.fantasy. Towers grow with the
+  settlement's tier, homes, lot rank and distance to the centre; a container terminal, a seawall, street neon and
+  hover-car traffic. It lays out tile for tile like agentville.fantasy. `islands/matt.json` uses it.
+- Mod API, additive (no `API_VERSION` change): the art kit (`engine/mod/kit/art.js`, `render/art-kit.js`; FEATURES
+  `art.kit`, `art.emissive`, `art.movers`): a world's own building, prop, hull, berth, decor and mover art, with
+  emissive pixels over the night veil. `art` is a look-only key (a skin-and-art world keeps its parent's `layoutId`).
+- Berths along a quay (FEATURES `venues.quay`): a world's `art.craft.quay = { kinds, reach, pitch, rows }`, or a
+  venue definition's `quay`, places a venue's berths in a row along its land edge, one hull long, facing out; overflow
+  goes to straight rows offshore. The sim uses these berths. It reads the built grid only (no random draws), so the
+  layout is unchanged (`engine/world/quay.js`). agentville.fantasy declares none: its jetty is unchanged.
+- Movers on lines: a mover may give `line` (float tiles) with `closed` or `shuttle` + `dwell`, `heads` (4 to 32) and
+  `bank`; cars move by arc length from `frame.t`. Tile-path movers keep 4 headings. A car's glow is hidden behind towers
+  drawn in front of it. The cyberpunk monorail follows the roads through the core on a smoothed line with stations
+  and a spur to the port.
+- Per-island ground and water: in the separate layout an island's skin now paints its shallows (water that is not the
+  map's open water) and the islets and shallows within 6 tiles of its area, not only its land. Golden
+  `switchboard-islands-skins` (map and town) updated: the dusk and frost islands' shallows take their skins.
+- Wider sea between islands: agentville.fantasy `SEA_GAP` 5 to 8 and `SEA_GAP_SPREAD` 2 to 3 (the gaps still vary by
+  name). A saved island that now stands closer than the gap to another looks for a new centre once (`apart.js`); after
+  that nothing moves it. An archipelago of 20 costs about 25% more tiles; the fit still shows it whole at 3/32 (one level above the 1/16 floor) in a
+  720x460 window. Goldens: every `switchboard-islands-*` scene updated (intended: the wider sea).
+- Quay berths sit one tile of open water off the quay edge, with a one-tile ring of open water round each bay (the
+  quay's wall face no longer covers the hull); the cyberpunk barges get a waterline, a reflection and a hover-wash.
+- Line cars are sliced per 16-px strip at the front-most tile of their body there (`render/slice.js` `sliceSegment`,
+  `sliceBody`; actors may give `body`), so a train draws over its own track and still sorts against towers by strip.
+- Panning: the night light map is anchored to the world and its flicker follows sim time; the camera offset is whole
+  device pixels at every zoom (`worldToDevice`, now in `render/camera.js`), and labels, badges, click areas, overlays
+  and the gesture hold use the same rounded transform. The flying birds are a world-anchored flock (they moved with the
+  screen before). New pan pixel test `tools/visual/pan.check.mjs` (run by `npm run test:visual`). Goldens: 22 scenes
+  updated (intended: a V of birds is now in view in most town scenes, about 35 pixels each).
+- Zoom: an optional finer ladder `FINE_ZOOMS` (1/16 to 6; every old level included), opt-in with
+  `createVillage(host, { zooms: 'fine' })`; the default stays the old ladder (Agentville unchanged). Pinch and
+  trackpad zoom scale continuously round the cursor, drawing the last frame scaled with no rebuild, and snap to the
+  nearest level 200 ms after the gesture (one rebuild). `stepZoom`, `fitCamera` take an optional ladder;
+  `nearestZoom`, `clampZoom` are new. `tools/render --zoom` accepts every ladder level.
+- Host: `village.describe()` projects carry `berths` (each held berth: PR, venue, berth, tile, face) and, for a world
+  with an art kit, `art` (its movers with paths in tiles, decor counts). `village.drawNow()` draws the current camera
+  also while inactive (a capture of a covered view).
+- macOS app: the fine ladder; View menu Zoom In, Zoom Out, Fit Town; `+`, `-`, `0` keys; `scity do zoom in|out|fit`; `scity scene`
+  shows berths and movers; `scity png` draws first, so it shows the current camera when the window is covered.
+
 ## 0.1.4
 
 Additive and off by default: a snapshot without the new field builds and draws as before (every existing golden is

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Visual goldens: renders a fixed set of snapshots at a map zoom and a town zoom with tools/render and compares each PNG
 // with tools/visual/goldens/<platform>/<scene>-<zoom>.png (pngjs + pixelmatch).
-//   npm run test:visual                 compare all; writes test-results/visual/{actual,diff}/ on a mismatch
+//   npm run test:visual                 compare all; writes test-results/visual/{actual,diff}/ on a mismatch; first the
+//                                       determinism and pan checks (determinism.check.mjs, pan.check.mjs)
 //   npm run test:visual -- busy         only the scenes whose name contains "busy"
 //   npm run goldens:update              render again and rewrite the goldens of this platform
 // A mismatch fails with the image name and the pixel count. Goldens are per platform (darwin, linux): Chromium on
@@ -73,6 +74,8 @@ async function main(argv) {
   if (!update) {
     const det = spawnSync(process.execPath, ['--test', path.join(ROOT, 'tools/visual/determinism.check.mjs')], { cwd: ROOT, stdio: 'inherit' });
     if (det.status !== 0) { console.error('visual: the render is not deterministic here, so goldens cannot be compared'); return 1; }
+    const pan = spawnSync(process.execPath, ['--test', path.join(ROOT, 'tools/visual/pan.check.mjs')], { cwd: ROOT, stdio: 'inherit' });
+    if (pan.status !== 0) { console.error('visual: a pan left stale pixels or did not move the picture with the world (test-results/visual/pan/)'); return 1; }
   }
 
   const dir = goldenDir();

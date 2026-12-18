@@ -96,12 +96,32 @@ test('[amb.fountain-sparkle] a fountain twinkles; none without one', () => {
   assert.equal(sp(run(worldOf([]), { t: 1, actors: [] })), 0);
 });
 
-test('[amb.bird-v-every-40s] a V crosses during the first seconds of each 40 s cycle, never in between', () => {
-  const w = worldOf([]), bird = c => c.filter(x => x[0] === 'rect' && x[5] === '#3a2f52').length;
-  assert.ok(bird(run(w, { t: 5, actors: [] })) >= 7);
-  assert.equal(bird(run(w, { t: 25, actors: [] })), 0);
-  assert.ok(bird(run(w, { t: 45, actors: [] })) >= 7);
-  assert.equal(bird(run(w, { t: 70, actors: [] })), 0);
+test('[amb.bird-v-every-40s] a 1x view sees a V of birds cross about every 40 s', () => {
+  const w = worldOf([]), birdsAt = (t, rect) => run(w, { t, actors: [] }, { rect, zoom: 1, mode: 'town' }).filter(x => x[0] === 'rect' && x[5] === '#3a2f52');
+  for (const rect of [[0, 0, 640, 400], [-5000, 3000, -4360, 3400], [12345, -777, 12985, -377]]) {
+    let flocks = 0, was = false;
+    for (let t = 0; t < 160; t += 0.25) { const on = birdsAt(t, rect).length > 0; if (on && !was) flocks++; was = on; }
+    assert.ok(flocks >= 2 && flocks <= 7, `${flocks} flocks in 160 s over ${rect}`);
+  }
+});
+
+test('[amb.bird-v-every-40s] the birds are fixed to the world: a pan does not move them, a smaller view crops them', () => {
+  const w = worldOf([]), key = c => c.filter(x => x[0] === 'rect' && x[5] === '#3a2f52').map(x => x.slice(1, 5).join(','));
+  let seen = 0;
+  for (let t = 0; t < 80; t += 1.5) {
+    const a = key(run(w, { t, actors: [] }, { rect: [0, 0, 640, 400], zoom: 1, mode: 'town' }));
+    const b = key(run(w, { t, actors: [] }, { rect: [37, -23, 677, 377], zoom: 1, mode: 'town' }));
+    const both = key(run(w, { t, actors: [] }, { rect: [-100, -100, 800, 500], zoom: 1, mode: 'town' }));
+    // every bird pixel either view draws is drawn at the same world px by the view that covers both
+    for (const r of [...a, ...b]) assert.ok(both.includes(r), `t ${t}: ${r} is not where the wider view draws it`);
+    seen += a.length;
+  }
+  assert.ok(seen > 0, 'a V crossed in 80 s');
+});
+
+test('[amb.bird-v-every-40s] a Map view draws at most CAPS.birds Vs', () => {
+  const w = worldOf([]), n = run(w, { t: 10, actors: [] }, { rect: [-20000, -20000, 20000, 20000], zoom: 0.0625, mode: 'map' }).filter(x => x[0] === 'rect' && x[5] === '#3a2f52').length;
+  assert.ok(n > 0 && n <= CAPS.birds * 21, `${n} bird rects`);
 });
 
 test('[amb.falling-leaves] leaves fall near trees and are capped', () => {

@@ -70,8 +70,15 @@ try {
     worlds() { return JSON.stringify(listWorlds().map(w => ({ id: w.id, name: w.name ?? w.id }))); },
   select(id) { village.setSelected(id, { pan: false }); post({ select: id ?? null }); },
     activate() {},
-  }, { fps, store, memory: 'low', traffic: createTrafficOverlay({ edges: () => edges }) });
+  }, { fps, store, memory: 'low', zooms: 'fine', traffic: createTrafficOverlay({ edges: () => edges }) });
 } catch (e) { warnings.push(`village failed to start: ${e.message}`); }
+
+// + = - 0 step the zoom ladder and refit (with Command they are the View menu's, sent through sb.zoomStep / sb.fit)
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || !['+', '=', '-', '0'].includes(e.key)) return;
+  e.preventDefault();
+  village?.key(e.key);
+});
 
 globalThis.sb = {
   apply(d) {
@@ -88,6 +95,7 @@ globalThis.sb = {
   setActive(on) { village?.setActive(on); if (on) awake(); },
   setFps(n) { wantFps = n; idleNow = false; village?.setFps(n); awake(); },
   release() { village?.release?.(); },
+  drawNow() { return village?.drawNow?.() ?? 0; },   // scity png: the current camera's pixels, also while the window is covered
 
   // scity (the app's inspection CLI). Computed only when asked.
   scene() {
@@ -97,7 +105,8 @@ globalThis.sb = {
       v: 1, camera: d.camera, viewport: d.viewport, layout: d.layout, lastSnapshotAt: lastNow, selected: d.selected ?? null,
       islands: (d.projects ?? []).map(p => ({ handle: p.name, tiles: p.tiles, rect: p.rect, accent: p.accent,
         label: p.label ?? null, world: p.world ?? islands[p.name]?.world ?? null,
-        ships: typeof p.prs === 'number' ? p.prs : (prs[p.name]?.length ?? 0), shipsFrom: typeof p.prs === 'number' ? 'describe' : 'sent' })),
+        ships: typeof p.prs === 'number' ? p.prs : (prs[p.name]?.length ?? 0), shipsFrom: typeof p.prs === 'number' ? 'describe' : 'sent',
+        berths: p.berths ?? [], ...(p.art ? { art: p.art } : {}) })),
       villagers: (d.agents ?? []).map(a => ({ id: a.id, handle: a.name, island: a.project, status: status(a.id), bucket: a.bucket,
         needsYou: a.needsYou, rect: a.rect })),
       labels: d.labels ?? [], badges: d.badges ?? [], edges, loop: d.loop ?? null, warnings,
@@ -107,6 +116,8 @@ globalThis.sb = {
   },
   worlds() { return JSON.stringify(listWorlds().map(w => ({ id: w.id, name: w.name ?? w.id }))); },
   select(id) { village?.setSelected(id, { pan: true }); post({ select: id }); return !!sessions.get(id); },
+  zoomStep(dir) { village?.key(dir > 0 ? '+' : '-'); awake(); return JSON.stringify(village?.camera() ?? null); },
+  fit() { village?.key('0'); awake(); return JSON.stringify(village?.camera() ?? null); },
   zoom(z) { const c = village.camera(); village.setCamera({ ...c, z }); return JSON.stringify(village.camera()); },
   camera(x, y) { const c = village.camera(); village.setCamera({ ...c, x, y }); return JSON.stringify(village.camera()); },
 };

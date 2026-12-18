@@ -1,7 +1,8 @@
 // Engine v2: camera helpers and the snapshot adapter (A1).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { worldToCss, cssToWorld, fitCamera, stepZoom, zoomAt, clampCamera, ZOOMS } from '../camera.js';
+import { worldToCss, worldToDevice, cssToWorld, fitCamera, stepZoom, zoomAt, clampCamera, ZOOMS, FINE_ZOOMS } from '../camera.js';
+import { toScreen } from '../../engine/core/coords.js';
 import { makeView, viewFromFixture } from '../../contract/snapshot.js';
 
 const vp = { w: 1440, h: 900 };
@@ -53,4 +54,20 @@ test('snapshot: only the fields the engine reads, quiet projects removed, nothin
   const f = viewFromFixture({ v: 1, now, agents, projects: [], dock: null });
   assert.equal(f.now, now);
   assert.deepEqual(f.dock, { loading: [], sailed: [], total: 0, level: 1 });
+});
+
+test('camera: worldToCss with a dpr is where the canvas draws the point (snapped), and a pan moves it by whole device px', () => {
+  for (const dpr of [1, 2]) for (const z of FINE_ZOOMS) {
+    const v = { w: 1000, h: 640, dpr }, view = { cssW: 1000, cssH: 640, dpr };
+    const cam = { x: 12.3417, y: -4.0913, z }, d = worldToDevice(cam, view), p = toScreen(9, 3);
+    const a = worldToCss(cam, v, 9, 3);
+    assert.ok(Math.abs(a.x * dpr - (p.sx * d.scale + d.tx)) < 1e-9 && Math.abs(a.y * dpr - (p.sy * d.scale + d.ty)) < 1e-9, `z ${z} dpr ${dpr}`);
+    // unsnapped it is off by under one device px
+    const u = worldToCss(cam, { w: 1000, h: 640 }, 9, 3);
+    assert.ok(Math.abs(u.x - a.x) * dpr <= 0.5 + 1 / 16 + 1e-9 && Math.abs(u.y - a.y) * dpr <= 0.5 + 1 / 16 + 1e-9);
+    // a pan: the point moves by the change of the device translation, a whole number of device px
+    const cam2 = { x: cam.x + 0.0371, y: cam.y - 0.0219, z }, d2 = worldToDevice(cam2, view), b = worldToCss(cam2, v, 9, 3);
+    const mx = (b.x - a.x) * dpr, my = (b.y - a.y) * dpr;
+    assert.ok(Math.abs(mx - (d2.tx - d.tx)) < 1e-9 && Math.abs(my - (d2.ty - d.ty)) < 1e-9 && Number.isInteger(Math.round(mx * 1e6) / 1e6), `z ${z} dpr ${dpr}: moved ${mx}, ${my}`);
+  }
 });

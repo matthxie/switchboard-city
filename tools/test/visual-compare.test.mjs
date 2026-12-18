@@ -49,7 +49,8 @@ test('render CLI arguments: defaults, checks and errors', () => {
   const a = parseArgs(['in.json', 'out.png', '--zoom', '0.5', '--world', 'x.y', '--size', '300x200', '--seed', '4']);
   assert.deepEqual([a.input, a.out, a.zoom, a.world, a.seed, a.t, a.size], ['in.json', 'out.png', 0.5, 'x.y', 4, 20, { w: 300, h: 200 }]);
   assert.throws(() => parseArgs(['in.json']), /usage/);
-  assert.throws(() => parseArgs(['a', 'b', '--zoom', '3']), /--zoom/);
+  assert.throws(() => parseArgs(['a', 'b', '--zoom', '0.3']), /--zoom/);
+  for (const z of [0.0625, 0.25, 0.5, 1, 2, 3, 6]) assert.equal(parseArgs(['a', 'b', '--zoom', String(z)]).zoom, z);
   assert.throws(() => parseArgs(['a', 'b', '--nope', '1']), /unknown option/);
   assert.throws(() => parseArgs(['a', 'b', '--t']), /needs a value/);
 });

@@ -294,6 +294,9 @@ test('describe: each project has its label (contract 1.3) and the number of its 
   assert.equal(d.layout, 'apart');
   const by = Object.fromEntries(d.projects.map(p => [p.name, [p.label, p.prs]]));
   assert.deepEqual(by, { ana: [null, 0], ben: ['Ben Rock', 2], cy: ['Cy', 5] }, 'a merged PR is not a ship');
+  const held = Object.fromEntries(d.projects.map(p => [p.name, p.berths.length]));
+  assert.deepEqual(held, { ana: 0, ben: 2, cy: 5 }, 'each ship with its berth');
+  assert.ok(d.projects.every(p => p.berths.every(b => Number.isFinite(b.tx) && Number.isFinite(b.ty) && typeof b.berth === 'string')));
   assert.deepEqual(JSON.parse(JSON.stringify(d)), d, 'serialisable');
   v.destroy();
 });
@@ -316,4 +319,17 @@ test("options.memory and release(): the renderer takes the budgets; release() dr
   v.destroy();
   v.release();   // after destroy: nothing
   assert.equal(v.describe().loop.released, 1);
+});
+
+test('drawNow: draws the current camera also while not active; nothing without a world', () => {
+  const { v, dom } = mount();
+  assert.equal(v.drawNow(), 0, 'no world yet');
+  v.update(snap({ agents: agents(2) }));
+  dom.flush();
+  v.setActive(false);
+  const before = v.debug().timing.frames;
+  assert.ok(v.drawNow() >= 2);
+  assert.ok(v.debug().timing.frames > before, 'it drew while inactive');
+  v.destroy();
+  assert.equal(v.drawNow(), 0, 'after destroy: nothing');
 });

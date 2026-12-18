@@ -68,6 +68,9 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {'low' | { preset?: 'low', spriteMB?: number, groundMB?: number, tileMB?: number, atlasPages?: number,
  *   prefetch?: boolean, tileStore?: boolean }} [memory]   render cache budgets (render/memory.js); default: the full
  *   budgets. 'low': smaller caches, no idle prefetch, no Map tiles stored across sessions.
+ * @property {'fine' | number[]} [zooms]   a zoom ladder: 'fine' is render's FINE_ZOOMS (1/16 to 6x, every classic level
+ *   in it). With one, the zoom buttons and keys step through it, wheel and trackpad pinch zoom smoothly round the pointer
+ *   and settle on the nearest level, and every zoom pans freely. Default: the classic levels (ZOOMS) and steps.
  *
  * @typedef {object} Village   what createVillage returns
  * @property {(snapshot?: import('../contract/types.js').SnapshotSource | import('../contract/types.js').SnapshotView) => void} update
@@ -101,9 +104,11 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {number|null} snapshotAt   the snapshot's `now` (ms)
  * @property {string} layout             'shared' or 'apart'
  * @property {{ name: string, label: string|null, tiles: { x: number, y: number, w: number, h: number }, rect: CssRect,
- *   accent: string|null, prs: number }[]} projects   label: the sign's text when the snapshot gives one (contract 1.3
- *   Project.label), else null (the sign shows the name). prs: that project's PRs drawn as ships (they hold a venue berth
- *   this poll; a merged PR sailing away is not counted), 0 when none
+ *   accent: string|null, prs: number, berths: { pr: string, venue: string, berth: string, tx: number, ty: number,
+ *   face: number }[], art?: { movers: object[], decor: object } }[]} projects   label: the sign's text when the snapshot
+ *   gives one (contract 1.3 Project.label), else null (the sign shows the name). prs: that project's PRs drawn as ships
+ *   (they hold a venue berth this poll; a merged PR sailing away is not counted), 0 when none. berths: the berth each of
+ *   them holds. art: the world art kit's movers (paths in tiles) and decor counts, when its world has an art kit
  * @property {{ id: string, name: string, project: string, bucket: string, needsYou: boolean, rect: CssRect|null }[]} agents
  *   rect: the drawn sprite, null when the agent is indoors or off screen
  * @property {{ text: string, cls: string, x: number, y: number }[]} labels
@@ -179,7 +184,7 @@ export function createVillage(host, options = {}) {
   const reduceQuery = win.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
   const reduceMotion = () => !!view?.reduceMotion || !!reduceQuery?.matches;
   // parity: camera.persisted
-  const camera = createCameraCtl({ vp, store, key: CAM_KEY, reduceMotion, now: perfNow });
+  const camera = createCameraCtl({ vp, store, key: CAM_KEY, reduceMotion, now: perfNow, zooms: options.zooms, timers: win, onSettle: () => invalidate() });
   const saved = store.get(CAM_KEY, null);
   if (saved && saved.v === 2) camera.set(saved);
   let firstFit = !saved;
@@ -416,6 +421,8 @@ export function createVillage(host, options = {}) {
     if (!w || !h) return;
     if (camera.tick(perfNow())) { /* tween in flight: schedule() keeps rAF going */ }
     const cam = camera.cam;
+    // a zoom gesture's frames scale the last frame drawn: keep it before the canvas is cleared (renderer holdFrame)
+    const gesture = camera.gesturing && !!world && mode === 'town' && !!renderer?.holdFrame?.();
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     cv.style.width = `${w}px`; cv.style.height = `${h}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -440,8 +447,8 @@ export function createVillage(host, options = {}) {
         const actors = actorList();
         hits = renderer.draw({ cam, view: { cssW: w, cssH: h, dpr }, actors, t: sim?.now ?? 0, fx: evfx.active(sim?.now ?? 0), berths: berths?.prs, night: nf.night, phase: nf.phase ?? undefined,
           mode: cam.z <= 0.25 ? 'map' : 'town', alpha: sim?.alpha ?? 1, selected: sim?.selected ?? null, hoverPanel,
-          still: reduceMotion() || simT != null });
-        runOverlays({ w, h, dpr, cam });
+          still: reduceMotion() || simT != null, gesture });
+        if (!gesture) runOverlays({ w, h, dpr, cam });   // a gesture frame's held picture already has them
         overlays(actors, { w, h, dpr, cam });
       } catch (e) { lastError = e.message; console.warn(`engine: frame failed: ${e.message}`); }
     } else if (world) {
@@ -482,9 +489,10 @@ export function createVillage(host, options = {}) {
   }
 
   // ---------- overlays: badges (canvas, device px) and DOM labels ----------
-  const toCss = (cam, w, h) => (tx, ty) => worldToCss(cam, { w, h }, tx, ty);
+  // where the canvas draws a world point (the snapped camera of the frame, render/camera.js worldToDevice), in CSS px
+  const toCss = (cam, w, h, dpr = win.devicePixelRatio || 1) => (tx, ty) => worldToCss(cam, { w, h, dpr }, tx, ty);
   function overlays(actors, { w, h, dpr, cam }) {
-    const css = toCss(cam, w, h), z = cam.z;
+    const css = toCss(cam, w, h, dpr), z = cam.z;
     // badges and labels only ever look up the agents the frame drew (hits), so only those are resolved (PERF M7: not every
     // agent actor on every frame, which at map zoom was most of this function)
     const byOpaque = new Map(), agentHits = new Map();
@@ -555,7 +563,7 @@ export function createVillage(host, options = {}) {
     }
     const cands = labelCands({ zoom: z, agents, villages, prs, indoorsSel, selected, cursor, hover, hoverVil, alt, bubbles });
     placed = layoutLabels(cands, labelBlockers(agents, z), { w, h, measure });
-    labelLayer?.render(placed);
+    labelLayer?.render(placed, dpr);
   }
 
   // contract 1.3 Project.label by project name, kept per view (the label pass runs every drawn frame)
@@ -640,7 +648,7 @@ export function createVillage(host, options = {}) {
   });
   // every camera move goes through these events or the zoom buttons: draw the next frame
   const onCanvasMove = () => invalidate();
-  const CANVAS_MOVES = ['wheel', 'pointermove', 'pointerup', 'keydown'];
+  const CANVAS_MOVES = ['wheel', 'pointermove', 'pointerup', 'keydown', ...(camera.zooms ? ['gesturechange', 'gestureend'] : [])];
   for (const ev of CANVAS_MOVES) cv.addEventListener(ev, onCanvasMove, { passive: true });
   const offZoom = bindZoomButtons(doc, camera);
   const zoomEls = ['zoom-in', 'zoom-out', 'zoom-reset'].map(id => doc.getElementById(id)).filter(Boolean);
@@ -703,6 +711,16 @@ export function createVillage(host, options = {}) {
      *  the next frame builds what it shows again. For a host whose village is hidden for a while (it cannot rely on a page
      *  timer: WebKit suspends them in a hidden page). */
     release() { if (destroyed || !renderer?.release) return; renderer.release(); released++; },
+    /** Draw now, also while not active (a tool's capture of a hidden or covered view): frames until the queued sprites are
+     *  built (at most `ms` of raster work), then stop. Draws nothing without a world. Returns the frames drawn. */
+    drawNow(ms = 2000) {
+      if (destroyed || !world) return 0;
+      const t0 = perfNow();
+      let n = 0;
+      do { draw(); n++; } while ((renderer?.rasterIdle?.(50) ?? 0) > 0 && perfNow() - t0 < ms);
+      draw();
+      return n + 1;
+    },
     /** Registers an overlay; returns its remove function. */
     addOverlay(o) {
       if (!o || typeof o.draw !== 'function') throw new TypeError('addOverlay(overlay): overlay.draw(frame) must be a function');
@@ -714,7 +732,7 @@ export function createVillage(host, options = {}) {
     destroy() {
       if (destroyed) return;
       destroyed = true; wanted = false;
-      win.cancelAnimationFrame(raf); raf = 0; clearTimeout(timer); timer = 0; clearTimeout(artTimer); artTimer = 0; idleWork.stop();
+      win.cancelAnimationFrame(raf); raf = 0; clearTimeout(timer); timer = 0; clearTimeout(artTimer); artTimer = 0; idleWork.stop(); camera.stop();
       resizeObs.disconnect(); doc.removeEventListener('visibilitychange', onVis);
       input.detach(); offZoom();
       for (const ev of CANVAS_MOVES) cv.removeEventListener(ev, onCanvasMove, { passive: true });
@@ -741,12 +759,20 @@ export function createVillage(host, options = {}) {
         const id = toServerId(hh.id) ?? hh.id;
         if (!drawn.has(id)) { const [x0, y0, x1, y1] = hh.rect; drawn.set(id, rect(x0, y0, x1 - x0, y1 - y0)); }
       }
-      const labels = labelsOf(), ships = berthedByProject();
+      const labels = labelsOf(), ships = berthedByProject(), art = renderer?.art?.() ?? null;
+      // each held berth by project: the PR, its venue berth and tile (where its hull lies)
+      const held = new Map();
+      for (const [id, b] of Object.entries(berths?.prs ?? {})) {
+        const k = id.slice(0, id.lastIndexOf('#'));
+        if (!held.has(k)) held.set(k, []);
+        held.get(k).push({ pr: id.slice(id.lastIndexOf('#') + 1), venue: b.venue, berth: b.berth, tx: b.tx, ty: b.ty, face: b.face });
+      }
       const projects = (world?.villages ?? []).map(v => {
         const b = v.block, pts = [css(b.x, b.y), css(b.x + b.w, b.y), css(b.x, b.y + b.h), css(b.x + b.w, b.y + b.h)];
         const xs = pts.map(p => p.x), ys = pts.map(p => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
         return { name: v.name, label: labels.get(v.name) ?? null, tiles: { x: b.x, y: b.y, w: b.w, h: b.h }, rect: rect(x0, y0, Math.max(...xs) - x0, Math.max(...ys) - y0),
-          accent: renderer?.accents?.().get(v.name) ?? v.accent ?? null, prs: ships.get(v.name) ?? 0 };
+          accent: renderer?.accents?.().get(v.name) ?? v.accent ?? null, prs: ships.get(v.name) ?? 0, berths: held.get(v.name) ?? [],
+          ...(art?.[v.name] ? { art: art[v.name] } : {}) };
       });
       const agents = (view?.agents ?? []).filter(a => !a.hidden).map(a => ({ id: a.id, name: a.name ?? a.id, project: a.project ?? null,
         bucket: a.bucket, needsYou: !!a.needsYou, rect: drawn.get(a.id) ?? null }));
@@ -774,7 +800,7 @@ export function createVillage(host, options = {}) {
         lint: world ? world.lint : [], objects: world ? world.objects.size : 0, quiet: view?.quiet ?? [],
         events: { active: evfx.size, ...evStats }, actors: sim ? sim.actors.size : 0, hitAreas: hits.length, reuse: { ...reuse },
         hits: debugHits(hits, id => sim?.actors.get(id), toS, PANEL_HIT_KINDS), ...(world ? venueDebug({ world, actors }) : {}), badges: badges.map(({ id, kind, l, t, r, b }) => ({ id, kind, l, t, r, b })),
-        clusters: debugClusters(placed), labels: placed.map(p => ({ key: p.key, cls: p.cls, text: p.text })),
+        clusters: debugClusters(placed), labels: placed.map(p => ({ key: p.key, cls: p.cls, text: p.text, left: p.left, top: p.top })),
         items: world ? debugItems(world, mod) : [], townWater: world ? townWater(world, mod) : null,
         outdoors: debugOutdoors(actors, toS), homes: debugHomes(world), walkers: debugWalkers(actors, sim?.now ?? 0),
         selected: sim?.selected != null ? toS(sim.selected) ?? sim.selected : null, cursor, hover, stepped, sprites: renderer?.stats?.() ?? null,

@@ -1,21 +1,10 @@
 // Engine v2 Canvas2D backend (design 3.1, decision D1). Nothing outside render/ touches ctx.
 // Drawing coordinates after begin() are 1x world screen px (core/coords.js toScreen); the transform maps them to
-// device px using camera.js worldToCss conventions: css = (p - toScreen(cam)) * z + view/2.
-import { toScreen } from '../engine/index.js';
+// device px with camera.js worldToDevice (the snapped camera transform, which labels, badges and hit areas use too).
 import { alphaOf } from './art/alpha.js';
+import { worldToDevice } from './camera.js';
 
-/**
- * Device-pixel transform for a camera: device = world1x * scale + (tx, ty).
- * view = { cssW, cssH, dpr }. At integer zooms the translation is snapped to whole device px (crisp pixel art), and at
- * Map zooms (z <= 1/4) too: the Map tiles (map-tiles.js) are baked at the device scale, so a whole-px translation blits
- * them pixel for pixel with no seam between tiles.
- */
-export function worldToDevice(cam, view) {
-  const dpr = view.dpr || 1, s = dpr * cam.z, c = toScreen(cam.x, cam.y);
-  let tx = (view.cssW / 2 - c.sx * cam.z) * dpr, ty = (view.cssH / 2 - c.sy * cam.z) * dpr;
-  if (Number.isInteger(cam.z) || cam.z <= 0.25) { tx = Math.round(tx); ty = Math.round(ty); }
-  return { scale: s, tx, ty };
-}
+export { worldToDevice };
 
 /** A scratch canvas: OffscreenCanvas, else a DOM canvas, else null (silhouette then reports false). */
 function scratchCanvas(w, h, like) {
@@ -243,11 +232,12 @@ export function createGfx(canvas, opts = {}) {
       L.g.globalCompositeOperation = 'source-over';
       return true;
     },
-    drawLayer(name = 'main') {
+    /** m: [k, ox, oy] draws the layer scaled by k and moved by (ox, oy) device px (a zoom gesture's frame). */
+    drawLayer(name = 'main', m) {
       const L = layers.get(name);
       if (!L || L.c.width !== canvas.width || L.c.height !== canvas.height) return false;
       ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (m) ctx.setTransform(m[0], 0, 0, m[0], m[1], m[2]); else ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
       ctx.drawImage(L.c, 0, 0);
       ctx.restore();
@@ -255,6 +245,8 @@ export function createGfx(canvas, opts = {}) {
     },
     /** Forget every layer (a world change, a resize): the next saveLayer makes them again. */
     dropLayers() { layers.clear(); },
+    /** Forget layer `name` only. */
+    dropLayer(name) { layers.delete(name); },
     /**
      * Clip what follows to the union of `rects` ([x0, y0, x1, y1] in 1x world px), each grown to whole device px so the
      * clip edge never blends. unclip() ends it. Draws inside keep the camera transform.

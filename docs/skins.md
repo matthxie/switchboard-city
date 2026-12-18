@@ -77,7 +77,8 @@ that world's skin: its houses, roofs, paving, folk and ground. The layout stays 
 style hook: `engine/world/rules-phase.js` gives `hooks.style` the project's skin as `ctx.skin`
 (`engine/mod/registry.js` `skinFor`), and records `skinWorld` on the village. The renderer then paints that block's
 ground from the same skin (`render/ground.js`), and, in the separate layout, every land tile of the project's area too
-(beach, meadow, the ring road's edge).
+(beach, meadow, the ring road's edge), its shallows (water that is not the map's open water), and the islets and
+shallows within 6 tiles of the area.
 
 Art with colours of its own (trees, bushes, props, the jetty and its skiff, the ships, the fixed parts of a building
 such as a windmill's stone and sails) has no skin key. A skin with a `tint` changes it too: the resolved world keeps its
@@ -90,8 +91,8 @@ The page world's skin is used instead when the named world is unknown, has no sk
 look code reads (another `skinRoot`; `agentville.base` is such a world). A 1.0 snapshot without `world` draws exactly as
 before.
 
-These stay the page world's, for every project: `sea` (the water between islands is shared), `light` (the night veil is
-one layer over the whole map), the islets between islands, and the effect colours of `events` (the events hook gets the
+These stay the page world's, for every project: `sea` and the open water between islands (shared), `light` (the night
+veil is one layer over the whole map), and the effect colours of `events` (the events hook gets the
 page skin; a per-project skin there needs the host to pass one).
 
 The Switchboard adapter sets it per engineer: `toSnapshot({ sessions, worlds: { ana: 'agentville.dusk' } })`, or

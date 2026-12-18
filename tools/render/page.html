@@ -47,11 +47,21 @@ window.renderVillage = async (snapshot, opts = {}) => {
     const make = (await import(`/overlays/${o.id}/index.js`)).default;
     overlays.push(make(Object.fromEntries(Object.entries(o.options || {}).map(([k, v]) => [k, () => v]))));
   }
+  // opts.record: each overlay's path points (moveTo, lineTo, arc) of its last draw go to overlayMarks (pan checks), and
+  // a fixed HUD square is drawn at CSS (2, 2) by one more overlay (it must not move when the camera does)
+  overlayMarks.clear();
+  if (opts.record) {
+    for (let i = 0; i < overlays.length; i++) overlays[i] = recording(overlays[i]);
+    overlays.push({ id: 'hud', draw(f) { f.ctx.fillStyle = HUD.color; f.ctx.fillRect(HUD.x, HUD.y, HUD.w, HUD.h); } });
+  }
   // The install salt and seed are random in a fresh store and change opaque ids and draws, so both are fixed here.
   const seed = opts.seed ?? 1;
-  const q = new URLSearchParams({ t: String(opts.t ?? 20), night: String(opts.night ?? 0), seed: String(seed) });
+  const q = new URLSearchParams({ t: String(opts.t ?? 20), night: String(opts.night ?? 0), seed: String(seed), ...(opts.debug ? { debug: '' } : {}) });
+  // a zoom off the classic levels needs the fine ladder; a classic one keeps the default camera (the goldens' renders)
+  const classic = [0.125, 0.25, 0.5, 1, 2, 3, 4];
   const village = createVillage({ select() {}, activate() {} }, {
     world: opts.world,
+    ...(opts.fine || (opts.zoom != null && !classic.includes(opts.zoom)) ? { zooms: 'fine' } : {}),
     store: memoryStore({ 'va.engine2.salt': '0123456789abcdef0123456789abcdef', 'va.engine2.seed': seed }),
     elements: { labels: null, quietNote: null },
     clock: { now: () => snapshot.now, perf: () => performance.now() },
@@ -74,6 +84,124 @@ window.renderVillage = async (snapshot, opts = {}) => {
   const d = village.debug();
   if (d.error) throw new Error(`render: ${d.error}`);
   return { zoom: d.zoom, cam: d.cam, world: d.world, villages: d.villages.map(v => v.name), timing: d.timing, overlays: overlays.map(o => o.id) };
+};
+
+const overlayMarks = new Map();
+let overlaysShown = true;
+/** Recorded overlays (opts.record) draw (true) or not (false): a pixel check of the world without them. Redraws. */
+window.showOverlays = async on => { overlaysShown = !!on; await drawn(current); };
+// in the corner, inside the 16 device px border that shiftDiff leaves out
+const HUD = { x: 2, y: 2, w: 6, h: 6, color: '#ff00ff' };
+/** An overlay whose drawing is recorded: every moveTo / lineTo / arc point it draws (CSS px), keyed by the agents it
+ *  last looked up with frame.pointOf (so a key names the same mark in two frames), by overlay id. */
+function recording(o) {
+  return { id: o.id, draw(frame) {
+    if (!overlaysShown) { overlayMarks.delete(o.id); return; }
+    const ctx = frame.ctx, rec = [], ids = [], n = new Map();
+    const pointOf = id => { ids.push(id); return frame.pointOf(id); };
+    const px = new Proxy(ctx, {
+      get(t, k) {
+        const v = t[k];
+        if (k === 'moveTo' || k === 'lineTo' || k === 'arc') return (...a) => {
+          const base = `${ids.slice(-2).join('>')}:${k}`, i = n.get(base) ?? 0;
+          n.set(base, i + 1); rec.push([`${base}:${i}`, a[0], a[1]]);
+          return v.apply(t, a);
+        };
+        return typeof v === 'function' ? v.bind(t) : v;
+      },
+      set(t, k, v) { t[k] = v; return true; },
+    });
+    o.draw({ ...frame, ctx: px, pointOf });
+    overlayMarks.set(o.id, rec);
+  } };
+}
+
+// ---- pan checks (tools/visual/pan.check.mjs): the village of the last renderVillage (opts.debug, for dev.step), moved
+// and drawn step by step. The clock moves only by dev.step, so a step's pixels depend on the camera and the steps only.
+const cv = document.getElementById('cv');
+const pixels = () => cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+/** Draws until nothing is left to build (4 calm draws in a row), without moving the clock. */
+async function drawn(v) {
+  for (let calmN = 0, i = 0; calmN < 4; i++) {
+    if (i > 2000) throw new Error('pan: the view did not settle');
+    v.dev.step(0); v.drawNow(500);
+    calmN = calm(v) ? calmN + 1 : 0;
+    if (!calmN) await pause(10);
+  }
+}
+const differ = (a, b, i, j) => a[i] !== b[j] || a[i + 1] !== b[j + 1] || a[i + 2] !== b[j + 2];
+/** The centre (tiles) of the first project a world's art kit draws (its movers ride there); else of the town. */
+window.artCentre = () => {
+  const p = current.describe().projects.find(p => p.art?.movers?.length) ?? null;
+  const d = current.debug(), f = d.focus ?? d.grid;
+  return p ? { x: p.tiles.x + p.tiles.w / 2, y: p.tiles.y + p.tiles.h / 2 } : { x: f.ox + f.w / 2, y: f.oy + f.h / 2 };
+};
+/** Moves the camera to cam and the clock by dt s (that frame draws as a drag frame does), then draws until settled. */
+window.panStep = async (cam, dt) => { current.setCamera({ v: 2, ...cam }); current.dev.step(dt); await drawn(current); };
+/** The canvas now against a fresh draw of the same camera and time (every render cache dropped first). */
+window.freshDiff = async () => {
+  const a = pixels(), aUrl = cv.toDataURL();
+  current.release(); await drawn(current);
+  const b = pixels();
+  let n = 0;
+  for (let i = 0; i < a.length; i += 4) if (differ(a, b, i, i)) n++;
+  return { n, ...(n ? { before: aUrl, fresh: cv.toDataURL() } : {}) };
+};
+/** Pans by (sx, sy) world px with the clock held: the new canvas must be the old one moved by whole device px (the best
+ *  of the offsets round sx, sy x zoom x dpr), where both canvases are at least `margin` px from their edge (the view's
+ *  edge culls). */
+window.shiftDiff = async (sx, sy, margin = 16) => {
+  const z = current.camera().z, k = z * devicePixelRatio, c0 = current.camera();
+  const a = pixels(), aUrl = cv.toDataURL(), W = cv.width, H = cv.height;
+  // world px -> tiles: sx = (x - y) * 16, sy = (x + y) * 8
+  await window.panStep({ x: c0.x + (sx / 16 + sy / 8) / 2, y: c0.y + (sy / 8 - sx / 16) / 2, z }, 0);
+  const b = pixels();
+  const count = (ox, oy) => {
+    let n = 0;
+    const x0 = Math.max(margin, margin - ox), x1 = Math.min(W - margin, W - margin - ox), y0 = Math.max(margin, margin - oy), y1 = Math.min(H - margin, H - margin - oy);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (differ(b, a, (y * W + x) * 4, ((y + oy) * W + x + ox) * 4)) n++;
+    return n;
+  };
+  let best = { n: Infinity };
+  for (let ey = -1; ey <= 1; ey++) for (let ex = -1; ex <= 1; ex++) {
+    const ox = Math.round(sx * k) + ex, oy = Math.round(sy * k) + ey, n = count(ox, oy);
+    if (n < best.n) best = { n, ox, oy };
+  }
+  return { ...best, ...(best.n ? { before: aUrl, after: cv.toDataURL() } : {}) };
+};
+/** Every world-space mark the host places from the frame, in CSS px by key: agent and panel hit areas (click areas),
+ *  badges, labels and the recorded overlay points. */
+window.worldMarks = () => {
+  const d = current.debug(), out = {};
+  for (const h of d.hits) out[`hit:${h.kind ?? 'agent'}:${h.id}`] = [h.x, h.y];
+  for (const b of d.badges) out[`badge:${b.id}`] = [b.l, b.t];
+  for (const l of d.labels) out[`label:${l.key}`] = [l.left, l.top];
+  for (const [id, rec] of overlayMarks) for (const [k, x, y] of rec) out[`overlay:${id}:${k}`] = [x, y];
+  return { marks: out, dpr: devicePixelRatio, birds: !!d.sprites?.effects?.birds, cam: current.camera() };
+};
+/** Device px of the canvas whose colour is exactly css `hex` (#rrggbb), as 'x,y' keys. */
+window.colourPixels = hex => {
+  const p = pixels(), W = cv.width, r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16), out = [];
+  for (let i = 0; i < p.length; i += 4) if (p[i] === r && p[i + 1] === g && p[i + 2] === b) out.push(((i / 4) % W) + ',' + Math.floor(i / 4 / W));
+  return out;
+};
+/** Moves the clock in steps of dt s (each drawn) until the effects drew a V of birds and at least `minPx` device px of
+ *  colour `hex` (the birds) are on the canvas; false after `max` s. */
+window.stepUntilBirds = async (hex, minPx = 20, dt = 1, max = 160) => {
+  for (let s = 0; s <= max; s += dt) {
+    if (current.debug().sprites?.effects?.birds && window.colourPixels(hex).length >= minPx) return true;
+    current.dev.step(dt); await drawn(current);
+  }
+  return false;
+};
+/** The HUD square of opts.record: its device px, all of HUD.color. */
+window.hudIntact = () => {
+  const p = pixels(), W = cv.width, k = devicePixelRatio;
+  for (let y = Math.ceil(HUD.y * k); y < Math.floor((HUD.y + HUD.h) * k); y++) for (let x = Math.ceil(HUD.x * k); x < Math.floor((HUD.x + HUD.w) * k); x++) {
+    const i = (y * W + x) * 4;
+    if (p[i] !== 255 || p[i + 1] !== 0 || p[i + 2] !== 255) return false;
+  }
+  return true;
 };
 window.renderReady = true;
 </script>

@@ -137,8 +137,8 @@ test('apart: a cluster grows round with uneven gaps, not in a line or on a latti
 
 test('apart: the archipelago stays a modest size (grid tiles for 3, 8 and 20 projects)', () => {
   const twenty = [...EIGHT, ['ida', 3], ['jon', 2], ['kim', 7], ['lou', 1], ['max', 4], ['nia', 2], ['oto', 5], ['pia', 3], ['rex', 1], ['sol', 6], ['tia', 2], ['uma', 4]];
-  // about the size of the lattice placement it replaced (74x76, 124x111, 172x175), never much larger
-  for (const [spec, max] of [[THREE, 6200], [EIGHT, 16500], [twenty, 37000]]) {
+  // the wider sea (SEA_GAP 8) costs about 7-25% more tiles than at SEA_GAP 5; never much larger than that
+  for (const [spec, max] of [[THREE, 7000], [EIGHT, 21000], [twenty, 47500]]) {
     const g = build(spec).grid;
     assert.ok(g.w * g.h <= max, `${spec.length} projects: ${g.w}x${g.h} tiles (at most ${max})`);
   }
@@ -220,4 +220,21 @@ test('apart: the base world takes the separate layout too (flat land, no hook ch
   const w = build(THREE, undefined, { mod: resolveMod('agentville.base') });
   assert.equal(w.villages.length, 3);
   for (const v of w.villages) for (const o of w.villages) if (o !== v) assert.ok(!near(v.area, o.area, APART.gap));
+});
+
+test('apart: a saved town placed with a smaller gap spreads out once to the world gap, then stays', () => {
+  const tight = { ...FANTASY, rules: { ...FANTASY.rules, layout: { ...FANTASY.rules.layout, apart: { ...FANTASY.rules.layout.apart, gap: 3, spread: 0 } } } };
+  const persisted = { seed: 1, blocks: {}, lots: {} };
+  build(THREE, persisted, { mod: tight });
+  const before = JSON.stringify(Object.fromEntries(Object.entries(persisted.blocks).map(([n, b]) => [n, b.apart])));
+  build(THREE, persisted);
+  const wide = Object.entries(persisted.blocks).map(([, b]) => b.apart);
+  for (let i = 0; i < wide.length; i++) for (let j = i + 1; j < wide.length; j++) {
+    const a = wide[i], b = wide[j], d = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w), b.y - (a.y + a.h), a.y - (b.y + b.h));
+    assert.ok(d >= FANTASY.rules.layout.apart.gap, `areas ${i} and ${j} are ${d} tiles apart`);
+  }
+  const after = JSON.stringify(Object.fromEntries(Object.entries(persisted.blocks).map(([n, b]) => [n, b.apart])));
+  assert.notEqual(after, before);
+  build(THREE, persisted);
+  assert.equal(JSON.stringify(Object.fromEntries(Object.entries(persisted.blocks).map(([n, b]) => [n, b.apart]))), after, 'stable once spread');
 });

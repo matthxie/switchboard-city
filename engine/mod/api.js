@@ -8,7 +8,9 @@ export const MOD_CODE_MAX = 199;
 /** Additive v1 capabilities. A mod asks `ctx.api.has(name)` before relying on one. Every name listed here is wired:
  *  layout (hooks.layout), terrain.classes (TerrainTable.classes), scatter.at (hooks.scatter per tile), represent.pr,
  *  represent.project, venues (mod.venues + LayoutResult.venues), persist (PersistDecl). */
-export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at', 'represent.pr', 'represent.project', 'venues', 'persist', 'prs.loading']);
+export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at', 'represent.pr', 'represent.project', 'venues', 'persist', 'prs.loading',
+  'art.kit', 'art.emissive', 'art.movers',   // art kit (kit/art.js): a world's own building, prop, hull, decor and mover art
+  'venues.quay']);   // quay berths (world/quay.js): a venue's berths in rows along its land edge (art.craft.quay, VenueDef.quay)
 
 /** @typedef {{
  *  apiVersion: 1, now: number, seed: number,
@@ -134,6 +136,7 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *             info: Record<string, { model?: string, state?: string }>) => Record<string, string>,
  *   shrinkAfterMs?: number,
  *   takes?: string[],
+ *   quay?: { reach?: number, pitch?: number, rows?: number },
  * }} VenueDef
  *  mod.venues: Record<kind, VenueDef> (functions allowed: trusted, in-process). assign defaults to stable first-free.
  *  plan is memoised on kind + level + site; objects outside site.rect, and nodes/berths outside the world, are dropped
@@ -146,6 +149,9 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *   - assign's 5th argument: prId -> { model?, state? } (the PrSpec model and the PR state), e.g. to berth by size.
  *   - takes: other venue kinds whose PRs this kind also berths (a PrSpec naming one of them may take a berth here), e.g. a
  *     layout that has a small venue of its own instead of the big one the PRs name.
+ *   - quay (FEATURES 'venues.quay', world/quay.js): this kind's berths are rows of bays along the edge of the land round
+ *     the site anchor, facing out to sea, in place of plan().berths (plain data; no random draw, no tile or object, so
+ *     the layout is unchanged). A world's art.craft.quay (kit/art.js) wins for the venues of the projects it draws.
  *  world.venues[siteId] = { id, kind, tx, ty, rect, level, nodes, berths, owner? }; resolvePlace('venue:<siteId>')
  *  goes to (tx, ty), the site anchor.
  *

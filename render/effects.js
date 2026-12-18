@@ -1,4 +1,4 @@
-// Engine render: town dressing and ambient effects (M4 P4). Chimney smoke, zZ, fountain sparkle, a V of birds, falling
+// Engine render: town dressing and ambient effects (M4 P4). Chimney smoke, zZ, fountain sparkle, Vs of birds, falling
 // leaves, wave glints, forge and hammer sparks, the stalled bob. Everything is a pure function of t (seconds) and the
 // world: no Math.random, no clock. Cheap: static sources are indexed once, per frame only the ones in view are drawn,
 // and every effect has a hard cap. Drawn through the Gfx interface (rect / poly / image) in 1x world screen px.
@@ -14,8 +14,9 @@ import { drawFlags, ridgeFlags, accentEdges, accentsOf, drawAccentEdges } from '
 // parity: world.wave-glints
 // parity: vil.stalled-bob
 // parity: vil.pose-hammer-sparks-badge
-export const CAPS = Object.freeze({ puffs: 6, zzz: 8, sparkles: 24, leaves: 14, glints: 400, sparks: 16 });
-export const BIRD_EVERY = 40, BIRD_CROSS = 16;
+export const CAPS = Object.freeze({ puffs: 6, zzz: 8, sparkles: 24, leaves: 14, glints: 400, sparks: 16, birds: 6 });
+// birds: the classic V crossed a 640 px view ((640 + 80) px) in BIRD_CROSS s, once every BIRD_EVERY s
+export const BIRD_EVERY = 40, BIRD_CROSS = 16, BIRD_SPEED = (640 + 80) / BIRD_CROSS, BIRD_GAP = BIRD_SPEED * BIRD_EVERY, BIRD_LANE = 480;
 
 const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 const fract = x => x - Math.floor(x);
@@ -166,16 +167,29 @@ export function createEffects({ world, mod, entryOf = null, accents = null, flag
       const k = fract(t / 0.9 + (f.h % 9) / 9);
       if (k < 0.7) burst(f.x + 6, f.y - 4, f.h, k / 0.7);
     }
-    // a V of birds crosses the view every 40 s, west to east, a little higher each time
-    const cyc = Math.floor(t / BIRD_EVERY), u = (t - cyc * BIRD_EVERY) / BIRD_CROSS;
-    if (u >= 0 && u < 1 && r) {
-      last.birds = true;
-      const bx = r[0] - 40 + u * (r[2] - r[0] + 80), by = r[1] + (r[3] - r[1]) * (0.18 + 0.1 * ((cyc * 7) % 5) / 4);
-      for (let i = 0; i < 7; i++) {
-        const side = i % 2 ? 1 : -1, rank = Math.ceil(i / 2), x = Math.round(bx - rank * 7), y = Math.round(by + side * rank * 4 + Math.sin(t * 2 + rank) * 1.5);
-        const up = Math.floor(t * 5 + i) % 2 === 0;
-        g.rect(x - 2, y + (up ? -1 : 1), 2, 1, '#3a2f52'); g.rect(x, y, 1, 1, '#3a2f52'); g.rect(x + 1, y + (up ? -1 : 1), 2, 1, '#3a2f52');
+    // Vs of birds: a flock field fixed to the world (like every other mover), so a pan moves them with the ground. The
+    // world is cut into rows BIRD_LANE px tall; along a row a V flies every BIRD_GAP px, east at BIRD_SPEED, each at its
+    // own height in the row. So a 1x view (640 x 400) sees about one V cross it every 40 s, as the classic one did, and
+    // a V keeps its place in the world when the view moves.
+    if (r) {
+      const m = 40, drift = BIRD_SPEED * t;
+      const j0 = Math.floor((r[1] - m) / BIRD_LANE) - 1, j1 = Math.ceil((r[3] + m) / BIRD_LANE);
+      let vs = 0;
+      for (let j = j0; j <= j1 && vs < CAPS.birds; j++) {
+        const off = (hash(`bird-lane:${j}`) % 1000) / 1000 * BIRD_GAP;
+        const k0 = Math.ceil((r[0] - m - off - drift) / BIRD_GAP), k1 = Math.floor((r[2] + m - off - drift) / BIRD_GAP);
+        for (let k = k0; k <= k1 && vs < CAPS.birds; k++) {
+          const bx = k * BIRD_GAP + off + drift, by = (j + (hash(`bird:${j}:${k}`) % 1000) / 1000) * BIRD_LANE;
+          if (by < r[1] - m || by > r[3] + m) continue;
+          vs++;
+          for (let i = 0; i < 7; i++) {
+            const side = i % 2 ? 1 : -1, rank = Math.ceil(i / 2), x = Math.round(bx - rank * 7), y = Math.round(by + side * rank * 4 + Math.sin(t * 2 + rank) * 1.5);
+            const up = Math.floor(t * 5 + i) % 2 === 0;
+            g.rect(x - 2, y + (up ? -1 : 1), 2, 1, '#3a2f52'); g.rect(x, y, 1, 1, '#3a2f52'); g.rect(x + 1, y + (up ? -1 : 1), 2, 1, '#3a2f52');
+          }
+        }
       }
+      last.birds = vs > 0;
     }
     // flags on home ridges, in the village accent
     if (wantFlags && entryOf) {
@@ -184,7 +198,7 @@ export function createEffects({ world, mod, entryOf = null, accents = null, flag
       drawFlags(g, ridgeFlags(homes, entryOf, acc, true), t, gview);
     }
   }
-  /** { puffs, birds }: smoke puffs and whether the V of birds was on screen in the last draw. */
+  /** { puffs, birds }: smoke puffs and whether a V of birds was on screen in the last draw. */
   const stats = () => ({ ...last });
   return { draw, edges, accents: acc, stats };
 }

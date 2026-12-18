@@ -63,8 +63,12 @@ try {
     snapshot = await json(`/fixtures/engine/${current}.json`);
     clockNow = snapshot.now ?? clockNow;
   }
-  village = createVillage({ select() {}, activate() {} }, { clock: { now: () => clockNow } });
+  // ?zooms=fine: the fine zoom ladder (smooth wheel and pinch, + - 0 keys step it)
+  const fine = params.get('zooms') === 'fine';
+  village = createVillage({ select() {}, activate() {} }, { clock: { now: () => clockNow }, ...(fine ? { zooms: 'fine' } : {}) });
+  if (fine) addEventListener('keydown', e => { if (!e.metaKey && !e.ctrlKey && ['+', '=', '-', '0'].includes(e.key)) village.key(e.key); });
   village.update(snapshot);
+  globalThis.demoVillage = village;   // for browser checks (debug(), describe())
 } catch (e) { showError(e); }
 
 const overlay = createTrafficOverlay({ edges: () => edges });

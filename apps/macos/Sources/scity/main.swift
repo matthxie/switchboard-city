@@ -8,7 +8,7 @@ usage: scity <command>
   scene                          JSON of what is drawn: islands (label, world, ships), villagers, labels, badges, camera
   state                          data source, poll timing, render loop, GitHub reads (no token), RSS and CPU
   do select <id>                 select a villager (id: sb:<engineer>:<handle>; see scene)
-  do zoom <level>                set the zoom (e.g. 0.5, 1, 2)
+  do zoom <level>|in|out|fit     set the zoom (e.g. 0.5, 1, 2; the nearest level), step it, or fit the town
   do camera <x>,<y>              centre the camera on a tile
   do reload | show | hide        reload the village and the roster; open or close the window
   do edit-island name=<n> world=<id> [--dry-run]

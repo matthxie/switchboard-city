@@ -18,6 +18,7 @@ import { sliceIndex, mergeHits } from './hits.js';
 import * as RASTER from './art/raster.js';
 import { READ } from './art/alpha.js';
 import * as GFX from './gfx-canvas2d.js';
+import { worldToDevice } from './camera.js';
 import { ARTVIEW } from '../engine/index.js';
 import { ACTOR } from '../engine/index.js';
 import * as ACTORART from './actor-art.js';
@@ -31,6 +32,8 @@ import * as ATLAS from './actor-atlas.js';
 import { memoryBudget } from './memory.js';
 import { styleKeyFor } from './art/style-key.js';
 import * as CRAFT from './craft-art.js';
+import { createArtKit } from './art-kit.js';
+import { resolveMod } from '../engine/index.js';
 import { venueOutlines } from './venue-outline.js';
 import { anchors as lampAnchors } from './art/props/lighthouse.js';
 import { DECK as PLANK_TOP } from './art/props/pier.js';
@@ -123,7 +126,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   // One ground chunk cache for the renderer's lifetime: keys are content hashes (ground.js), so a rebuilt world reuses
   // every chunk whose tiles did not change. Its presence opts the ground into the budgeted path (bakes per frame, baked Map LOD).
   const groundCache = deps?.groundCache ?? (M.ground ? D.createGroundCache?.(M.ground) : D.createGroundCache?.()) ?? null;
-  let artFailed = false, groundPending = 0, world = null, ground = null, lighting = null, xray = null, artReady = !D.loadClassicArt || !!(deps?.rasterize && !deps?.loadClassicArt), artLoading = null;
+  let artKit = null, artFailed = false, groundPending = 0, world = null, ground = null, lighting = null, xray = null, artReady = !D.loadClassicArt || !!(deps?.rasterize && !deps?.loadClassicArt), artLoading = null;
   // Slices depend on the object's position as well as its sprite, so they cannot live on the shared SpriteEntry
   // (one entry serves every cottage with the same look). Cache them per object id, valid while the object's slice inputs
   // (sliceAt: footprint, walk, run, look) and its sprite entry are unchanged. No world-version check: a rebuilt world
@@ -160,7 +163,9 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       const v = view_(obj), t0 = now();
       let r = null;
       try {
-        r = D.rasterize(obj.model, styleOf(obj),
+        r = artKit?.modelOf(obj) ? artKit.raster(obj, lit, styleOf(obj)) : null;   // a world's own art (art-kit.js)
+        if (r?.empty) return { ...EMPTY };
+        r ??= D.rasterize(obj.model, styleOf(obj),
           { kind: obj.kind === 'building' ? 'building' : 'prop', variant: obj.variant, w: obj.w, h: obj.h, door: obj.door, lit,
             crown: obj.crown, site: siteOf(obj), accent: accentOf(obj), dir: obj.run?.dir ?? obj.dir, len: obj.run?.len ?? obj.len, scale: 1, anim: 0, obj: v });
       } catch { r = null; }
@@ -248,9 +253,9 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   // Classic (world.js): every building but a PR site is drawn with its windows lit once night passes 0.5. The sprite key
   // carries `lit`, so day frames keep their day key (and look) and the lit variant is a separate cache entry.
   let dark = false;
-  const litOf = obj => dark && obj.kind === 'building' && obj.data?.owner !== 'pr';
+  const litOf = obj => dark && ((obj.kind === 'building' && obj.data?.owner !== 'pr') || !!artKit?.modelOf(obj));
   function keyOf(obj, lit) {
-    return D.spriteKey({ model: obj.model, styleKey: styleKey(obj), variant: obj.variant, w: obj.w, h: obj.h,
+    return D.spriteKey({ model: artKit?.modelOf(obj) ?? obj.model, styleKey: styleKey(obj), variant: obj.variant, w: obj.w, h: obj.h,
       door: obj.door?.face, lit, site: siteOf(obj), crown: obj.crown, anim: 0,
       dir: obj.run?.dir ?? obj.dir, len: obj.run?.len ?? obj.len });
   }
@@ -355,7 +360,8 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     // ambient effects read sprite anchors (chimney, ridge, windows) of ready sprites only
     // an injected effects hook (tests, mods) wins over the built-in ambient effects
     if (!deps?.effects) { effects = D.createEffects ? D.createEffects({ world: w, mod, accents, edges: false, entryOf: o => entryOf(o) }) : null; D.effects = effects; }
-    for (const obj of w.objects.values()) {
+    artKit = createArtKit({ world: w, mod, resolve: resolveMod });   // null: no world art in this world (art-kit.js)
+    for (const obj of artKit ? [...w.objects.values(), ...artKit.decor()] : w.objects.values()) {
       if (!STATIC_KINDS.has(obj.kind)) continue;
       const [cx, cy] = D.chunkOf ? chunkIdxVia(obj) : chunkIdx(obj.tx, obj.ty);
       const k = ck(cx, cy);
@@ -383,7 +389,10 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     const x = a.px !== undefined ? a.px + (a.x - a.px) * alpha : a.x, y = a.py !== undefined ? a.py + (a.y - a.py) * alpha : a.y;
     // feet are float tiles with the tile centre at (tx + .5, ty + .5); depth compares the cell's north corner (depth.js feetKey)
     let key;
-    if (D.feetKey) key = D.feetKey(x, y, LAYER.ACTOR);
+    // a body (a car on a raised line): its frontmost tile, over its own line; actorItems keys each strip of it instead
+    const bk = a.body ? SLICE.bodyKey(a) : null;
+    if (bk !== null) key = bk;
+    else if (D.feetKey) key = D.feetKey(x, y, LAYER.ACTOR);
     else { const s = x + y - 1, depth = Math.floor(s), sub = Math.min(3, Math.floor((s - depth) * 4)); key = D.sortKey(depth, sub, LAYER.ACTOR, Math.round(x - y)); }
     // a gull is in the air, wheeling over the masts: drawn over the whole world layer (the classic art draws them last)
     if (a.kind === 'gull') key = D.sortKey(AIR_DEPTH, 0, LAYER.EFFECT, 0);
@@ -403,6 +412,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   // People and critters: the classic character sheets as engine-scale stickers (actor-art.js); carts: the engine's cart
   // prop; anything else (or before the sheets load): a small cached placeholder box.
   function actorSprite(a, x, y, hl = false) {
+    if (artKit) { const k = artKit.frame(a, dark, hl); if (k) return k; }
     if (craftArt && CRAFT.CRAFT_KINDS.has(a.kind)) {
       // a hull wears the look of the project whose venue it lies at (a jetty's owner), else the page world's
       const look = lookOfProject(a.venue != null ? world?.venues?.[a.venue]?.owner : null);
@@ -488,9 +498,14 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       it.img = e.img; it.w = w; it.h = h; it.pivot = { x: e.pivot?.x ?? w / 2, y: e.pivot?.y ?? h };
       if (e.head) it.head = e.head;
       if (e.placeholder) it.ph = true;
+      // a body (a car on a raised line): one piece per strip at the frontmost tile of its body there (slice.js sliceBody);
       // a hull longer than a tile: one piece per 16-px strip, each at the depth of its own stretch of keel (slice.js
       // sliceHull), so the pier planks, the people on them and the next hull sort against each part of it
-      if (e.len > 1 && D.sliceHull && !e.placeholder) {
+      if (a.body && !e.placeholder) {
+        const x0 = Math.round(p.sx - it.pivot.x), parts = SLICE.sliceBody(a, x0, x0 + w);
+        if (parts.length > 1) { parts.forEach((q, i) => items.push({ ...it, key: q.key, clip: [q.L, q.R], lead: i === 0 })); continue; }
+        if (parts.length) it.key = parts[0].key;
+      } else if (e.len > 1 && D.sliceHull && !e.placeholder) {
         const x0 = Math.round(p.sx - it.pivot.x), parts = D.sliceHull({ x: it.x, y: it.y, face: a.face, len: e.len }, x0, x0 + w);
         if (parts.length > 1) {
           parts.forEach((q, i) => items.push({ ...it, key: q.key, clip: [q.L, q.R], lead: i === 0 }));
@@ -587,16 +602,55 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   }
   const SEA = () => mod?.skin?.sea ?? mod?.sea?.color ?? mod?.terrain?.sea?.color ?? '#2b6f9c';
 
+  // ---- zoom gestures: the last frame, scaled
+  // While the host's camera is in a wheel or pinch zoom (frame.gesture), a frame draws the last settled frame (held as a
+  // layer: holdFrame) scaled from its camera to the gesture's, and nothing else: no ground, sprite, tile or atlas page is
+  // made or drawn for the in-between zooms. The first frame after the gesture settles draws (and keeps) the view as usual.
+  let lastDrawn = null, held = null;   // the camera and canvas of the last frame drawn; the held one
+  const builds = { full: 0, keep: 0, map: 0, gesture: 0 };   // frames by how they drew the static world (stats().ways)
+  /** Keep what the canvas shows now (the last frame) for a zoom gesture's frames. The host calls it before it clears the
+   *  canvas for the first gesture frame. False when there is nothing to hold. */
+  function holdFrame() {
+    if (held) return true;
+    if (!lastDrawn || !g.saveLayer || !g.drawLayer || !g.saveLayer('held')) return false;
+    held = lastDrawn;
+    return true;
+  }
+  function dropHeld() { if (held) { g.dropLayer?.('held'); held = null; } }
+  function drawHeld(frame) {
+    const { cam, view } = frame, { cssW, cssH, dpr } = view;
+    if (!held || held.seq !== worldSeq || held.cssW !== cssW || held.cssH !== cssH || held.dpr !== dpr) return null;
+    // held device px -> world -> this camera's device px, both through the snapped transform (worldToDevice) that the
+    // frames themselves draw with, so a gesture that ends on the held level does not jump by the rounding
+    const d = worldToDevice(cam, view), k = d.scale / held.scale;
+    g.begin(dpr, cam);
+    g.clear(SEA());
+    const ok = g.drawLayer('held', [k, d.tx - held.tx * k, d.ty - held.ty * k]);
+    g.end();
+    if (!ok) return null;
+    builds.gesture++; lastWay = 'gesture';
+    return [];
+  }
+
   // ---- draw
   function draw(frame) {
     if (!world) return [];
+    if (frame.gesture && held) { const h = drawHeld(frame); if (h) return h; }
+    dropHeld();
+    const hits = drawView(frame);
+    const { cam, view } = frame, d = worldToDevice(cam, view);
+    lastDrawn = { scale: d.scale, tx: d.tx, ty: d.ty, cssW: view.cssW, cssH: view.cssH, dpr: view.dpr, seq: worldSeq };
+    return hits;
+  }
+  function drawView(frame) {
     const { cam, view } = frame, { cssW, cssH, dpr } = view, z = cam.z;
     frameStill = !!frame.still;
     dark = (frame.night ?? 0) > 0.5;
     const c0 = toScreen(cam.x, cam.y), hw = cssW / 2 / z, hh = cssH / 2 / z;
     const rect = [c0.sx - hw, c0.sy - hh, c0.sx + hw, c0.sy + hh];
     const gview = { cssW, cssH, dpr, rect, mode: frame.mode, zoom: z };
-    const toCss = (x, y) => [(x - c0.sx) * z + cssW / 2, (y - c0.sy) * z + cssH / 2];
+    // world px -> CSS px where the canvas draws it (the snapped transform): hit areas, badges and labels move with it
+    const dv = worldToDevice(cam, view), dk = dpr || 1, toCss = (x, y) => [(x * dv.scale + dv.tx) / dk, (y * dv.scale + dv.ty) / dk];
     const isMap = z <= MAP_ZOOM || frame.mode === 'map';
     g.begin(dpr, cam);
     let ph = now();
@@ -671,6 +725,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     lap('stat');
 
     // actors: cull by screen rect, sort once per frame; with the hover outline of a venue (a pier) in among them
+    if (artKit?.hasMovers) frame = artKit.withMovers(frame);   // a world's movers ride with the actors, at frame.t
     let items = actorItems(frame, rect);
     if (frame.hoverPanel && hoveredToken(frame.hoverPanel) == null) {
       const ol = outlineItems(venueOutlines(visObjs), '#ffe9a8');
@@ -731,6 +786,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       hits = mergeHits(stat.hits, D.buildHits(items, toCss, { index: stat.index }));
     }
     if (debug) draws.frames++;
+    if (way === 'full' || way === 'keep') builds[way]++;
     const drawnSlices = stat.list;   // the slices drawn this frame (all of the view's), for the x-ray
     lastWay = way;
     lap('world');
@@ -759,12 +815,13 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       // parity: night.veil-light-pools (a mod's extra pools: lanterns, braziers, anything not tied to an object)
       let pools = lighting.lights(visObjs, drawn, windowsOf);
       try { const extra = mod?.extraLights?.(world, frame.actors || []); if (Array.isArray(extra) && extra.length) pools = pools.concat(extra); } catch { /* a bad mod hook adds no pools */ }
-      lighting.draw(g, cam, gview, pools);
+      lighting.draw(g, cam, gview, pools, frame.t);
     }
+    artKit?.drawEmissive(g, stat.list, rect, frame.night ?? 0, dark, drawnItems);   // a world's emissive art, over the veil
     // x-ray: occluded passers-by only, judged and drawn at their drawn (interpolated) sprite rect against the slices
     // actually drawn in front of them
     if (xray) {
-      const occ = drawnItems.filter(it => xray.occluded(it.actor, { item: it, slices: drawnSlices }));
+      const occ = drawnItems.filter(it => it.actor.kind !== 'mover' && xray.occluded(it.actor, { item: it, slices: drawnSlices }));
       if (occ.length) xray.draw(g, cam, occ, drawnSlices, { night: frame.night ?? 0 });
     }
     // the figure's top (doll frames carry `head`, the topmost opaque row; sheet frames do not): marks sit on it
@@ -1078,7 +1135,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       groundPending = pending + gp;
       // keep the layer only once every tile is fresh (a stand-in must not stick)
       mapKey = keepOn && !groundPending && g.saveLayer?.() ? key : null;
-      lastWay = 'map';
+      lastWay = 'map'; builds.map++;
     }
     // every actor from the actor atlas at the device scale. A page that fills up starts over: then the slots found
     // before it did are gone, and the frame's slots are all found again on the fresh page before any is drawn
@@ -1103,7 +1160,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       const windowsOf = o => { const e = entryOf(o), ws = e?.anchors?.windows; return Array.isArray(ws) && ws.length && e.pivot ? ws.map(w => ({ x: w.x - e.pivot.x, y: w.y - e.pivot.y })) : null; };
       let pools = lighting.lights(objs(), drawn, windowsOf);
       try { const extra = mod?.extraLights?.(world, frame.actors || []); if (Array.isArray(extra) && extra.length) pools = pools.concat(extra); } catch { /* a bad mod hook adds no pools */ }
-      lighting.draw(g, cam, gview, pools);
+      lighting.draw(g, cam, gview, pools, frame.t);
     }
     if (D.selectionMarks && D.drawMarks) {
       // the head height of a drawn actor is its drawn frame's; any other is looked up (a mark of an actor off the view)
@@ -1240,7 +1297,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
 
   /** Sprite streaming state (captures wait for pending = 0): chunks' placeholder objects and the cache queue. */
   function stats() {
-    return { pending: visPending, way: lastWay, phase: { ...phase }, prefetch: pre ? { done: pre.done, full: pre.full, chunks: pre.todo?.length ?? null, at: pre.i } : null, artReady, artFailed, actorArt: actorArt?.ready ?? null, actorLooks: actorArt?.stats?.().looks ?? null, actorDoll: actorArt?.stats?.().doll ?? null, effects: effects?.stats?.() ?? null, rasterN, failed: failedN,
+    return { pending: visPending, way: lastWay, ways: { ...builds }, held: !!held, phase: { ...phase }, prefetch: pre ? { done: pre.done, full: pre.full, chunks: pre.todo?.length ?? null, at: pre.i } : null, artReady, artFailed, actorArt: actorArt?.ready ?? null, actorLooks: actorArt?.stats?.().looks ?? null, actorDoll: actorArt?.stats?.().doll ?? null, effects: effects?.stats?.() ?? null, rasterN, failed: failedN,
       rasterMs: Math.round(rasterMs), groundPending, mapTiles: mapTiles?.stats?.() ?? null, actorAtlas: atlas?.stats?.() ?? null, mapStore: tileStore?.stats?.() ?? null, mapBake: Object.fromEntries(Object.entries(mb).map(([k, v]) => [k, Math.round(v)])), ...(debug ? { draws: { ...draws } } : {}), keys: keys.size, failedKeys: failedKeys.slice(), sprites: { failed: failedN, failedKeys: failedKeys.slice() }, ...(cache.stats?.() || {}) };
   }
   /** Debug: false always takes the full draw (no kept layers), true (default) keeps the still view. */
@@ -1248,16 +1305,16 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   /** Debug: false draws Map zoom's actors from their own frames (no actor atlas), true (default) from the atlas. */
   function setAtlas(on) { debugNoAtlas = !on; }
   /**
-   * Drop every cache and kept layer: the sprites and their slices, the ground bakes, the Map tiles and atlas pages, and
-   * the gfx's kept layers. The world stays; the next frame builds what it shows again (as after a world change). The host
-   * calls it (village.release) when its view has been hidden a while.
+   * Drop every cache and kept layer: the sprites and their slices, the ground bakes, the Map tiles and atlas pages, the
+   * lightmap and a world's emissive layer, and the gfx's kept layers. The world stays; the next frame builds what it
+   * shows again (as after a world change). The host calls it (village.release) when its view has been hidden a while.
    */
   function release() {
-    g.dropLayers?.();
+    g.dropLayers?.(); held = null; lastDrawn = null;
     layerKey = null; mapKey = null; stat = null; lastCamKey = null; lastMap = null; pre = null; lastTown = null;
     sliceCache.clear();
     for (const c of chunks.values()) { c.built = false; c.list = []; c.pending = new Map(); }
-    cache.clear?.(); groundCache?.release?.(); mapTiles?.release?.(); atlas?.release?.();
+    cache.clear?.(); groundCache?.release?.(); mapTiles?.release?.(); atlas?.release?.(); lighting?.release?.(); artKit?.release?.();
     tileCv = null; tileG = null; visPending = 0;
   }
   /** Build queued sprites for up to `ms` outside a frame; returns how many were built (the caller redraws if any). */
@@ -1391,5 +1448,6 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     if (!more && v.groundDone) v.done = true;
     return { built, baked, more };
   }
-  return { setWorld, draw, stats, setKeep, setAtlas, release, memory: M, rasterIdle, prefetchIdle, wantsPrefetch, entryOf, noteSeen: ids => actorArt?.noteSeen?.(ids), accents: () => accents };
+  return { setWorld, draw, holdFrame, stats, setKeep, setAtlas, release, memory: M, rasterIdle, prefetchIdle, wantsPrefetch, entryOf, noteSeen: ids => actorArt?.noteSeen?.(ids), accents: () => accents,
+    art: () => artKit?.describe?.() ?? null };
 }

@@ -64,6 +64,9 @@ The window shows in the Dock by default. "Menu Bar Only (No Dock Icon)" in the a
 menu-bar item shows how many sessions need you (your `needs_human` sessions and messages waiting for you). The window
 keeps its size and place. Launch at login is off.
 
+Zoom: pinch or scroll on the village zooms smoothly round the pointer and settles on the nearest level (1/16 to 6x);
+View > Zoom In (⌘=), Zoom Out (⌘-) and the + and - keys step one level; View > Fit Town (⌥⌘0) or 0 fits the town.
+
 ## What it reads
 
 | Source | What | When | Kept |
@@ -141,10 +144,11 @@ ln -s ~/Applications/SwitchboardCity.app/Contents/MacOS/scity ~/.local/bin/scity
 
 ```sh
 scity state [--sample S]        # roster source and poll timing, render loop, github block (token present, refresh times, rate limits, errors), RSS and CPU
-scity scene                     # what is drawn: islands (label, world, ships), villagers, labels, badges, camera
-scity png /tmp/v.png [--width N]   # the village's pixels, from the web view
+scity scene                     # what is drawn: islands (label, world, ships and their berths, a world art kit's movers), villagers, labels, badges, camera
+scity png /tmp/v.png [--width N]   # the village's pixels at the current camera, from the web view (drawn first, also when covered)
 scity do select <id>            # select a villager; the reply has the detail strip
-scity do zoom 0.5 | camera x,y | reload | show | hide | minimize | deminimize
+scity do zoom 0.5 | zoom in | zoom out | zoom fit   # a level (the nearest of 1/16 to 6x), a step, or fit the town
+scity do camera x,y | reload | show | hide | minimize | deminimize
 scity do edit-island name=<n> world=<id> [--dry-run]   # --dry-run: the planned gh calls and the JSON, no writes
 scity fixture <file.json> | --live
 ```
