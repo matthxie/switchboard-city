@@ -31,15 +31,29 @@ test('begin sizes the canvas to device px and maps world to CSS like worldToCss'
   }
 });
 
-test('translation is integer at integer zoom and at Map zoom, exact at other fractional zooms', () => {
+test('translation is whole device px at every zoom (a fractional device scale adds the same small tie nudge)', () => {
   const v = { cssW: 801, cssH: 601, dpr: 1.5 };
-  const t = worldToDevice({ x: 1.3, y: 0.7, z: 3 }, v);
+  const t = worldToDevice({ x: 1.3, y: 0.7, z: 2 }, v);
   assert.ok(Number.isInteger(t.tx) && Number.isInteger(t.ty));
-  assert.equal(t.scale, 4.5);
-  const u = worldToDevice({ x: 1.3, y: 0.7, z: 0.5 }, v);
-  assert.ok(!Number.isInteger(u.tx) || !Number.isInteger(u.ty));
+  assert.equal(t.scale, 3);
   // Map zoom: the tiles are baked at the device scale, so they blit whole-px (no seams between tiles)
   for (const z of [0.25, 0.125]) { const m = worldToDevice({ x: 1.3, y: 0.7, z }, v); assert.ok(Number.isInteger(m.tx) && Number.isInteger(m.ty)); }
+  // 1/2 at dpr 1.5 is a device scale of 0.75: whole px plus a nudge that keeps device pixel centres off texel edges
+  const u = worldToDevice({ x: 1.3, y: 0.7, z: 0.5 }, v), fx = u.tx - Math.floor(u.tx), fy = u.ty - Math.floor(u.ty);
+  assert.ok(fx > 0 && fx < 0.1 && fy === fx, `nudge ${fx}, ${fy}`);
+});
+
+test('a sub-pixel pan moves the picture by whole device px only: each world point keeps its place inside its device px', () => {
+  // the pan smear: at 1/2 and 3/4 an unsnapped translation moved every sprite by a fraction of a device px each drag
+  // frame, so nearest-neighbour sampling dropped other art rows and columns each frame and the picture crawled
+  for (const dpr of [1, 2]) for (const z of [0.5, 0.75, 1, 2, 3]) {
+    const v = { cssW: 640, cssH: 400, dpr }, phase = new Set();
+    for (let i = 0; i < 40; i++) {
+      const cam = { x: 10 + i * 0.0137, y: 7 - i * 0.0091, z }, m = worldToDevice(cam, v);
+      phase.add(`${(((m.tx % 1) + 1) % 1).toFixed(9)},${(((m.ty % 1) + 1) % 1).toFixed(9)}`);
+    }
+    assert.equal(phase.size, 1, `dpr ${dpr} zoom ${z}: the device px phase changed during the pan`);
+  }
 });
 
 test('view centre lands on the device centre', () => {

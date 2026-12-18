@@ -6,14 +6,20 @@ import { alphaOf } from './art/alpha.js';
 
 /**
  * Device-pixel transform for a camera: device = world1x * scale + (tx, ty).
- * view = { cssW, cssH, dpr }. At integer zooms the translation is snapped to whole device px (crisp pixel art), and at
- * Map zooms (z <= 1/4) too: the Map tiles (map-tiles.js) are baked at the device scale, so a whole-px translation blits
- * them pixel for pixel with no seam between tiles.
+ * view = { cssW, cssH, dpr }. The translation is snapped to whole device px at every zoom. Then where a world pixel
+ * lands inside a device pixel depends on the world point and the zoom only, not on the camera: a pan moves the whole
+ * picture by whole device px, and a sprite keeps the device pixels it covers (at 1/2 or 3/4 zoom an unsnapped pan made
+ * nearest-neighbour sampling drop other rows and columns of every sprite each frame: the picture crawled). The Map
+ * tiles (map-tiles.js) are baked at the device scale, so they also blit pixel for pixel, with no seam between tiles.
+ * At a fractional device scale above Map zoom (3/4: 0.75 or 1.5) some device pixel centres fall exactly on an art
+ * pixel's edge, and Chromium rounds such a tie by where the draw sits on the canvas, so a pan flipped them; TIE_NUDGE
+ * (1/16 device px) moves every centre off the edges at the ladder's scales.
  */
+const TIE_NUDGE = 1 / 16;
 export function worldToDevice(cam, view) {
   const dpr = view.dpr || 1, s = dpr * cam.z, c = toScreen(cam.x, cam.y);
-  let tx = (view.cssW / 2 - c.sx * cam.z) * dpr, ty = (view.cssH / 2 - c.sy * cam.z) * dpr;
-  if (Number.isInteger(cam.z) || cam.z <= 0.25) { tx = Math.round(tx); ty = Math.round(ty); }
+  let tx = Math.round((view.cssW / 2 - c.sx * cam.z) * dpr), ty = Math.round((view.cssH / 2 - c.sy * cam.z) * dpr);
+  if (cam.z > 0.25 && !Number.isInteger(s)) { tx += TIE_NUDGE; ty += TIE_NUDGE; }
   return { scale: s, tx, ty };
 }
 

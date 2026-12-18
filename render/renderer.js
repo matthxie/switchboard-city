@@ -803,7 +803,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       // parity: night.veil-light-pools (a mod's extra pools: lanterns, braziers, anything not tied to an object)
       let pools = lighting.lights(visObjs, drawn, windowsOf);
       try { const extra = mod?.extraLights?.(world, frame.actors || []); if (Array.isArray(extra) && extra.length) pools = pools.concat(extra); } catch { /* a bad mod hook adds no pools */ }
-      lighting.draw(g, cam, gview, pools);
+      lighting.draw(g, cam, gview, pools, frame.t);
     }
     artKit?.drawEmissive(g, stat.list, rect, frame.night ?? 0, dark, drawnItems);   // a world's emissive art, over the veil
     // x-ray: occluded passers-by only, judged and drawn at their drawn (interpolated) sprite rect against the slices
@@ -1148,7 +1148,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       const windowsOf = o => { const e = entryOf(o), ws = e?.anchors?.windows; return Array.isArray(ws) && ws.length && e.pivot ? ws.map(w => ({ x: w.x - e.pivot.x, y: w.y - e.pivot.y })) : null; };
       let pools = lighting.lights(objs(), drawn, windowsOf);
       try { const extra = mod?.extraLights?.(world, frame.actors || []); if (Array.isArray(extra) && extra.length) pools = pools.concat(extra); } catch { /* a bad mod hook adds no pools */ }
-      lighting.draw(g, cam, gview, pools);
+      lighting.draw(g, cam, gview, pools, frame.t);
     }
     if (D.selectionMarks && D.drawMarks) {
       // the head height of a drawn actor is its drawn frame's; any other is looked up (a mark of an actor off the view)
@@ -1293,16 +1293,16 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   /** Debug: false draws Map zoom's actors from their own frames (no actor atlas), true (default) from the atlas. */
   function setAtlas(on) { debugNoAtlas = !on; }
   /**
-   * Drop every cache and kept layer: the sprites and their slices, the ground bakes, the Map tiles and atlas pages, and
-   * the gfx's kept layers. The world stays; the next frame builds what it shows again (as after a world change). The host
-   * calls it (village.release) when its view has been hidden a while.
+   * Drop every cache and kept layer: the sprites and their slices, the ground bakes, the Map tiles and atlas pages, the
+   * lightmap and a world's emissive layer, and the gfx's kept layers. The world stays; the next frame builds what it
+   * shows again (as after a world change). The host calls it (village.release) when its view has been hidden a while.
    */
   function release() {
     g.dropLayers?.(); held = null; lastDrawn = null;
     layerKey = null; mapKey = null; stat = null; lastCamKey = null; lastMap = null; pre = null; lastTown = null;
     sliceCache.clear();
     for (const c of chunks.values()) { c.built = false; c.list = []; c.pending = new Map(); }
-    cache.clear?.(); groundCache?.release?.(); mapTiles?.release?.(); atlas?.release?.();
+    cache.clear?.(); groundCache?.release?.(); mapTiles?.release?.(); atlas?.release?.(); lighting?.release?.(); artKit?.release?.();
     tileCv = null; tileG = null; visPending = 0;
   }
   /** Build queued sprites for up to `ms` outside a frame; returns how many were built (the caller redraws if any). */

@@ -5,6 +5,8 @@ import { toScreen } from '../engine/index.js';
 
 export const MAX_POOLS = 480;   // classic lights every pool in view (a busy town has several hundred); 160 left the outskirts dark
 export const LIGHTMAP_SCALE = 4;
+const DITHER_CELLS = 8;
+export const FLICKER_HZ = 2;   // flicker steps per second of sim time: the classic's step (every 4th frame at 8 fps)
 export const GLOW_FROM = 0.35;
 export const WINDOWS_FROM = 0.5;   // classic: past this night amount every building's windows are drawn lit (the lit sprite variant; the dim pools show at any night > 0)
 export const POOL_LIFT = 0.88;   // classic: how much of the night veil a light pool removes at its centre
@@ -92,6 +94,8 @@ export function createLighting({ world, createCanvas = defaultCanvas, lightsFor,
     /** Override the night amount directly (?night=). */
     setNight(n) { night = clamp01(n); },
     night: () => night,
+    /** Drop the lightmap canvases (the renderer's release): the next night frame makes them again. */
+    release() { map = glow = mctx = gctx = null; lastSig = null; },
     /** All lights from world objects (+ lanterns carried by actors at night). */
     lights(objects, actors, windowsOf) {
       const out = [];
@@ -110,39 +114,53 @@ export function createLighting({ world, createCanvas = defaultCanvas, lightsFor,
       }
       return out;
     },
-    /** Draw the veil and pools. view = { cssW, cssH, dpr }. Returns the number of pools drawn. */
-    draw(gfx, cam, view, lightList) {
+    /**
+     * Draw the veil and pools. view = { cssW, cssH, dpr }; t: the frame's sim time in seconds (the renderer's frame.t).
+     * The lightmap's cells sit on a grid fixed to the world (one cell is LIGHTMAP_SCALE css px), so a pan moves the
+     * pools with the sprites under them instead of sliding them through cells fixed to the screen. The flicker steps
+     * with t (FLICKER_HZ), not with frames drawn: a drag's full-rate frames neither speed it up nor rebuild the map
+     * each frame. Without t (an older caller), the flicker steps every 4th frame.
+     */
+    draw(gfx, cam, view, lightList, t) {
       if (night < 0.02) return 0;
       frame++;
-      const z = cam.z || 1, cs = toScreen(cam.x, cam.y);
-      const wx0 = cs.sx - view.cssW / 2 / z, wy0 = cs.sy - view.cssH / 2 / z, ww = view.cssW / z, wh = view.cssH / z;
-      const lw = Math.max(1, Math.ceil(view.cssW / LIGHTMAP_SCALE)), lh = Math.max(1, Math.ceil(view.cssH / LIGHTMAP_SCALE));
+      const z = cam.z || 1, cs = toScreen(cam.x, cam.y), cell = LIGHTMAP_SCALE / z;
+      const vx0 = cs.sx - view.cssW / 2 / z, vy0 = cs.sy - view.cssH / 2 / z, ww = view.cssW / z, wh = view.cssH / z;
+      // the map's origin steps by DITHER_CELLS: the canvas dithers gradients in an 8 px pattern fixed to the map, so a
+      // pool must keep its place modulo 8 cells to keep its pixels
+      const ix = Math.floor(vx0 / cell / DITHER_CELLS) * DITHER_CELLS, iy = Math.floor(vy0 / cell / DITHER_CELLS) * DITHER_CELLS;
+      const wx0 = ix * cell, wy0 = iy * cell;
+      const lw = Math.ceil(view.cssW / LIGHTMAP_SCALE) + DITHER_CELLS, lh = Math.ceil(view.cssH / LIGHTMAP_SCALE) + DITHER_CELLS;
       if (!map || map.width !== lw || map.height !== lh) {
         map = createCanvas(lw, lh); glow = createCanvas(lw, lh); mctx = map.getContext('2d'); gctx = glow.getContext('2d'); lastSig = null;
       }
       const all = lightList ?? api.lights();
       // pools: only those whose reach touches the view, nearest to the view centre first
-      const vcx = wx0 + ww / 2, vcy = wy0 + wh / 2;
+      const vcx = vx0 + ww / 2, vcy = vy0 + wh / 2;
       const vis = [];
       for (const l of all) {
         const lr = l.r * POOL_SCALE;
-        if (l.x + lr < wx0 || l.x - lr > wx0 + ww || l.y + lr < wy0 || l.y - lr > wy0 + wh) continue;
+        if (l.x + lr < vx0 || l.x - lr > vx0 + ww || l.y + lr < vy0 || l.y - lr > vy0 + wh) continue;
         vis.push({ l, d: (l.x - vcx) ** 2 + (l.y - vcy) ** 2 });
       }
       vis.sort((a, b) => a.d - b.d || (a.l.id < b.l.id ? -1 : 1));
-      const pools = vis.slice(0, maxPools).map(v => v.l);
-      const sig = `${pools.map(l => `${l.id}@${l.x | 0},${l.y | 0}`).join('|')}#${cam.x},${cam.y},${z}#${view.cssW}x${view.cssH}#${night.toFixed(2)}`;
-      if (sig !== lastSig || frame % 4 === 0) { rebuild(pools, wx0, wy0, z, lw, lh, view); lastSig = sig; }
+      // the nearest maxPools, drawn in id order: each erase and glow rounds, so an order that follows the view centre
+      // changes the pixels where pools overlap as the view pans
+      const pools = vis.slice(0, maxPools).map(v => v.l).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      const timed = Number.isFinite(t), flick = timed ? Math.floor(t * FLICKER_HZ) : frame / 4;
+      const sig = `${pools.map(l => `${l.id}@${l.x | 0},${l.y | 0}`).join('|')}#${ix},${iy},${z}#${lw}x${lh}#${night.toFixed(2)}${timed ? `#${flick}` : ''}`;
+      if (sig !== lastSig || (!timed && frame % 4 === 0)) { rebuild(pools, wx0, wy0, z, flick); lastSig = sig; }
+      const mw = lw * cell, mh = lh * cell;
       gfx.setComposite('source-over');
-      gfx.image(map, 0, 0, lw, lh, wx0, wy0, ww, wh);
-      if (night > GLOW_FROM) { gfx.setComposite('lighter'); gfx.image(glow, 0, 0, lw, lh, wx0, wy0, ww, wh, clamp01((night - GLOW_FROM) / 0.4)); }
+      gfx.image(map, 0, 0, lw, lh, wx0, wy0, mw, mh);
+      if (night > GLOW_FROM) { gfx.setComposite('lighter'); gfx.image(glow, 0, 0, lw, lh, wx0, wy0, mw, mh, clamp01((night - GLOW_FROM) / 0.4)); }
       gfx.setComposite('source-over');
       return pools.length;
     },
   };
 
-  function rebuild(pools, wx0, wy0, z, lw, lh, view) {
-    const k = z / LIGHTMAP_SCALE, flick = frame / 4;
+  function rebuild(pools, wx0, wy0, z, flick) {
+    const k = z / LIGHTMAP_SCALE, lw = map.width, lh = map.height;
     mctx.globalCompositeOperation = 'source-over';
     mctx.clearRect?.(0, 0, lw, lh);
     mctx.fillStyle = veilColor(night, dusk, VEIL);
