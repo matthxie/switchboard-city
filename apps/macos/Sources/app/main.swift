@@ -339,8 +339,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         case "png":
             // The PNG goes back to the CLI, which writes the file: the app never writes to a path a caller names.
             guard let v = needVillage() else { return }
-            v.png(width: (req["width"] as? NSNumber).map { CGFloat($0.doubleValue) }) { png, err in
-                png != nil ? reply(["ok": true, "png": png!.base64EncodedString()]) : fail(err ?? "snapshot failed")
+            // draw the current camera first: a covered or idle window has not drawn since its last change
+            v.eval("sb.drawNow()") { _, _ in
+                v.png(width: (req["width"] as? NSNumber).map { CGFloat($0.doubleValue) }) { png, err in
+                    png != nil ? reply(["ok": true, "png": png!.base64EncodedString()]) : fail(err ?? "snapshot failed")
+                }
             }
         case "scene":
             guard let v = needVillage() else { return }

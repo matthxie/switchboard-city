@@ -33,7 +33,11 @@ Additive and off by default for every existing world: the fantasy and Agentville
   trackpad zoom scale continuously round the cursor, drawing the last frame scaled with no rebuild, and snap to the
   nearest level 200 ms after the gesture (one rebuild). `stepZoom`, `fitCamera` take an optional ladder;
   `nearestZoom`, `clampZoom` are new. `tools/render --zoom` accepts every ladder level.
-- macOS app: the fine ladder; View menu Zoom In, Zoom Out, Fit Town; `+`, `-`, `0` keys; `scity do zoom in|out|fit`.
+- Host: `village.describe()` projects carry `berths` (each held berth: PR, venue, berth, tile, face) and, for a world
+  with an art kit, `art` (its movers with paths in tiles, decor counts). `village.drawNow()` draws the current camera
+  also while inactive (a capture of a covered view).
+- macOS app: the fine ladder; View menu Zoom In, Zoom Out, Fit Town; `+`, `-`, `0` keys; `scity do zoom in|out|fit`; `scity scene`
+  shows berths and movers; `scity png` draws first, so it shows the current camera when the window is covered.
 
 ## 0.1.4
 

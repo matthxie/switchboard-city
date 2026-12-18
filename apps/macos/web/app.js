@@ -95,6 +95,7 @@ globalThis.sb = {
   setActive(on) { village?.setActive(on); if (on) awake(); },
   setFps(n) { wantFps = n; idleNow = false; village?.setFps(n); awake(); },
   release() { village?.release?.(); },
+  drawNow() { return village?.drawNow?.() ?? 0; },   // scity png: the current camera's pixels, also while the window is covered
 
   // scity (the app's inspection CLI). Computed only when asked.
   scene() {

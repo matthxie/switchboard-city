@@ -144,8 +144,8 @@ ln -s ~/Applications/SwitchboardCity.app/Contents/MacOS/scity ~/.local/bin/scity
 
 ```sh
 scity state [--sample S]        # roster source and poll timing, render loop, github block (token present, refresh times, rate limits, errors), RSS and CPU
-scity scene                     # what is drawn: islands (label, world, ships), villagers, labels, badges, camera
-scity png /tmp/v.png [--width N]   # the village's pixels, from the web view
+scity scene                     # what is drawn: islands (label, world, ships and their berths, a world art kit's movers), villagers, labels, badges, camera
+scity png /tmp/v.png [--width N]   # the village's pixels at the current camera, from the web view (drawn first, also when covered)
 scity do select <id>            # select a villager; the reply has the detail strip
 scity do zoom 0.5 | zoom in | zoom out | zoom fit   # a level (the nearest of 1/16 to 6x), a step, or fit the town
 scity do camera x,y | reload | show | hide | minimize | deminimize

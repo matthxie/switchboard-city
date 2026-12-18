@@ -710,6 +710,16 @@ export function createVillage(host, options = {}) {
      *  the next frame builds what it shows again. For a host whose village is hidden for a while (it cannot rely on a page
      *  timer: WebKit suspends them in a hidden page). */
     release() { if (destroyed || !renderer?.release) return; renderer.release(); released++; },
+    /** Draw now, also while not active (a tool's capture of a hidden or covered view): frames until the queued sprites are
+     *  built (at most `ms` of raster work), then stop. Draws nothing without a world. Returns the frames drawn. */
+    drawNow(ms = 2000) {
+      if (destroyed || !world) return 0;
+      const t0 = perfNow();
+      let n = 0;
+      do { draw(); n++; } while ((renderer?.rasterIdle?.(50) ?? 0) > 0 && perfNow() - t0 < ms);
+      draw();
+      return n + 1;
+    },
     /** Registers an overlay; returns its remove function. */
     addOverlay(o) {
       if (!o || typeof o.draw !== 'function') throw new TypeError('addOverlay(overlay): overlay.draw(frame) must be a function');
