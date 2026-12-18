@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { bayTiles, QUAY_GAP } from '../world/quay.js';
+import { bayTiles, seawardOf, QUAY_GAP } from '../world/quay.js';
 import { venueAssignments } from '../world/venue.js';
 import { makeView } from '../../contract/index.js';
 import { toWorldInput, resolveMod, toScreen } from '../index.js';
@@ -71,9 +71,11 @@ for (const n of [1, 6, 20]) {
       for (const [x, y] of ringOf(foot)) {
         assert.ok(s.isWater(x, y) && !s.quay.has(key(x, y)) && !s.held.has(key(x, y)), `${pr} ${b.berth}: a tile of open water between the hull and ${x},${y}`);
       }
-      // one full tile out: QUAY_GAP tiles of water between the bay's landward end and the edge
-      const d = [[1, 0], [0, 1], [-1, 0], [0, -1]][b.face], inner = d[0] + d[1] > 0 ? foot[0] : foot[2];
-      for (let k = 1; k <= QUAY_GAP; k++) assert.ok(s.isWater(inner[0] - d[0] * k, inner[1] - d[1] * k), `${pr}: the gap to the quay`);
+      // one full tile out: QUAY_GAP tiles of water between the bay's landward side and the edge (a bay alongside: every
+      // tile of it; else its landward end)
+      const sea = seawardOf({ tx: ven.tx, ty: ven.ty }, ven.rect), d = [sea.dx, sea.dy];
+      const alongside = (b.face & 1) === (sea.dy ? 0 : 1), inner = alongside ? foot : [d[0] + d[1] > 0 ? foot[0] : foot[2]];
+      for (const t of inner) for (let k = 1; k <= QUAY_GAP; k++) assert.ok(s.isWater(t[0] - d[0] * k, t[1] - d[1] * k), `${pr}: the gap to the quay`);
       // the hull lies on the bay's middle tile (the sim's mooring point), its keel inside the bay
       const m = mooring({ ...b, berthFace: b.face });
       assert.deepEqual([Math.floor(m.x), Math.floor(m.y)], foot[1], `${pr}: moored on the bay middle`);

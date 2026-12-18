@@ -17,4 +17,15 @@ import * as bay from './bay.js';
 import * as vtol from './vtol.js';
 import * as ctower from './ctower.js';
 import * as station from './station.js';
-export const PROPS = Object.freeze({ holotree, antenna, streetlamp, neonsign, billboard, kiosk, vent, barrier, cargo, floorglow, pad, seawall, gantry, containers, quay, bay, vtol, ctower, station });
+import * as sts from './sts.js';
+import * as yard from './yard.js';
+import * as cblock from './cblock.js';
+import * as rmg from './rmg.js';
+import * as tgate from './tgate.js';
+import * as fence from './fence.js';
+import * as hookup from './hookup.js';
+import * as breakwater from './breakwater.js';
+import * as beacon from './beacon.js';
+import * as buoy from './buoy.js';
+export const PROPS = Object.freeze({ holotree, antenna, streetlamp, neonsign, billboard, kiosk, vent, barrier, cargo, floorglow, pad, seawall, gantry, containers, quay, bay, vtol, ctower, station,
+  sts, yard, cblock, rmg, tgate, fence, hookup, breakwater, beacon, buoy });

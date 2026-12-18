@@ -136,7 +136,7 @@ export const FEATURES = Object.freeze(['layout', 'terrain.classes', 'scatter.at'
  *             info: Record<string, { model?: string, state?: string }>) => Record<string, string>,
  *   shrinkAfterMs?: number,
  *   takes?: string[],
- *   quay?: { reach?: number, pitch?: number, rows?: number },
+ *   quay?: { reach?: number, pitch?: number, rows?: number, along?: boolean },
  * }} VenueDef
  *  mod.venues: Record<kind, VenueDef> (functions allowed: trusted, in-process). assign defaults to stable first-free.
  *  plan is memoised on kind + level + site; objects outside site.rect, and nodes/berths outside the world, are dropped

@@ -7,6 +7,7 @@ import { ROAD, LAYOUT_GROUND, hash, noise, flood4, distance4, createRaster } fro
 import { stampBlocks, ringRoads, PATH, STREET, RING, LAND } from './roads.js';
 import { terrainAt } from './terrain-rule.js';
 import { CLASSES } from '../terrain.js';
+import { JETTY_ANCHORS } from '../venues.js';
 
 const SHORE = CLASSES.find(c => c.name === 'shore').code;
 
@@ -162,8 +163,12 @@ export function* islandsSteps(input, paths) {
     for (let k = 1; used.has(id); k++) id = `jetty-${hash(`jetty:${s.name}:${k}`).toString(36)}`;
     used.add(id);
     // owner: the jetty berths only this island's PRs; sea: the first row past the island's area (open water to moor in)
+    // anchors: the anchorage slots (venues.js JETTY_ANCHORS) whose hull and the tile round it are clear of land and islets
+    const sea = J.cove.y1 + 1, wet = (x, y) => { const i = R.at(x, y); return i < 0 || !land[i]; };
+    const clear = ([dx, dy]) => { for (let y = sea + dy - 1; y <= sea + dy + 4; y++) for (let x = J.cx + dx - 1; x <= J.cx + dx + 1; x++) if (!wet(x, y)) return false; return true; };
+    const anchors = JETTY_ANCHORS.flatMap((a, i) => (clear(a) ? [i] : []));
     venues[id] = { kind: 'jetty', rect: { x: J.cove.x0, y: J.cove.y0, w: COVE, h: PIER }, anchor: { tx: J.cx, ty: J.foot },
-      data: { cx: J.cx, foot: J.foot, len: PIER, sea: J.cove.y1 + 1 }, owner: s.name };
+      data: { cx: J.cx, foot: J.foot, len: PIER, sea, anchors }, owner: s.name };
   }
   const bounds = { ox: R.ox, oy: R.oy, w: R.w, h: R.h };
   return {

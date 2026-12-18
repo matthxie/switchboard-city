@@ -8,6 +8,8 @@ import { MOVERS, RAIL_Z } from './movers/index.js';
 import { home, civic, landmark, industry } from './district.js';
 import { placeOf, terminal, streets, traffic } from './port.js';
 import { monorailOf, splineOf } from './monorail.js';
+import { GIRDER } from './props/rmg.js';
+import { QUAY } from './terminal.js';
 
 const IND = industry;
 
@@ -58,17 +60,18 @@ function tallOf(world) {
 }
 const lineOf = (world, village, land) => monorailOf(world, village, land, { tall: (x, y) => tallOf(world).has(key(x, y)) });
 
-/** Look-only extra objects: the harbour terminal, a seawall on the rest of the coast, the elevated monorail with its
- *  stations (monorail.js), and street lamps and neon (port.js). */
+/** Look-only extra objects: the harbour terminal (terminal.js), a seawall on the rest of the coast, the elevated monorail
+ *  with its stations and the freight spur into the terminal (monorail.js), and street lamps and neon (port.js). */
 export function decor(world, village, land) {
   const out = [], a = village?.area ?? village?.block;
   if (!a) return out;
   const place = placeOf(world, village), taken = new Set();
   const port = terminal(world, village, land, place, taken);
   out.push(...port.out);
+  const wet = (x, y) => land.water(x, y) && !port.built?.has(key(x, y));   // the quay built out over the water is land here
   for (let y = a.y; y < a.y + a.h; y++) for (let x = a.x; x < a.x + a.w; x++) {
-    if (land.water(x, y) || port.quay.has(key(x, y))) continue;
-    const m = (land.water(x, y - 1) ? N : 0) | (land.water(x + 1, y) ? E : 0) | (land.water(x, y + 1) ? S : 0) | (land.water(x - 1, y) ? W : 0);
+    if (wet(x, y) || port.quay.has(key(x, y)) || port.built?.has(key(x, y))) continue;
+    const m = (wet(x, y - 1) ? N : 0) | (wet(x + 1, y) ? E : 0) | (wet(x, y + 1) ? S : 0) | (wet(x - 1, y) ? W : 0);
     if (m) out.push({ model: 'seawall', tx: x, ty: y, v: m | (((x * 7 + y * 13) & 1) << 5), z: 2, floor: true });
   }
   const line = lineOf(world, village, land);
@@ -82,10 +85,17 @@ export function decor(world, village, land) {
   return out;
 }
 
-/** A three-car train round the line, a two-car shuttle on the spur to the port, and hover cars along the longest
- *  straight roads. */
+/** A three-car train round the line, a two-car shuttle on the spur to the port, the terminal's straddle carriers (yard to
+ *  quay), yard gantry trolleys and a truck through the gate (terminal.js), and hover cars along the longest straight
+ *  roads. A few cars in all: each is a cached frame per heading, placed by the frame time. */
 export function movers(world, village, land) {
   const line = lineOf(world, village, land), out = [];
+  const plan = terminal(world, village, land, placeOf(world, village), new Set()).plan;
+  if (plan) {
+    plan.carriers.forEach((pts, i) => out.push({ id: `carrier${i}`, model: 'carrier', line: pts, shuttle: true, dwell: 3, speed: 1.1, cars: 1, z: 0, heads: 4, bank: false, phase: i * 4.7 }));
+    plan.trolleys.forEach((pts, i) => out.push({ id: `trolley${i}`, model: 'trolley', line: pts, shuttle: true, dwell: 2.5, speed: 0.7, cars: 1, z: GIRDER, heads: 4, bank: false, phase: i * 3.1 }));
+    if (plan.truck) out.push({ id: 'truck', model: 'truck', path: [...plan.truck, ...plan.truck.slice(1, -1).reverse()], speed: 1.6, cars: 1, z: 0, phase: 2 });
+  }
   if (line) {
     out.push({ id: 'monorail', model: 'train', line: splineOf(line.loop, true), closed: true, speed: 1.6, cars: 3, gap: 1.05, z: RAIL_Z, heads: 16 });
     // the shuttle keeps off the junction tile, so it never meets the train on the line
@@ -104,7 +114,7 @@ export const ART = Object.freeze({
   models: MODELS,
   site: 'site',
   // quay: the jetty's hulls moor in rows of bays along the island's edge (engine/world/quay.js), not at anchor out at sea
-  craft: { token: CRAFT.barge, len: CRAFT.barge.len ?? 2, berth: STREET.bay, quay: { kinds: ['jetty'], reach: 12, pitch: 2, rows: 3 } },
+  craft: { token: CRAFT.barge, len: CRAFT.barge.len ?? 2, berth: STREET.bay, quay: QUAY },
   decor, movers,
 });
 export default ART;

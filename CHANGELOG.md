@@ -12,15 +12,20 @@ wider sea).
   (`ISLAND_PLOT`, `ISLAND_FRINGE`). The town grows centred inside the core (the plot less the fringe), and the fringe
   is countryside and beach. The coast is drawn round the core, seeded by the name (`islands.js`), and the jetty leaves
   from the core's south edge down a 2-wide road from the ring road, so the coast and the jetty do not change as
-  sessions come and go. A position depends only on the name and the plot size, and an island never moves after it is
-  placed. The small-town floor (`minLots`, 0.1.6) and the move of a grown island (`nearestCentre`, 0.1.7) are gone.
+  sessions come and go. The small-town floor (`minLots`, 0.1.6) and the move of a grown island (`nearestCentre`,
+  0.1.7) are gone; on a plot a town grows without thin growth.
+- Island positions come from the handles on show only, so every Mac on the same version draws the same archipelago
+  for the same roster (`placePlots` in `apart.js`). Plots sit on a staggered lattice, `SEA_GAP` (40) plus
+  `SEA_GAP_SPREAD` (15) tiles apart, each nudged by up to 7 tiles drawn from its handle. A handle's home cell comes
+  from a jump consistent hash over the first 1.25n cells, and handles take their places in hash order, so a join or
+  a leave moves about 1.5 islands on average (measured up to 20). No placement is stored: a saved `apart` record is
+  dropped on the first 0.1.8 build, and a handle that leaves keeps no reserved area.
 - A town too big for its plot's core (above the default city cap) is planned fresh, then with fewer lots until it
   fits. The rules phase adds a `plot-clamp` lint; `createVillage({ onWarning })` gets each such message once, and the
   Mac app shows it with its warnings. The core holds the largest fresh town at the default cap (75x35, 58x43).
-- Open sea between islands: agentville.fantasy's `SEA_GAP` is 40 tiles between plots (was 8) and `SEA_GAP_SPREAD` 15
-  (was 3). Saved islands spread out once: when the gap or the plot size an area was placed with differs from the
-  world's, every standing area, shown or held, moves out from their common middle by one factor, the least that
-  clears the gap at the new size (`spreadOut` in `apart.js`). The arrangement stays; no island takes a new place.
+- Without a plot (agentville.base), the areas still follow the homes and keep their saved centres; when the world's
+  gap grew past the gap an area was placed with (`apart.g`), the standing areas spread out once from their middle
+  (`spreadOut`), and the arrangement stays.
 - The fine zoom ladder goes down to 1/64 (adds 3/64, 1/32, 3/128 and 1/64; below 1x the steps still alternate 1.5x and
   4/3x). A ladder fit keeps `FIT_PAD` (32 CSS px) round the archipelago as well as its world margin. 20 islands fit a
   720x460 window at 3/128 with a level to spare.
@@ -31,6 +36,21 @@ wider sea).
 - Fly to an island (zoom ladder): a click at Map zoom or a double click on an island's ground at any zoom, or the keys
   1-9 (islands in name order). The camera crosses at a level that shows both ends, then lands on the fit of the
   island (`flyTo` in `camera-ctl.js`; reduced motion jumps). An island is hit anywhere in its area.
+
+- Ships for every islander. The Mac app's PR reader read islanders one at a time and stopped when the window hid part
+  way, so the islanders later in the order got no ships and `lastPRRefreshAt` stayed unset. A round now keeps the
+  people it has not read yet and goes on with them when the window shows again (`GitHub.swift`; `scity state` shows
+  `prRoundLeft`). Up to 20 ships an islander (was 6): fantasy jetties have two staggered rows of 12 anchor berths, and
+  an anchor slot whose hull would sit on land is left out. `scity scene` lists `ships` per handle (pr, berth, tile,
+  visible).
+- A cyberpunk container terminal at the quay (`art/terminal.js`): quay cranes over the berths that hold a ship, with
+  power and fuel lines to the hull; container blocks in rows with lanes between them, reefer blocks with power towers
+  and yard gantries; a fenced yard with a truck gate and a rail gate on the monorail freight spur; a control tower; a
+  breakwater with harbour lights, a channel and buoys. A few movers (carriers, gantry trolleys, a truck) run at the
+  capped frame rate and stop when the window hides. It grows with the town's tier. Hulls moor alongside the quay
+  (QuaySpec `along`, engine `quay.js`) with bollards and mooring lines; nothing is drawn on the water under a hull,
+  and a barge has only a faint glow, a waterline and small wake. Art kit: berth art gets its `face` and `row`, and a
+  decor object marked `clear` hides the world's own trees and props under it.
 
 ## 0.1.7
 

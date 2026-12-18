@@ -45,7 +45,7 @@ export function splineOf(tiles, closed, n = 8) {
 
 /** A* over (tile, heading, straight run 0..3). starts: [{ x, y, d, run, g, tag }]; goal(x, y, d, run) -> bool. */
 function search(grid, starts, goal, h) {
-  const { x0, y0, w, hgt, cost, free, avoid } = grid, S = w * hgt * 32;
+  const { x0, y0, w, hgt, cost, free, avoid } = grid, corner = grid.side ?? free, S = w * hgt * 32;
   const g = new Float64Array(S).fill(Infinity), par = new Int32Array(S).fill(-1), tagOf = new Map();
   const id = (x, y, d, r) => ((((y - y0) * w + (x - x0)) * 8 + d) << 2) | r;
   const heap = [];
@@ -83,7 +83,7 @@ function search(grid, starts, goal, h) {
     for (const nd of [d, (d + 7) & 7, (d + 1) & 7]) {
       const [dx, dy] = DIRS[nd], nx = x + dx, ny = y + dy;
       if (!free(nx, ny) || avoid.has(key(nx, ny))) continue;
-      if (dx && dy && (!free(x + dx, y) || !free(x, y + dy) || avoid.has(key(x + dx, y)) || avoid.has(key(x, y + dy)))) continue;
+      if (dx && dy && (!corner(x + dx, y) || !corner(x, y + dy) || avoid.has(key(x + dx, y)) || avoid.has(key(x, y + dy)))) continue;
       const nr = nd === d ? Math.min(3, r + 1) : 0, nk = id(nx, ny, nd, nr);
       const side = avoid.has(key(nx + 1, ny)) || avoid.has(key(nx - 1, ny)) || avoid.has(key(nx, ny + 1)) || avoid.has(key(nx, ny - 1));
       const ng = g[k] + (cost(nx, ny) + (side ? NEAR : 0)) * (dx && dy ? Math.SQRT2 : 1) + (nd === d ? 0 : r < 1 ? TURN2 : TURN);
@@ -110,17 +110,26 @@ function route(world, village, land, { tall = () => false } = {}) {
   if (!a || !b) return null;
   const place = placeOf(world, village);
   const port = terminal(world, village, land, place, new Set());
-  const portTiles = new Set(port.quay);
-  for (const o of port.out) for (let j = 0; j < (o.h ?? 1); j++) for (let i = 0; i < (o.w ?? 1); i++) portTiles.add(key(o.tx + i, o.ty + j));
+  let portTiles = port.tiles;
+  if (!portTiles) {
+    portTiles = new Set(port.quay);
+    for (const o of port.out) for (let j = 0; j < (o.h ?? 1); j++) for (let i = 0; i < (o.w ?? 1); i++) portTiles.add(key(o.tx + i, o.ty + j));
+  }
+  // the terminal's freight way in (terminal.js): a straight run through its rail gate to the terminus platform; its
+  // ground is paved, so the beam may pass there
+  const rh = port.railhead ?? null, rhSet = new Set(rh ? rh.tiles.map(t => key(...t)) : []);
   const inArea = (x, y) => x >= a.x && y >= a.y && x < a.x + a.w && y < a.y + a.h;
   // where the beam may pass (it is elevated: over roads, creeks and low props, never a building or tall art), and where a
   // pylon or a platform may stand (clear ground)
-  const free = (x, y) => inArea(x, y) && land.classAt(x, y) != null && !tall(x, y) && !portTiles.has(key(x, y));
+  const free = (x, y) => inArea(x, y) && land.classAt(x, y) != null && (rhSet.has(key(x, y)) || (!tall(x, y) && !portTiles.has(key(x, y))));
   const ground = (x, y) => free(x, y) && !land.used(x, y) && !land.road(x, y) && !land.water(x, y);
   const byRoad = (x, y) => land.road(x + 1, y) || land.road(x - 1, y) || land.road(x, y + 1) || land.road(x, y - 1);
   const cost = (x, y) => (land.water(x, y) ? 5 : land.road(x, y) ? 1 : byRoad(x, y) ? 1.1 : 1.6);
   const avoid = new Set();
-  const grid = { x0: a.x, y0: a.y, w: a.w, hgt: a.h, cost, free, avoid };
+  // a diagonal step passes the corner of two tiles: neither may hold a building or tall art; the terminal's paved ground
+  // (port tiles: its low props are cleared) is fine
+  const side = (x, y) => free(x, y) || (inArea(x, y) && portTiles.has(key(x, y)));
+  const grid = { x0: a.x, y0: a.y, w: a.w, hgt: a.h, cost, free, side, avoid };
   const oct = (x, y, tx, ty) => { const dx = Math.abs(x - tx), dy = Math.abs(y - ty); return Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy); };
 
   // waypoints: the core, and three district edges turned by the settlement's hash
@@ -196,7 +205,7 @@ function route(world, village, land, { tall = () => false } = {}) {
       for (const travel of [d, (d + 4) & 7]) for (const s of [(travel + 7) & 7, (travel + 1) & 7]) {
         const [dx, dy] = DIRS[s], nx = x + dx, ny = y + dy;
         if (!free(nx, ny) || loopSet.has(key(nx, ny)) || taken.has(key(nx, ny))) continue;
-        if (dx && dy && (!free(x + dx, y) || !free(x, y + dy))) continue;
+        if (dx && dy && (!side(x + dx, y) || !side(x, y + dy))) continue;
         starts.push({ x: nx, y: ny, d: s, run: 0, g: cost(nx, ny), tag: { i, travel } });
       }
     }
@@ -210,7 +219,22 @@ function route(world, village, land, { tall = () => false } = {}) {
       return !!platformBeside([[x - dx, y - dy], [x, y]], d);
     };
     const h = (x, y) => Math.max(0, near(x, y) - R);
-    const res = starts.length ? search(grid, starts, goal(3), h) ?? search(grid, starts, goal(2), h) : null;
+    // into the terminal through its rail gate when it has one: join its run (before the terminus) heading about along it,
+    // from outside the run
+    if (rh) {
+      const idx = new Map(rh.tiles.map((t, i) => [key(...t), i])), last = rh.tiles.length - 3, [gx, gy] = rh.tiles[0];
+      const at = search(grid, starts, (x, y, d) => (idx.get(key(x, y)) ?? 99) <= last && ((d - rh.d + 9) & 7) <= 2, (x, y) => oct(x, y, gx, gy));
+      const k = at ? idx.get(key(...at.path[at.path.length - 1])) : -1;
+      if (at && at.path.slice(0, -1).every(([x, y]) => !idx.has(key(x, y)))) {
+        avoid.clear();
+        const J = loop[at.tag.i];
+        spur = [J, ...at.path.map(([x, y]) => [x, y]), ...rh.tiles.slice(k + 1)];
+        junction = { i: at.tag.i, travel: at.tag.travel };
+        hold(rh.station);
+        for (const p of spur) taken.add(key(...p));
+      }
+    }
+    const res = spur ? null : starts.length ? search(grid, starts, goal(3), h) ?? search(grid, starts, goal(2), h) : null;
     avoid.clear();
     if (res) {
       const J = loop[res.tag.i];

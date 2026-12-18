@@ -17,7 +17,7 @@ const project = (v, name) => v.projects.find(p => p.name === name);
 
 test('version 0.6: islands and prs', () => {
   assert.equal(adapter.version, '0.6.0');
-  assert.equal(MAX_SHIPS, 6);
+  assert.equal(MAX_SHIPS, 20);
 });
 
 test('islands[engineer].name is the label of their sign; the project name stays the handle', () => {
@@ -49,8 +49,8 @@ test('prs: open PRs are dock.loading, merged ones dock.sailed, each naming the e
 });
 
 test('prs: at most MAX_SHIPS open PRs per engineer, in the order given; duplicates once', () => {
-  const { v } = snap({ sessions: ROSTER, prs: { ana: [...prList(1, 9), { id: 1 }], ben: prList(50, 2) } });
-  assert.deepEqual(v.dock.loading.filter(x => x.agentId === 'sb:ana:ana-0').map(x => x.id), [1, 2, 3, 4, 5, 6]);
+  const { v } = snap({ sessions: ROSTER, prs: { ana: [...prList(1, MAX_SHIPS + 3), { id: 1 }], ben: prList(50, 2) } });
+  assert.deepEqual(v.dock.loading.filter(x => x.agentId === 'sb:ana:ana-0').map(x => x.id), Array.from({ length: MAX_SHIPS }, (_, i) => i + 1));
   assert.equal(v.dock.loading.filter(x => x.agentId === 'sb:ben:ben-0').length, 2);
 });
 

@@ -67,6 +67,48 @@ test('quayBerths: row 0 a tile off the land edge (centre out, every bay on free 
   assert.deepEqual(quayBerths(site, m, spec), b, 'deterministic');
 });
 
+test('cleanQuay: along is true or false (absent when off)', () => {
+  assert.equal(cleanQuay({ along: true }).spec.along, true);
+  assert.equal('along' in cleanQuay({ along: false }).spec, false);
+  const r = cleanQuay({ along: 'yes' });
+  assert.equal('along' in r.spec, false);
+  assert.equal(r.problems.length, 1);
+});
+
+test('quayBerths along: one straight row 0 alongside a ragged edge, bays along it with a lane between, then rows past it', () => {
+  //            0123456789012345678901
+  const rows = ['######################',   // 0: the anchor row (x 10)
+                '#####~~~~~~~##########',   // 1
+                '~~~~~~~~~~~~~~~##o####',   // 2: 'o' water under an object
+                '~~~~~~~~~~~~~~~~~~~~~~',   // 3 ..
+                '~~~~~~~~~~~~~~~~~~~~~~', '~~~~~~~~~~~~~~~~~~~~~~', '~~~~~~~~~~~~~~~~~~~~~~', '~~~~~~~~~~~~~~~~~~~~~~',
+                '~~~~~~~~~~~~~~~~~~~~~~', '~~~~~~~~~~~~~~~~~~~~~~'];
+  const m = mapOf(rows), site = { anchor: { tx: 10, ty: 0 }, rect: { x: 9, y: 1, w: 3, h: 2 } };
+  const spec = cleanQuay({ reach: 8, pitch: 4, rows: 3, along: true }).spec;
+  const b = quayBerths(site, m, spec);
+  const row0 = b.filter(x => x.id.startsWith('q0.')), row1 = b.filter(x => x.id.startsWith('q1.'));
+  // offsets 0, -4 and -8 want row 3 (a tile off the edge); +4 has land in its ring and +8 the object
+  assert.ok(row0.length >= 2 && row0.every(x => x.ty === row0[0].ty), 'one straight row');
+  for (const x of row0) {
+    assert.equal(x.face, 0, 'seaward +y: the bay runs along +x');
+    for (const [tx, ty] of bayTiles(x)) {
+      assert.equal(ty, x.ty);
+      assert.ok(m.free(tx, ty) && m.free(tx, ty - 1), `${x.id}: free, a tile of water off the edge`);
+      let y = ty - 1;
+      while (y > 0 && m.free(tx, y)) y--;
+      assert.ok(m.land(tx, y), `${x.id}: column ${tx} meets the land over open water`);
+    }
+  }
+  assert.ok(!row0.some(x => bayTiles(x).some(([tx]) => tx === 17)), 'no bay off the object');
+  // lanes: no two bays touch along the row
+  const xs = row0.map(x => x.tx).sort((p, q) => p - q);
+  for (let i = 1; i < xs.length; i++) assert.ok(xs[i] - xs[i - 1] >= BAY_SPAN + 1);
+  assert.ok(row1.length > 0 && row1.every(x => x.ty === row0[0].ty + 2 && x.face === 0), 'row 1 a lane past row 0');
+  const seen = new Set();
+  for (const x of b) for (const t of bayTiles(x)) { assert.ok(!seen.has(key(...t))); seen.add(key(...t)); }
+  assert.deepEqual(quayBerths(site, m, spec), b, 'deterministic');
+});
+
 test('quayBerths: every seaward direction gives the right face and the bay north corner (x and y facings)', () => {
   const land = (x, y) => (x * x + y * y) <= 4, free = (x, y) => !land(x, y) && Math.abs(x) < 20 && Math.abs(y) < 20;
   const spec = cleanQuay({ reach: 0 + 2, pitch: 2, rows: 1 }).spec;
@@ -142,13 +184,19 @@ test('islands: a cyberpunk island moors 0, 1, 6 and 20 hulls in bays along its e
       assert.ok(g.inBounds(x, y) && water.has(g.get('terrain', x, y)) && g.get('ground', x, y) === 0 && g.get('road', x, y) === 0 && !objTiles.has(key(x, y)), `${b.id} on open water`);
       assert.ok(!seen.has(key(x, y)), `${b.id} overlaps another bay`); seen.add(key(x, y));
     }
-    // row 0 lies a tile or two of water off the land, facing out (the jetty's sea is +y)
+    // row 0 (this world moors alongside: along) is one straight line a tile or more of water off the land, the bays along
+    // the edge (the jetty's sea is +y, so they run along x), every column meeting the land
     const row0 = v.berths.filter(b => b.id.startsWith('q0.'));
-    assert.ok(row0.length >= 6);
+    assert.ok(row0.length >= 4);
+    assert.equal(new Set(row0.map(b => b.ty)).size, 1, 'one straight row');
     for (const b of row0) {
-      assert.equal(b.face, 1);
-      assert.ok(water.has(g.get('terrain', b.tx, b.ty - 1)), `${b.id}: water between it and the edge`);
-      assert.ok(!water.has(g.get('terrain', b.tx, b.ty - 2)) || !water.has(g.get('terrain', b.tx, b.ty - 3)), `${b.id} off the edge`);
+      assert.equal(b.face, 0);
+      for (let i = 0; i < BAY_SPAN; i++) {
+        assert.ok(water.has(g.get('terrain', b.tx + i, b.ty - 1)), `${b.id}: water between it and the edge`);
+        let y = b.ty - 2;
+        while (y > b.ty - 10 && water.has(g.get('terrain', b.tx + i, y))) y--;
+        assert.ok(!water.has(g.get('terrain', b.tx + i, y)), `${b.id} off the edge`);
+      }
     }
     // the other islands: the fantasy jetty, berth for berth
     for (const owner of ['ana', 'ben']) assert.deepEqual(jettyOf(world, owner).berths, jettyOf(fantasy.world, owner).berths, owner);
@@ -170,7 +218,8 @@ test('islands: a hull casting off a quay bay backs into a lane no bay holds, all
   assert.deepEqual(dir, { dx: 0, dy: 1 });
   const bays = new Set(v.berths.flatMap(b => bayTiles(b).map(t => key(...t))));
   for (const b of v.berths) {
-    const { side } = berthSide(world, v, b), lane = b.tx + side;
+    // a bay alongside (facing along the edge, here 0) backs out to the lane beside its own bay (ship.js castOff)
+    const { side } = berthSide(world, v, b), lane = b.face & 1 ? b.tx + side : b.tx + 1 + side * 2;
     for (let y = b.ty; y < world.grid.oy + world.grid.h; y++) assert.ok(!bays.has(key(lane, y)), `${b.id}: lane ${lane} blocked at ${y}`);
   }
 });

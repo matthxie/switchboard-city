@@ -107,10 +107,10 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {string} layout             'shared' or 'apart'
  * @property {{ name: string, label: string|null, tiles: { x: number, y: number, w: number, h: number }, rect: CssRect,
  *   accent: string|null, prs: number, berths: { pr: string, venue: string, berth: string, tx: number, ty: number,
- *   face: number }[], art?: { movers: object[], decor: object } }[]} projects   label: the sign's text when the snapshot
+ *   face: number, visible: boolean }[], art?: { movers: object[], decor: object } }[]} projects   label: the sign's text when the snapshot
  *   gives one (contract 1.3 Project.label), else null (the sign shows the name). prs: that project's PRs drawn as ships
  *   (they hold a venue berth this poll; a merged PR sailing away is not counted), 0 when none. berths: the berth each of
- *   them holds. art: the world art kit's movers (paths in tiles) and decor counts, when its world has an art kit
+ *   them holds (visible: its middle is inside the viewport at this camera). art: the world art kit's movers (paths in tiles) and decor counts, when its world has an art kit
  * @property {{ id: string, name: string, project: string, bucket: string, needsYou: boolean, rect: CssRect|null }[]} agents
  *   rect: the drawn sprite, null when the agent is indoors or off screen
  * @property {{ text: string, cls: string, x: number, y: number }[]} labels
@@ -785,7 +785,9 @@ export function createVillage(host, options = {}) {
       for (const [id, b] of Object.entries(berths?.prs ?? {})) {
         const k = id.slice(0, id.lastIndexOf('#'));
         if (!held.has(k)) held.set(k, []);
-        held.get(k).push({ pr: id.slice(id.lastIndexOf('#') + 1), venue: b.venue, berth: b.berth, tx: b.tx, ty: b.ty, face: b.face });
+        // visible: the middle of the berth (where the hull lies) is inside the viewport at this camera
+        const c = css(b.tx + 0.5, b.ty + 1.5), visible = c.x >= 0 && c.x <= w && c.y >= 0 && c.y <= h;
+        held.get(k).push({ pr: id.slice(id.lastIndexOf('#') + 1), venue: b.venue, berth: b.berth, tx: b.tx, ty: b.ty, face: b.face, visible });
       }
       const projects = (world?.villages ?? []).map(v => {
         const b = v.block, pts = [css(b.x, b.y), css(b.x + b.w, b.y), css(b.x, b.y + b.h), css(b.x + b.w, b.y + b.h)];

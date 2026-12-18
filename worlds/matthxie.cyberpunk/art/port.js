@@ -1,9 +1,9 @@
 // The look of a settlement's harbour and streets (look-only decor, see index.js decor()): a container terminal at its
-// venue (lit quay, gantry cranes, container stacks, a control tower and a VTOL pad; the berth bays come with the ships:
-// craft.berth in index.js), and
-// street lamps, shop neon and hover-car traffic along the roads. Sizes follow district.js: a neighbourhood gets a small
-// terminal and a quiet street, a city a full one.
+// venue (terminal.js: quay, crane rails, container blocks, gates, breakwater; the quay cranes and the berth bays come with
+// the hulls: craft.berth in index.js), and street lamps, shop neon and hover-car traffic along the roads. Sizes follow
+// district.js: a neighbourhood gets a small terminal and a quiet street, a city a full one.
 import { sizeOf } from './district.js';
+import { terminalPlan, seaOf, landEndOf, bayReach } from './terminal.js';
 
 const N = 1, E = 2, S = 4, W = 8;
 const key = (x, y) => `${x},${y}`;
@@ -24,33 +24,44 @@ export function venueOf(world, village) {
   return all.find(v => v && v.owner === village.name && Number.isFinite(v.tx)) ?? null;
 }
 
-const BAY = 3;   // tiles a berth bay runs along its face axis from its north corner (engine/world/quay.js BAY_SPAN)
 const NEAR = 3;  // a row-0 bay lies 1 or 2 tiles of open water off the edge (quay.js QUAY_GAP + QUAY_SLIDE); row 1 lies further
 /** The land the berth bays moor against: for every berth whose bay lies just off the edge (land within NEAR tiles
  *  landward of its end, over water), that land tile; returns the box round them and the venue anchor (one tile wider
- *  along the edge), or null. All the venue's berths count, held or not, so the quay is the same whatever the number of
- *  hulls. */
+ *  along the edge than the bay), or null. All the venue's berths count, held or not, so the quay is the same whatever the
+ *  number of hulls. */
 export function alongOf(ven, land) {
   let box = null;
   for (const b of Array.isArray(ven?.berths) ? ven.berths : []) {
-    const f = b.face | 0, [dx, dy] = [[-1, 0], [0, -1], [1, 0], [0, 1]][f & 3];
-    let [x, y] = f === 1 ? [b.tx, b.ty] : f === 3 ? [b.tx, b.ty + BAY - 1] : f === 0 ? [b.tx, b.ty] : [b.tx + BAY - 1, b.ty], hit = false;
+    const f = seaOf(b), [dx, dy] = [[-1, 0], [0, -1], [1, 0], [0, 1]][f], r = 1 + bayReach(b).du;
+    let [x, y] = landEndOf(b), hit = false;
     for (let k = 0; k < NEAR && !hit; k++) { x += dx; y += dy; hit = !land.water(x, y); }
     if (!hit) continue;
     const across = f & 1 ? [1, 0] : [0, 1];
     box ??= { x0: ven.tx, y0: ven.ty, x1: ven.tx, y1: ven.ty };
-    box.x0 = Math.min(box.x0, x - across[0]); box.x1 = Math.max(box.x1, x + across[0]);
-    box.y0 = Math.min(box.y0, y - across[1]); box.y1 = Math.max(box.y1, y + across[1]);
+    box.x0 = Math.min(box.x0, x - across[0] * r); box.x1 = Math.max(box.x1, x + across[0] * r);
+    box.y0 = Math.min(box.y0, y - across[1] * r); box.y1 = Math.max(box.y1, y + across[1] * r);
   }
   return box;
 }
 
 /**
- * The terminal round a venue. `taken` is the set of tiles decor already holds (it grows). Returns { out, quay }: decor
- * objects and the coast tiles drawn as quay (the seawall skips them).
+ * The terminal round a venue. `taken` is the set of tiles decor already holds (it grows). Returns { out, quay, tiles,
+ * built?, railhead, plan }: decor objects, the coast tiles drawn as quay (the seawall skips them), the water the quay is
+ * built out over (land to the seawall), the tiles the monorail keeps off and the freight spur's way in (terminal.js), or for a venue with no bays at the edge a small yard round its anchor.
  */
 export function terminal(world, village, land, place, taken) {
-  const out = [], quay = new Set(), ven = venueOf(world, village);
+  const ven = venueOf(world, village);
+  const p = ven ? terminalPlan(world, village, land, place, ven) : null;
+  if (p) {
+    for (const k of p.tiles) taken.add(k);
+    return { out: p.out, quay: p.quay, built: p.built, tiles: p.tiles, railhead: p.railhead, plan: p };
+  }
+  return smallYard(world, village, land, place, taken, ven);
+}
+
+/** The yard of a venue without bays at the edge: a lit quay near it, a crane, a control tower and container stacks. */
+function smallYard(world, village, land, place, taken, ven) {
+  const out = [], quay = new Set();
   if (!ven) return { out, quay };
   const ax = ven.tx, ay = ven.ty, R = [5, 7, 9][place.size];
   const isFree = (x, y) => !land.water(x, y) && !land.used(x, y) && !land.road(x, y) && !taken.has(key(x, y)) && land.classAt(x, y) !== 'footpath';

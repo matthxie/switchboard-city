@@ -2,14 +2,20 @@
 // `gap` tiles between two areas, instead of packing every block round the shared square. Pure, no DOM, no clock.
 // The engine only places the areas; the world's layout hook decides what an area looks like (LayoutInput.apart).
 //
-// Placement (placeApart):
+// Placement with a plot (apart.plot, placePlots): every settlement stands on a fixed area, and its centre comes from
+// the names on show only, never from the store, so every host draws the same archipelago for the same roster:
+//   - Centres sit on a staggered lattice (each row shifted half a cell), one plot plus `gap` plus `spread` tiles apart,
+//     taken in order of distance from the origin (plotCells), each nudged by up to spread/2 tiles drawn from its name.
+//   - A name's home is one of the first 1.25n cells (n: settlements on show), picked by a jump consistent hash of the
+//     name, so a join or a leave moves only a few homes (about 1.5 a join, measured up to 20). Names take their places in the order of their hash; a home already
+//     taken sends the name on to the next free cell. The town grows centred in its plot's core.
+//   - Nothing about the placement is kept: a saved `apart` record (from 0.1.7 and before) is dropped.
+// Placement without a plot (placeApart's own path):
 //   - An area is the block grown by `reach` tiles on each side. reach grows with the settlement's homes and each side is
 //     clamped to `side` (never below the block plus reach[0] on each side), so a settlement's area scales with its homes.
 //   - A settlement keeps its area centre once it has one (persisted.blocks[name].apart). A block that grows or shrinks
-//     stays centred there. With a plot (apart.plot) every area is that fixed size, so an area never moves again once
-//     placed and the gaps stay as they were drawn. Without one an area moves when it grows to within the gap of another.
-//     When the world's gap or plot changed since they were placed, the standing areas spread out once from their middle
-//     (the arrangement stays).
+//     stays centred there; it moves when it grows to within the gap of another. When the world's gap grew since they
+//     were placed, the standing areas spread out once from their middle (the arrangement stays).
 //   - A newcomer looks along RAYS rays from the middle of the areas already taken, at angles and with an extra gap (0..spread tiles) drawn from its
 //     name, and takes the first free centre on each ray (centres snap to `step` tiles); of those it takes the nearest,
 //     after a small jitter drawn from its name. So a cluster grows outward with uneven gaps and offsets (no lattice look),
@@ -133,17 +139,16 @@ export function spreadOut(items, gap, step = 1) {
  * The square is a zero rect at the centre of the first village's block: there is no shared hub between the areas.
  * @returns {{ villages: object[], square: object, parks: object[] }}
  */
-export function placeApart(villages, plans, persisted, mod, { now, gap0, reserveMs, accents }) {
-  const A = apartOf(mod), COMPACT = compactOn(mod);
+export function placeApart(villages, plans, persisted, mod, opts) {
+  const A = apartOf(mod);
+  if (A.plot) return placePlots(villages, plans, persisted, mod, A, opts);
+  const { now, gap0, reserveMs, accents } = opts, COMPACT = compactOn(mod);
   persisted.blocks ||= {};
   persisted.lots ||= {};
   const B = persisted.blocks, shown = new Set(villages.map(v => v.name));
   const held = n => B[n] && !B[n].away && (shown.has(n) || now - (B[n].seen || 0) < reserveMs);
   const areaOf = n => { const a = B[n]?.apart; return a && [a.x, a.y, a.w, a.h].every(Number.isInteger) ? { x: a.x, y: a.y, w: a.w, h: a.h } : null; };
-  const sizeOf = pv => {
-    if (A.plot) return { w: A.plot[0], h: A.plot[1], reach: A.fringe, fixed: true };
-    const p = plans.get(pv.name); return areaSize(p.w, p.h, (pv.homes || []).length, A);
-  };
+  const sizeOf = pv => { const p = plans.get(pv.name); return areaSize(p.w, p.h, (pv.homes || []).length, A); };
   // the areas each settlement stands in: kept ones first, then the ones that must look again, then newcomers by name
   const placed = new Map();
   const others = self => [...placed.entries()].filter(([n]) => n !== self).map(([, r]) => r)
@@ -154,27 +159,24 @@ export function placeApart(villages, plans, persisted, mod, { now, gap0, reserve
     if (!rec || rec.away || !a || !Number.isInteger(a.cx) || !Number.isInteger(a.cy)) { move.push(pv); continue; }
     const p = plans.get(pv.name), s = sizeOf(pv);
     kept.push({ pv, s, cx: a.cx, cy: a.cy, area: areaAt(a.cx, a.cy, p.w, p.h, s).area, same: a.w === s.w && a.h === s.h,
-      spread: !(a.g >= A.gap) || (!!A.plot && (a.w !== s.w || a.h !== s.h)) });
+      spread: !(a.g >= A.gap) });
   }
-  // A kept area stays where it is. With a plot its size never changes, so it never has to move again. Without one (the
-  // area follows the homes) it looks again when it grows to within the gap of another; kept sizes go first, so of two
-  // that come too close the grown one moves.
-  // Placed for another gap or plot (a world that changed either): spread every standing area (shown or held) out from
-  // their middle at once, at today's size, so the arrangement stays and none takes a new place round the cluster.
+  // A kept area stays where it is. It looks again when it grows to within the gap of another; kept sizes go first, so of
+  // two that come too close the grown one moves.
+  // Placed for a smaller gap: spread every standing area (shown or held) out from their middle at once, so the
+  // arrangement stays and none takes a new place round the cluster.
   const hidden = Object.keys(B).filter(n => !shown.has(n) && held(n) && areaOf(n) && Number.isInteger(B[n].apart.cx));
-  const plotRect = (cx, cy) => ({ x: cx - (A.plot[0] >> 1), y: cy - (A.plot[1] >> 1), w: A.plot[0], h: A.plot[1] });
-  const stale = a => !(a.g >= A.gap) || (!!A.plot && (a.w !== A.plot[0] || a.h !== A.plot[1]));
-  if (kept.some(k => k.spread) || hidden.some(n => stale(B[n].apart))) {
+  if (kept.some(k => k.spread) || hidden.some(n => !(B[n].apart.g >= A.gap))) {
     const items = kept.map(k => ({ cx: k.cx, cy: k.cy, area: k.area }))
-      .concat(hidden.map(n => ({ cx: B[n].apart.cx, cy: B[n].apart.cy, area: A.plot ? plotRect(B[n].apart.cx, B[n].apart.cy) : areaOf(n) })));
+      .concat(hidden.map(n => ({ cx: B[n].apart.cx, cy: B[n].apart.cy, area: areaOf(n) })));
     const c = spreadOut(items, A.gap, A.step);
     kept.forEach((k, i) => {
       const [x, y] = c[i], dx = x - k.cx, dy = y - k.cy;
       k.cx = x; k.cy = y; k.area = { ...k.area, x: k.area.x + dx, y: k.area.y + dy }; k.spread = false;
     });
     hidden.forEach((n, j) => {
-      const a = B[n].apart, [x, y] = c[kept.length + j], dx = x - a.cx, dy = y - a.cy, r = items[kept.length + j].area;
-      B[n].apart = { ...a, cx: x, cy: y, x: r.x + dx, y: r.y + dy, w: r.w, h: r.h, g: A.gap };
+      const a = B[n].apart, [x, y] = c[kept.length + j], dx = x - a.cx, dy = y - a.cy;
+      B[n].apart = { ...a, cx: x, cy: y, x: a.x + dx, y: a.y + dy, g: A.gap };
       if (Number.isInteger(B[n].x)) { B[n].x += dx; B[n].y += dy; }
     });
   }
@@ -208,7 +210,7 @@ export function placeApart(villages, plans, persisted, mod, { now, gap0, reserve
     if (typeof p.chain === 'string') b.nest = p.chain; else delete b.nest;
     const plaza = { x: b.x + p.plaza.x, y: b.y + p.plaza.y, w: p.plaza.w, h: p.plaza.h };
     sites.set(name, { ...pv, block: b, plan: p, accent: accents[b.acc % accents.length], origin: { x: b.x, y: b.y }, plaza,
-      cx: plaza.x + (plaza.w >> 1), cy: plaza.y + (plaza.h >> 1), area, ...(A.plot ? { core: coreOf(area, A) } : {}) });
+      cx: plaza.x + (plaza.w >> 1), cy: plaza.y + (plaza.h >> 1), area });
   }
   // a record from the shared layout that no longer stands anywhere is sent away when an area covers it
   for (const n of Object.keys(B)) if (!shown.has(n) && !held(n) && !B[n].away && [...placed.values()].some(a => near(a, B[n], 0))) B[n].away = true;
@@ -219,4 +221,73 @@ export function placeApart(villages, plans, persisted, mod, { now, gap0, reserve
   const parks = Object.keys(B).filter(n => !shown.has(n) && held(n)).map(n => B[n]);
   return { villages: vs, square, parks };
 }
+/** The lattice cells of a plot world, nearest the origin first: [[cx, cy], ...], at least `count` of them. Rows are
+ *  plot height + gap + spread apart and each row is shifted half a cell from the one above, so the archipelago is not a
+ *  grid; with a jitter of up to spread/2 per name, two neighbours still keep `gap` tiles of open ground. */
+export function plotCells(count, A) {
+  const PX = A.plot[0] + A.gap + A.spread, PY = A.plot[1] + A.gap + A.spread, cells = [];
+  for (let R = Math.ceil(Math.sqrt(count)) + 1; ; R++) {
+    cells.length = 0;
+    for (let r = -R; r <= R; r++) for (let q = -R; q <= R; q++) cells.push([q * PX + (r & 1 ? PX >> 1 : 0), r * PY]);
+    // a cell beyond radius R * min(PX, PY) can be outranked by one outside the square just walked: keep only those inside
+    const lim = R * Math.min(PX, PY), inside = cells.filter(([x, y]) => Math.hypot(x, y) <= lim);
+    if (inside.length < count) continue;
+    const ang = ([x, y]) => (Math.atan2(y, x) + 2 * Math.PI) % (2 * Math.PI);
+    return inside.sort((a, b) => Math.hypot(...a) - Math.hypot(...b) || ang(a) - ang(b));
+  }
+}
+
+/** Jump consistent hash (Lamping and Veach): a bucket in [0, n) for the name, so that when n grows by one only about
+ *  1/n of the names change bucket (and those move to the new one). The stream of draws is seeded by the name. */
+export function jumpHash(name, n) {
+  let s = hash(`plot:${name}`) || 1, b = -1, j = 0;
+  const next = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return (s + 1) / 4294967297; };
+  while (j < n) { b = j; j = Math.floor((b + 1) / next()); }
+  return b;
+}
+
+/** placeApart with a plot (see the header): centres from the names on show only; no placement is stored. */
+function placePlots(villages, plans, persisted, mod, A, { now, accents }) {
+  const COMPACT = compactOn(mod);
+  persisted.blocks ||= {};
+  persisted.lots ||= {};
+  const B = persisted.blocks, n = villages.length, half = A.spread >> 1, snap = v => (Math.round(v / A.step) * A.step) || 0;
+  const slots = Math.max(1, Math.ceil(1.25 * n)), cells = plotCells(slots + n, A), taken = new Set(), at = new Map();
+  const order = [...villages].sort((a, b) => hash(`apart:${a.name}`) - hash(`apart:${b.name}`) || byName(a, b));
+  for (const pv of order) {
+    let k = jumpHash(pv.name, slots);
+    while (taken.has(k)) k++;
+    taken.add(k);
+    const h = hash(`plot-jitter:${pv.name}`), j = m => (half ? (m % (2 * half + 1)) - half : 0);
+    at.set(pv.name, [snap(cells[k][0] + j(h)), snap(cells[k][1] + j(h >>> 12))]);
+  }
+  const size = { w: A.plot[0], h: A.plot[1], fixed: true };
+  const sites = new Map(), placed = [];
+  for (const pv of order) {
+    const name = pv.name, p = plans.get(name), [cx, cy] = at.get(name);
+    const { block: r, area } = areaAt(cx, cy, p.w, p.h, size);
+    // accents: the first one no placed neighbour within two cells uses (then the least used), in placement order
+    const used = placed.filter(o => Math.hypot(o.cx - cx, o.cy - cy) <= 2.5 * (A.plot[0] + A.gap + A.spread)).map(o => o.acc);
+    const tally = i => placed.filter(o => o.acc === i).length;
+    const acc = accents.map((_, i) => i).filter(i => !used.includes(i)).sort((i, j) => tally(i) - tally(j) || i - j)[0] ?? 0;
+    placed.push({ cx, cy, acc });
+    const b = B[name] ||= {};
+    delete b.away; delete b.apart;   // a saved placement is not read, and none is kept
+    Object.assign(b, r, { acc });
+    Object.assign(b, { tier: pv.tier, gt: pv.gt, cap: pv.cap, crowns: pv.crowns ?? 1, seen: now });
+    if (COMPACT) { b.fit = FIT_VERSION; if (pv.low) b.low = { since: pv.low.since, peak: pv.low.peak }; else delete b.low; }
+    if (typeof p.chain === 'string') b.nest = p.chain; else delete b.nest;
+    const plaza = { x: b.x + p.plaza.x, y: b.y + p.plaza.y, w: p.plaza.w, h: p.plaza.h };
+    sites.set(name, { ...pv, block: b, plan: p, accent: accents[acc % accents.length], origin: { x: b.x, y: b.y }, plaza,
+      cx: plaza.x + (plaza.w >> 1), cy: plaza.y + (plaza.h >> 1), area, core: coreOf(area, A) });
+  }
+  // a stored placement of a settlement not on show is dropped too
+  for (const k of Object.keys(B)) if (!sites.has(k)) delete B[k].apart;
+  const vs = villages.map((pv, index) => Object.assign(sites.get(pv.name), { index }));
+  if (COMPACT) persisted.fit = FIT_VERSION;
+  const first = vs[0]?.block;
+  const square = first ? { x: first.x + (first.w >> 1), y: first.y + (first.h >> 1), w: 0, h: 0 } : { x: 0, y: 0, w: 0, h: 0 };
+  return { villages: vs, square, parks: [] };
+}
+
 const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);

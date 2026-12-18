@@ -131,7 +131,8 @@ export function runRules(input, persisted, mod, { now, seed, forcedTier = null, 
   const agents = input?.agents || [], prs = input?.prs || [];
   const ctxOf = ctxFactory(mod, { seed, now, forcedTier, forcedStyle, ctxFor });
   const projects = {}, lint = [];   // plain object: the result must structuredClone deep-equal (sandbox)
-  const layout = mod.rules?.layout || {}, thin = !!layout.square && Number.isFinite(layout.gap);
+  // thin growth keeps a shared-layout block clear of its neighbours; a fixed plot has room of its own, so it grows as planned
+  const layout = mod.rules?.layout || {}, thin = !!layout.square && Number.isFinite(layout.gap) && !MAXB;
   const grownTo = new Map(), CAP = capOf(cityCap);
   for (const name of projectNames(input)) {
     const here = agents.filter(a => (a.project || '—') === name);

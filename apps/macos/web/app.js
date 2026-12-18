@@ -108,7 +108,10 @@ globalThis.sb = {
       islands: (d.projects ?? []).map(p => ({ handle: p.name, tiles: p.tiles, rect: p.rect, accent: p.accent,
         label: p.label ?? null, world: p.world ?? islands[p.name]?.world ?? null,
         ships: typeof p.prs === 'number' ? p.prs : (prs[p.name]?.length ?? 0), shipsFrom: typeof p.prs === 'number' ? 'describe' : 'sent',
+        shipsSent: (prs[p.name] ?? []).filter(x => (x?.state ?? 'open') === 'open').length,
         berths: p.berths ?? [], ...(p.art ? { art: p.art } : {}) })),
+      // per island: each ship drawn (a PR holding a berth) and whether its hull is on screen at this camera
+      ships: Object.fromEntries((d.projects ?? []).map(p => [p.name, (p.berths ?? []).map(b => ({ pr: b.pr, berth: b.berth, tx: b.tx, ty: b.ty, visible: !!b.visible }))])),
       villagers: (d.agents ?? []).map(a => ({ id: a.id, handle: a.name, island: a.project, status: status(a.id), bucket: a.bucket,
         needsYou: a.needsYou, rect: a.rect })),
       labels: d.labels ?? [], badges: d.badges ?? [], edges, loop: d.loop ?? null, warnings: [...warnings, ...worldWarnings],
