@@ -2,8 +2,9 @@
 // One island per engineer, one agent per session. See README.md for the mapping.
 import { toSnapshotView } from '../../contract/index.js';
 
-const VERSION = '0.2.0';   // 0.2: per-engineer worlds (input.worlds, session.world -> project.world)
-// bucket per status; live:false puts a sleeping session indoors. `needs` is the "needs you" marker.
+const VERSION = '0.4.0';   // 0.2: per-engineer worlds (input.worlds, session.world -> project.world); 0.3: opts.onWarning; 0.4: needsYou
+// bucket per status. `needs` is the "needs you" marker. live:false marks a sleeping session as not running; the village
+// draws it the same as idle (only a pinned agent's live:false changes its look, contract/rules.js stoppedNote).
 const STATUS = {
   working: { bucket: 'building' },
   needs_human: { bucket: 'waiting', needs: true },
@@ -12,7 +13,8 @@ const STATUS = {
 };
 // The "needs you" marker: prompt 'question' (render/overlay/badges.js reads `prompt`, engine/mod/input.js turns it into
 // `needs`) plus severity 'attention' (contract/types.js). The bucket stays 'waiting'.
-const NEEDS_MARKER = { prompt: 'question', severity: 'attention' };
+// needsYou (contract 1.2) gives it a badge of its own (render/overlay/badges.js), unlike plain waiting.
+const NEEDS_MARKER = { prompt: 'question', severity: 'attention', needsYou: true };
 
 /** A stable agent id from the engineer handle and the session handle. */
 export const agentId = (engineerHandle, handle) => `sb:${engineerHandle}:${handle}`;
@@ -20,14 +22,23 @@ export const agentId = (engineerHandle, handle) => `sb:${engineerHandle}:${handl
 const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const str = (v, path, errs) => { if (typeof v !== 'string' || !v) { errs.push(`${path}: expected a non-empty string, got ${JSON.stringify(v)}.`); return false; } return true; };
 
-function beatMs(v, path, errs) {
+// A bad heartbeat or an unknown status draws the session as idle with lastActivityAt 0 and gives a warning, so one bad
+// session never blanks the whole roster. Warnings go to opts.onWarning(message) when given.
+function beatMs(v, path, warn) {
   if (typeof v === 'number' && Number.isFinite(v)) return v;
   if (typeof v === 'string') { const t = Date.parse(v); if (Number.isFinite(t)) return t; }
-  errs.push(`${path}: expected an ISO date string or a number of ms, got ${JSON.stringify(v)}.`);
-  return undefined;
+  warn(`${path}: expected an ISO date string or a number of ms, got ${JSON.stringify(v)}. Drawn as 0 (no activity).`);
+  return 0;
 }
 
-// Checks the Switchboard input and returns the first error line list. Messages say what to fix.
+function statusOf(v, path, warn) {
+  if (Object.hasOwn(STATUS, v)) return STATUS[v];
+  warn(`${path}: expected one of ${Object.keys(STATUS).join(', ')}, got ${JSON.stringify(v)}. Drawn as idle (resting).`);
+  return STATUS.idle;
+}
+
+// Checks the shape the adapter cannot draw without (the error lines; messages say what to fix). status and lastHeartbeat
+// are not checked here: statusOf and beatMs fall back and warn.
 function check(input) {
   const errs = [];
   if (!isObj(input)) return [`input: expected { sessions: [...], exchanges?: [...], worlds?: {...} }, got ${input === null ? 'null' : typeof input}.`];
@@ -37,8 +48,6 @@ function check(input) {
     if (!isObj(s)) { errs.push(`${p}: expected an object, got ${typeof s}.`); return; }
     str(s.engineerHandle, `${p}.engineerHandle`, errs);
     str(s.handle, `${p}.handle`, errs);
-    if (!Object.hasOwn(STATUS, s.status)) errs.push(`${p}.status: expected one of ${Object.keys(STATUS).join(', ')}, got ${JSON.stringify(s.status)}.`);
-    beatMs(s.lastHeartbeat, `${p}.lastHeartbeat`, errs);
     if (s.world !== undefined && s.world !== null) str(s.world, `${p}.world`, errs);
   });
   if (input.worlds !== undefined && input.worlds !== null) {
@@ -86,21 +95,23 @@ function worldOf(input, engineer) {
 
 /**
  * @param {{ sessions: object[], exchanges?: object[], worlds?: Record<string, string>, now?: number }} input
- * @param {{ now?: number }} [opts]
+ * @param {{ now?: number, onWarning?: (message: string) => void }} [opts] onWarning: called once per session field that
+ *   was drawn with a fallback (unknown status, bad lastHeartbeat)
  */
 export function toSnapshot(input, opts = {}) {
   const errs = check(input);
   if (errs.length) throw new Error(`invalid Switchboard input:\n  - ${errs.join('\n  - ')}`);
+  const warn = typeof opts.onWarning === 'function' ? opts.onWarning : () => {};
   const find = resolver(input.sessions);
   const asked = new Set((input.exchanges || []).map(x => find(x.to)).filter(Boolean));
   const projects = [];
   const agents = input.sessions.map((s, i) => {
-    const st = STATUS[s.status], id = agentId(s.engineerHandle, s.handle);
+    const st = statusOf(s.status, `sessions[${i}].status`, warn), id = agentId(s.engineerHandle, s.handle);
     if (!projects.some(p => p.name === s.engineerHandle)) {
       const world = worldOf(input, s.engineerHandle);
       projects.push({ name: s.engineerHandle, prs: [], ...(world ? { world } : {}) });
     }
-    const a = { id, name: s.handle, project: s.engineerHandle, bucket: st.bucket, lastActivityAt: beatMs(s.lastHeartbeat, `sessions[${i}].lastHeartbeat`, []) };
+    const a = { id, name: s.handle, shortName: s.handle, project: s.engineerHandle, bucket: st.bucket, lastActivityAt: beatMs(s.lastHeartbeat, `sessions[${i}].lastHeartbeat`, warn) };
     if (st.live === false) a.live = false;
     if (st.needs || asked.has(id)) Object.assign(a, NEEDS_MARKER);
     return a;

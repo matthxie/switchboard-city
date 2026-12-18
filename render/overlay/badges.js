@@ -2,7 +2,7 @@
 // only drawing is drawBadges(ctx2d, ...) in screen (device) space, so badges stay crisp at max(2, zoom) css px per
 // badge pixel whatever the camera zoom.
 //
-//   badgeKind(agent) -> 'note'|'need'|'error'|'click'|'build'|'wait'|null
+//   badgeKind(agent) -> 'note'|'you'|'need'|'error'|'click'|'build'|'wait'|null
 //   layoutBadges(hits, byId, { zoom, bubbles, keep:Set, frame }) -> [{ id, kind, l, t, r, b, f }]   css px
 //   drawBadges(ctx, badges, { dpr, zoom, createCanvas })
 //   badgeSprite(kind, frame, createCanvas) -> canvas   (cached per factory)
@@ -14,6 +14,8 @@ const SPECS = {
     ['#######', '##...##', '#.#.#.#', '#..#..#', '#.....#', '#######'],
     ['.......', '#######', '##...##', '#.#.#.#', '#..#..#', '#######']] },
   need: { fill: '#f5a623', ink: '#140f1c', frames: [['...##..', '...##..', '...##..', '...##..', '...##..', '.......', '...##..', '...##..']] },
+  // contract 1.2 agents[].needsYou: a question mark on magenta, unlike the blue wait and the amber need badges
+  you: { fill: '#d63384', ink: '#ffffff', frames: [['.#####.', '##...##', '.....##', '...###.', '...##..', '.......', '...##..', '...##..']] },
   error: { fill: '#e5383b', ink: '#ffffff', frames: [['.......', '##...##', '.##.##.', '..###..', '.##.##.', '##...##']] },
   click: { fill: '#9b5de5', ink: '#ffffff', frames: [['#......', '##.....', '###....', '####...', '#####..', '######.', '###....', '#.##...', '...##..']] },
   build: { fill: '#2f9e5b', ink: '#ffffff', frames: [
@@ -26,12 +28,15 @@ const SPECS = {
 
 const val = (a, k) => a?.[k] ?? a?.status?.[k] ?? a?.input?.[k];
 
-/** Which badge an agent wears (classic world.js drawVill): stalled -> error / click / need, waiting, building. */
+/** Which badge an agent wears (classic world.js drawVill): notice, stalled error, needsYou, stalled -> click / need,
+ *  waiting, building. */
 // parity: vil.status-badges
 export function badgeKind(agent) {
   if (!agent) return null;
   if (val(agent, 'notice')) return 'note';   // a notice the agent pushed trumps every status badge
   const bucket = val(agent, 'bucket') ?? (val(agent, 'state') === 'stalled' ? 'stalled' : null);
+  if (bucket === 'stalled' && val(agent, 'severity') === 'error') return 'error';
+  if (val(agent, 'needsYou') === true) return 'you';   // contract 1.2; Agentville never sets it
   if (bucket === 'stalled') return val(agent, 'severity') === 'error' ? 'error' : val(agent, 'prompt') ? 'click' : 'need';
   if (bucket === 'waiting') return 'wait';
   if (bucket === 'building') return 'build';

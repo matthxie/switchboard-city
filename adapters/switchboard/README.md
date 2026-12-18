@@ -12,13 +12,24 @@ const edges = trafficEdges({ sessions, exchanges });                      // [{ 
 
 Both functions are pure. Pass `now` (ms) in `opts`, or as `input.now`. With neither, the contract uses the host clock.
 
+One bad session does not stop the roster. A session with an unknown `status` draws as `idle` (bucket `resting`); a
+session with a missing or invalid `lastHeartbeat` gets `lastActivityAt: 0`. Each fallback calls `opts.onWarning(message)`
+when you pass it; the message names the path, for example `sessions[3].status: ... got "flying". Drawn as idle (resting).`
+
+```js
+const view = switchboard.toSnapshot(roster, { now, onWarning: msg => console.warn(msg) });
+```
+
+A shape the adapter cannot draw (no `sessions` array, a missing `engineerHandle` or `handle`, a bad `world` or exchange,
+duplicate sessions) still throws an `Error`.
+
 ## Input
 
 ```
 { sessions: Session[], exchanges?: Exchange[], worlds?: { [engineerHandle]: worldId }, now?: number }
 Session  = { engineerHandle, handle, repo, branch, status, summary, lastHeartbeat, runtime, model, world? }
-           status: 'working' | 'idle' | 'needs_human' | 'sleeping'
-           lastHeartbeat: ISO string or ms
+           status: 'working' | 'idle' | 'needs_human' | 'sleeping'   (another value draws as idle, with a warning)
+           lastHeartbeat: ISO string or ms                         (missing or invalid: 0, with a warning)
 Exchange = { id, from, to, kind? }   a pending message; from and to are session handles
 ```
 
@@ -34,18 +45,18 @@ If two engineers have a session with the same handle, write the end as `<enginee
 | Switchboard | Village |
 | --- | --- |
 | engineerHandle | project (island) |
-| session | agent; `id = sb:<engineerHandle>:<handle>`, `name = handle` |
+| session | agent; `id = sb:<engineerHandle>:<handle>`, `name = shortName = handle` (world hooks name agents from `shortName`) |
 | working | bucket `building` |
-| needs_human | bucket `waiting` plus the "needs you" marker |
-| idle | bucket `resting` |
-| sleeping | bucket `resting`, `live: false` (indoors, quiet look) |
+| needs_human | bucket `waiting` plus the "needs you" marker (`needsYou: true`) |
+| idle | bucket `resting` (indoors, no status badge) |
+| sleeping | bucket `resting`, `live: false`. Draws the same as idle: `live: false` changes the look only of an agent marked important, and the adapter marks none |
 | pending exchange to a session | the same "needs you" marker on that session |
 | lastHeartbeat | `lastActivityAt` in ms |
 | dock | `null` (empty) |
 | projects | one per engineer, `prs: []` |
 | `worlds[engineer]` or `session.world` | `project.world` (that island's skin) |
 
-The "needs you" marker is `prompt: 'question'` with `severity: 'attention'`. The sprite's status badge comes from `bucket` (`render/overlay/badges.js:36`, `waiting` shows the wait badge). The `prompt` field is what the engine reads as "needs" for the villager (`engine/mod/input.js:163`; `render/overlay/badges.js:35` uses the same field for stalled agents). `severity: 'attention'` is the contract's value for it (`contract/types.js:20`).
+The "needs you" marker is `needsYou: true` (contract 1.2) with `prompt: 'question'` and `severity: 'attention'`. `needsYou` gives the sprite its own badge, a question mark on magenta, unlike the blue wait badge of plain waiting (`render/overlay/badges.js`, `badgeKind`). The `prompt` field is what the engine reads as "needs" for the villager (`engine/mod/input.js:163`; `badgeKind` uses the same field for stalled agents). `severity: 'attention'` is the contract's value for it (`contract/types.js:20`).
 
 ## Privacy
 

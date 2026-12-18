@@ -11,14 +11,14 @@
 //   hideQuiet: boolean, reduceMotion: boolean, demo: boolean,
 // }
 // Agent fields read (copied, never mutated): id, name, project, bucket, severity, prompt, role, parentId, prs[{ id }],
-// live, hidden, important, since, lastActivityAt, folds/pinned/stoppedNote inputs (important.js reads `important`, `hidden`).
+// live, hidden, important, since, lastActivityAt, needsYou (1.2), folds/pinned/stoppedNote inputs (important.js reads `important`, `hidden`).
 import { visibleProjects } from './quiet.js';
 import { SNAPSHOT_VERSION } from './version.js';
 
 // Server shape audited (A8): prompt is an enum key (permission|question|plan|dialog), severity error|attention|null,
 // prs ids are digit strings; stoppedNote/folds/pinned are computed client-side (important.js) from reason/live/important/hidden.
 export const AGENT_FIELDS = ['id', 'name', 'shortName', 'project', 'bucket', 'severity', 'prompt', 'role', 'parentId', 'childIds', 'prs', 'live', 'hidden',
-  'important', 'since', 'lastActivityAt', 'reason', 'color', 'harness', 'provider', 'kind', 'ask', 'resume', 'reopened', 'neverStarted', 'notice'];
+  'important', 'since', 'lastActivityAt', 'reason', 'color', 'harness', 'provider', 'kind', 'ask', 'resume', 'reopened', 'neverStarted', 'notice', 'needsYou'];
 const EMPTY_DOCK = { loading: [], sailed: [], total: 0, level: 1 };
 
 // PERF M7 (poll path): the field copy written out (named reads are much faster than a keyed loop over AGENT_FIELDS); the
@@ -51,6 +51,7 @@ export function copyAgentFields(a) {
   if (a.reopened !== undefined) o.reopened = a.reopened;
   if (a.neverStarted !== undefined) o.neverStarted = a.neverStarted;
   if (a.notice !== undefined) o.notice = a.notice;
+  if (a.needsYou !== undefined) o.needsYou = a.needsYou;
   return o;
 }
 const pickAgent = a => {

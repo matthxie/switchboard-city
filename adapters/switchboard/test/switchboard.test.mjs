@@ -83,8 +83,6 @@ test('trafficEdges gives agent id pairs and drops unknown sessions', () => {
 test('bad input gives a clear error', () => {
   assert.throws(() => adapter.toSnapshot(null), /expected \{ sessions/);
   assert.throws(() => adapter.toSnapshot({}), /sessions: expected an array/);
-  assert.throws(() => adapter.toSnapshot(one('flying')), /sessions\[0\]\.status: expected one of working, needs_human, idle, sleeping/);
-  assert.throws(() => adapter.toSnapshot(one('idle', { lastHeartbeat: 'soon' })), /lastHeartbeat: expected an ISO date/);
   assert.throws(() => adapter.toSnapshot({ sessions: [one('idle').sessions[0], one('idle').sessions[0]] }), /duplicate id/);
 });
 
@@ -110,4 +108,41 @@ test('worlds: a bad world says what to send', () => {
   assert.throws(() => adapter.toSnapshot({ ...one('idle'), worlds: ['agentville.dusk'] }), /worlds: expected \{ \[engineerHandle\]: worldId \}/);
   assert.throws(() => adapter.toSnapshot({ ...one('idle'), worlds: { e: 3 } }), /worlds\["e"\]: expected a non-empty string/);
   assert.throws(() => adapter.toSnapshot(one('idle', { world: '' })), /sessions\[0\]\.world: expected a non-empty string/);
+});
+
+test('one bad session does not blank the roster: unknown status -> resting, bad heartbeat -> 0, each with a warning', () => {
+  const ok = { engineerHandle: 'e', handle: 'ok', status: 'working', lastHeartbeat: 1000 };
+  const odd = { engineerHandle: 'e', handle: 's', status: 'flying', lastHeartbeat: 'soon' };
+  const gone = { engineerHandle: 'e', handle: 't', status: 'idle' };
+  const warnings = [];
+  const snap = adapter.toSnapshot({ sessions: [ok, odd, gone] }, { now: 5000, onWarning: w => warnings.push(w) });
+  assert.equal(snap.agents.length, 3);
+  assert.equal(snap.byId.get('sb:e:ok').bucket, 'building');
+  assert.equal(snap.byId.get('sb:e:s').bucket, 'resting');
+  assert.notEqual(snap.byId.get('sb:e:s').live, false);
+  assert.equal(snap.byId.get('sb:e:s').lastActivityAt, 0);
+  assert.equal(snap.byId.get('sb:e:t').lastActivityAt, 0);
+  assert.equal(warnings.length, 3);
+  assert.match(warnings[0], /^sessions\[1\]\.status: expected one of working, needs_human, idle, sleeping, got "flying"\. Drawn as idle \(resting\)\./);
+  assert.match(warnings[1], /^sessions\[1\]\.lastHeartbeat: expected an ISO date string or a number of ms, got "soon"\. Drawn as 0/);
+  assert.match(warnings[2], /^sessions\[2\]\.lastHeartbeat: .*got undefined/);
+  assert.deepEqual(validateSnapshot(snap), { ok: true, errors: [] });
+  // without onWarning the same input still draws; trafficEdges accepts it too
+  assert.equal(adapter.toSnapshot({ sessions: [ok, odd] }, { now: 5000 }).agents.length, 2);
+  assert.deepEqual(trafficEdges({ sessions: [ok, odd], exchanges: [{ id: 'x', from: 'ok', to: 's' }] }), [{ from: 'sb:e:ok', to: 'sb:e:s' }]);
+});
+
+test('world hooks see the session handle as the agent name (shortName), not a generic label', async () => {
+  const { toWorldInput } = await import('../../../engine/index.js');
+  const { input } = toWorldInput(adapter.toSnapshot(roster), { seed: 1 });
+  assert.deepEqual(input.agents.map(a => a.name).sort(), roster.sessions.map(s => s.handle).sort());
+  assert.equal(agent(one('idle')).shortName, 's');
+});
+
+test('needs_human and a pending exchange set needsYou (contract 1.2); other sessions do not', () => {
+  assert.equal(agent(one('needs_human')).needsYou, true);
+  assert.ok(!('needsYou' in agent(one('working'))));
+  const snap = adapter.toSnapshot(roster);
+  assert.equal(snap.byId.get(agentId('eng-north', 'api-refactor')).needsYou, true);
+  assert.ok(!('needsYou' in snap.byId.get(agentId('eng-south', 'test-sweep'))));
 });
