@@ -2,7 +2,7 @@
 // One island per engineer, one agent per session. See README.md for the mapping.
 import { toSnapshotView } from '../../contract/index.js';
 
-const VERSION = '0.3.0';   // 0.2: per-engineer worlds (input.worlds, session.world -> project.world); 0.3: opts.onWarning
+const VERSION = '0.4.0';   // 0.2: per-engineer worlds (input.worlds, session.world -> project.world); 0.3: opts.onWarning; 0.4: needsYou
 // bucket per status. `needs` is the "needs you" marker. live:false marks a sleeping session as not running; the village
 // draws it the same as idle (only a pinned agent's live:false changes its look, contract/rules.js stoppedNote).
 const STATUS = {
@@ -13,7 +13,8 @@ const STATUS = {
 };
 // The "needs you" marker: prompt 'question' (render/overlay/badges.js reads `prompt`, engine/mod/input.js turns it into
 // `needs`) plus severity 'attention' (contract/types.js). The bucket stays 'waiting'.
-const NEEDS_MARKER = { prompt: 'question', severity: 'attention' };
+// needsYou (contract 1.2) gives it a badge of its own (render/overlay/badges.js), unlike plain waiting.
+const NEEDS_MARKER = { prompt: 'question', severity: 'attention', needsYou: true };
 
 /** A stable agent id from the engineer handle and the session handle. */
 export const agentId = (engineerHandle, handle) => `sb:${engineerHandle}:${handle}`;

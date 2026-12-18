@@ -11,3 +11,13 @@ The snapshot contract: what a host or an adapter gives the village. Bottom layer
 - `rules.js` (pinned, folds, stoppedNote), `quiet.js` (which projects show), `dock.js` / `venue.js` (the PR venue part).
 
 Test only this area: `npm test -- contract`. Changing it: see "Contract changes" in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Agent fields added in 1.x
+
+| Field | Since | Meaning |
+|---|---|---|
+| `projects[].world` | 1.1 | The world whose skin draws that project's island. The layout stays the page world's. |
+| `agents[].needsYou` | 1.2 | Optional boolean. `true`: the agent waits on the person looking at the village. It wears the "needs you" badge (a question mark on magenta, `render/overlay/badges.js`) instead of its status badge; only an error (`bucket: 'stalled'`, `severity: 'error'`) or a pushed `notice` comes first. Leave it out otherwise. It changes no bucket, no layout and no world hook input. |
+
+`prompt` and `severity: 'attention'` stay as they were: they still say what kind of input an agent waits for. Set
+`needsYou` as well when the wait is for the viewer and should stand out from plain waiting.

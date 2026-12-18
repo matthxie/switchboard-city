@@ -138,3 +138,11 @@ test('world hooks see the session handle as the agent name (shortName), not a ge
   assert.deepEqual(input.agents.map(a => a.name).sort(), roster.sessions.map(s => s.handle).sort());
   assert.equal(agent(one('idle')).shortName, 's');
 });
+
+test('needs_human and a pending exchange set needsYou (contract 1.2); other sessions do not', () => {
+  assert.equal(agent(one('needs_human')).needsYou, true);
+  assert.ok(!('needsYou' in agent(one('working'))));
+  const snap = adapter.toSnapshot(roster);
+  assert.equal(snap.byId.get(agentId('eng-north', 'api-refactor')).needsYou, true);
+  assert.ok(!('needsYou' in snap.byId.get(agentId('eng-south', 'test-sweep'))));
+});

@@ -47,6 +47,7 @@ export function validateSnapshot(src) {
       optType(errs, `${p}.project`, a.project, 'string', 'Use the project (island) name.');
       optType(errs, `${p}.bucket`, a.bucket, 'string', 'Use building, waiting, stalled or resting.');
       prsOf(errs, p, a.prs);
+      if (a.needsYou !== undefined && a.needsYou !== null && typeof a.needsYou !== 'boolean') errs.push(`${p}.needsYou: expected a boolean, got ${JSON.stringify(a.needsYou)?.slice(0, 40)}. Send true when the agent waits on the viewer; leave it out otherwise.`);
       for (const k of ['since', 'lastActivityAt']) if (a[k] !== undefined && a[k] !== null && !isNum(a[k])) errs.push(`${p}.${k}: expected ms as a number, got ${JSON.stringify(a[k])}.`);
     });
   }

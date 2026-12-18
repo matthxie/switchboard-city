@@ -2,6 +2,18 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## Unreleased
+
+- Snapshot contract 1.2.0 (`SNAPSHOT_MINOR` 2), additive: optional `agents[].needsYou` (boolean). An agent with
+  `needsYou: true` wears a "needs you" badge (a question mark on magenta) instead of its status badge; an error or a
+  pushed notice still comes first. 1.0 and 1.1 snapshots validate and draw as before; Agentville never sets it.
+  Compat: `compat/contract.test.mjs` (needsYou case), `compat/skins.test.mjs` (version).
+- Contract: a non-object element of `agents[].prs`, `everyone`, `everyone[].prs` or `projects[].prs` is a
+  `SnapshotError` naming its path (was a `TypeError` in `makeView`). `toSnapshotView` throws a `SnapshotError` for a
+  view from a newer contract major (was relabelled as the current one).
+- Switchboard adapter 0.4.0: sets `needsYou` for `needs_human` and pending exchanges; sets `shortName` to the handle;
+  an unknown `status` draws as idle and a bad `lastHeartbeat` as 0, each reported through `opts.onWarning`.
+
 ## 0.1.1
 
 Name and links only: the package is `@matthxie/switchboard-city` and lives at github.com/matthxie/switchboard-city. Hosts change the dependency and import names; no code or contract change.

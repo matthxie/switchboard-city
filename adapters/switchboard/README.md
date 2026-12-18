@@ -47,7 +47,7 @@ If two engineers have a session with the same handle, write the end as `<enginee
 | engineerHandle | project (island) |
 | session | agent; `id = sb:<engineerHandle>:<handle>`, `name = shortName = handle` (world hooks name agents from `shortName`) |
 | working | bucket `building` |
-| needs_human | bucket `waiting` plus the "needs you" marker |
+| needs_human | bucket `waiting` plus the "needs you" marker (`needsYou: true`) |
 | idle | bucket `resting` (indoors, no status badge) |
 | sleeping | bucket `resting`, `live: false`. Draws the same as idle: `live: false` changes the look only of an agent marked important, and the adapter marks none |
 | pending exchange to a session | the same "needs you" marker on that session |
@@ -56,7 +56,7 @@ If two engineers have a session with the same handle, write the end as `<enginee
 | projects | one per engineer, `prs: []` |
 | `worlds[engineer]` or `session.world` | `project.world` (that island's skin) |
 
-The "needs you" marker is `prompt: 'question'` with `severity: 'attention'`. The sprite's status badge comes from `bucket` (`render/overlay/badges.js:36`, `waiting` shows the wait badge). The `prompt` field is what the engine reads as "needs" for the villager (`engine/mod/input.js:163`; `render/overlay/badges.js:35` uses the same field for stalled agents). `severity: 'attention'` is the contract's value for it (`contract/types.js:20`).
+The "needs you" marker is `needsYou: true` (contract 1.2) with `prompt: 'question'` and `severity: 'attention'`. `needsYou` gives the sprite its own badge, a question mark on magenta, unlike the blue wait badge of plain waiting (`render/overlay/badges.js`, `badgeKind`). The `prompt` field is what the engine reads as "needs" for the villager (`engine/mod/input.js:163`; `badgeKind` uses the same field for stalled agents). `severity: 'attention'` is the contract's value for it (`contract/types.js:20`).
 
 ## Privacy
 
