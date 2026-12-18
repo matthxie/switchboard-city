@@ -1,5 +1,5 @@
 // The neon-night art kit of this world (engine/mod/kit/art.js): towers in place of houses, props in place of trees and
-// farm things, hover barges for pull requests, a seawall on the coast and a monorail round the town. Look only: the
+// farm things, hover barges for pull requests, a seawall on the coast and an elevated monorail through the town. Look only: the
 // layout stays agentville.fantasy's. Pure: positions come from the world and the frame time.
 import { BUILDINGS } from './buildings/index.js';
 import { PROPS as STREET } from './props/index.js';
@@ -7,6 +7,7 @@ import { CRAFT } from './craft/index.js';
 import { MOVERS, RAIL_Z } from './movers/index.js';
 import { home, civic, landmark, industry } from './district.js';
 import { placeOf, terminal, streets, traffic } from './port.js';
+import { monorailOf, splineOf } from './monorail.js';
 
 const IND = industry;
 
@@ -28,24 +29,37 @@ export const MODELS = Object.freeze({
   pier: 'pad', skiff: '', bollard: '',
 });
 
-const N = 1, E = 2, S = 4, W = 8, PILLAR = 16;
+const N = 1, E = 2, S = 4, W = 8;
+const key = (x, y) => `${x},${y}`;
 
-/** The tiles of the monorail loop round a settlement's block, clockwise from the north corner. It is elevated, so it
- *  may cross a creek; [] when the loop would leave the ground the world knows. */
-export function railLoop(village, land, out = 2) {
-  const b = village?.block;
-  if (!b) return [];
-  const x0 = b.x - out, y0 = b.y - out, x1 = b.x + b.w + out - 1, y1 = b.y + b.h + out - 1;
-  const path = [];
-  for (let x = x0; x < x1; x++) path.push([x, y0]);
-  for (let y = y0; y < y1; y++) path.push([x1, y]);
-  for (let x = x1; x > x0; x--) path.push([x, y1]);
-  for (let y = y1; y > y0; y--) path.push([x0, y]);
-  return path.some(([x, y]) => land.classAt(x, y) == null) ? [] : path;
+// What the elevated beam may not pass over: a building, or a prop whose art here rises into the beam (a mast, a sign).
+const BEAM_UNDER = RAIL_Z - 6;
+const tallMemo = new WeakMap();
+function tallOf(world) {
+  let set = tallMemo.get(world);
+  if (set) return set;
+  set = new Set();
+  const height = new Map();
+  for (const o of world?.objects?.values?.() ?? []) {
+    let tall = o.kind === 'building';
+    if (!tall && o.kind === 'prop') {
+      const n = MODELS[o.model];
+      if (n === undefined) tall = true;   // drawn with the default art: keep clear of it
+      else if (typeof n === 'string' && n) {
+        if (!height.has(n)) { const m = STREET[n] ?? MOVERS[n]; height.set(n, m ? -m.extent({ v: 0 }, null)[1] - 2 : Infinity); }
+        tall = height.get(n) > BEAM_UNDER;
+      }
+    }
+    if (!tall) continue;
+    for (let j = 0; j < Math.max(1, o.h | 0); j++) for (let i = 0; i < Math.max(1, o.w | 0); i++) set.add(key((o.tx | 0) + i, (o.ty | 0) + j));
+  }
+  tallMemo.set(world, set);
+  return set;
 }
+const lineOf = (world, village, land) => monorailOf(world, village, land, { tall: (x, y) => tallOf(world).has(key(x, y)) });
 
-/** Look-only extra objects: the harbour terminal, a seawall on the rest of the coast, the monorail with a station near the
- *  core, and street lamps and neon (port.js). */
+/** Look-only extra objects: the harbour terminal, a seawall on the rest of the coast, the elevated monorail with its
+ *  stations (monorail.js), and street lamps and neon (port.js). */
 export function decor(world, village, land) {
   const out = [], a = village?.area ?? village?.block;
   if (!a) return out;
@@ -53,31 +67,30 @@ export function decor(world, village, land) {
   const port = terminal(world, village, land, place, taken);
   out.push(...port.out);
   for (let y = a.y; y < a.y + a.h; y++) for (let x = a.x; x < a.x + a.w; x++) {
-    if (land.water(x, y) || port.quay.has(`${x},${y}`)) continue;
+    if (land.water(x, y) || port.quay.has(key(x, y))) continue;
     const m = (land.water(x, y - 1) ? N : 0) | (land.water(x + 1, y) ? E : 0) | (land.water(x, y + 1) ? S : 0) | (land.water(x - 1, y) ? W : 0);
     if (m) out.push({ model: 'seawall', tx: x, ty: y, v: m | (((x * 7 + y * 13) & 1) << 5), z: 2, floor: true });
   }
-  const loop = railLoop(village, land);
-  loop.forEach(([x, y], i) => {
-    const prev = loop[(i + loop.length - 1) % loop.length], next = loop[(i + 1) % loop.length];
-    let v = 0;
-    for (const [px, py] of [prev, next]) v |= py < y ? N : px > x ? E : py > y ? S : W;
-    out.push({ model: 'rail', tx: x, ty: y, v: v | (i % 3 === 0 && !land.water(x, y) ? PILLAR : 0), z: RAIL_Z + 4 });
-  });
-  if (loop.length) {
-    // the station: on the north side of the loop, at the column nearest the centre
-    const y0 = loop[0][1], x = Math.round(place.cx) - 1;
-    out.push({ model: 'station', tx: x, ty: y0, w: 2, h: 2, dir: 'x', v: 0, z: RAIL_Z + 2 });
-    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) taken.add(`${x + i},${y0 + j}`);
+  const line = lineOf(world, village, land);
+  if (line) {
+    for (const p of line.pieces) out.push({ model: 'rail', tx: p.tx, ty: p.ty, v: p.v, z: RAIL_Z + 4 });
+    for (const p of line.pylons) out.push({ model: 'pylon', tx: p.tx, ty: p.ty, v: p.v, z: RAIL_Z });
+    for (const s of line.stations) out.push({ model: 'station', tx: s.tx, ty: s.ty, w: s.w, h: s.h, dir: s.dir, v: s.v, z: RAIL_Z + 2 });
+    for (const k of line.taken) taken.add(k);
   }
   out.push(...streets(world, village, land, place, taken));
   return out;
 }
 
-/** A three-car train on the loop, and hover cars along the longest straight roads. */
+/** A three-car train round the line, a two-car shuttle on the spur to the port, and hover cars along the longest
+ *  straight roads. */
 export function movers(world, village, land) {
-  const path = railLoop(village, land), out = [];
-  if (path.length) out.push({ id: 'monorail', model: 'train', path, speed: 1.6, cars: 3, gap: 1, z: RAIL_Z });
+  const line = lineOf(world, village, land), out = [];
+  if (line) {
+    out.push({ id: 'monorail', model: 'train', line: splineOf(line.loop, true), closed: true, speed: 1.6, cars: 3, gap: 1.05, z: RAIL_Z, heads: 16 });
+    // the shuttle keeps off the junction tile, so it never meets the train on the line
+    if (line.spur && line.spur.length >= 4) out.push({ id: 'shuttle', model: 'train', line: splineOf(line.spur.slice(1), false), shuttle: true, dwell: 4, speed: 1.4, cars: 2, gap: 1.05, z: RAIL_Z, heads: 16 });
+  }
   out.push(...traffic(village, land, placeOf(world, village)));
   return out;
 }
