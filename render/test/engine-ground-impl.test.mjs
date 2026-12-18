@@ -22,6 +22,23 @@ const mkWorld = (w = 40, h = 40, mod = {}) => {
 };
 const VIEW = { cssW: 200, cssH: 100 };
 
+test('culling: the chunks of any view are exactly those whose box meets it (the row range test misses none)', () => {
+  const g = createGround({ world: mkWorld(300, 260), createCanvas: mkCanvas() });
+  const box = (cx, cy) => { const x0 = cx * 16, y0 = cy * 16, sx = (x0 - y0 - 16) * 16, sy = (x0 + y0) * 8; return [sx, sy, sx + 512, sy + 256]; };
+  let seed = 7;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let i = 0; i < 60; i++) {
+    const cam = { x: -40 + rnd() * 380, y: -40 + rnd() * 340, z: [0.015625, 0.03125, 0.0625, 0.25, 1, 2][i % 6] }, view = { cssW: 100 + rnd() * 1400, cssH: 80 + rnd() * 900 };
+    const c = { sx: (cam.x - cam.y) * 16, sy: (cam.x + cam.y) * 8 }, hw = view.cssW / 2 / cam.z, hh = view.cssH / 2 / cam.z;
+    const [vx0, vy0, vx1, vy1] = [c.sx - hw, c.sy - hh, c.sx + hw, c.sy + hh], want = [];
+    for (let cy = 0; cy <= Math.floor(259 / 16); cy++) for (let cx = 0; cx <= Math.floor(299 / 16); cx++) {
+      const [x0, y0, x1, y1] = box(cx, cy);
+      if (!(x1 < vx0 || x0 > vx1 || y1 < vy0 || y0 > vy1)) want.push(`${cx},${cy}`);
+    }
+    assert.deepEqual(g.chunkKeys(view, cam).map(k => `${k.cx},${k.cy}`).sort(), want.sort(), JSON.stringify({ cam, view }));
+  }
+});
+
 test('culling: a small viewport sees few chunks; a huge one sees all of the grid', () => {
   const g = createGround({ world: mkWorld(), createCanvas: mkCanvas() });
   const few = g.chunkKeys(VIEW, { x: 20, y: 20, z: 1 });
@@ -103,4 +120,17 @@ test('invalidate(rect) drops only affected chunks; no rect drops all', () => {
   settle(g, gfx, cam, big); assert.equal(log.length, 10, 'only chunk 0,0');
   g.invalidate();
   settle(g, gfx, cam, big); assert.equal(log.length, 19);
+});
+
+test('paintRect: a tile all in the clear colour is neither painted nor counted (an open-sea Map tile stays empty)', () => {
+  const g = createGround({ world: mkWorld(), createCanvas: mkCanvas() });
+  const paints = [], gfx = { image: () => paints.push('image'), rect: (...a) => paints.push(a[4]) };
+  const rect = [-64, 0, 64, 128];
+  const n = g.paintRect(gfx, rect);
+  assert.ok(n > 0 && paints.length > 0);
+  const col = paints[0];
+  paints.length = 0;
+  assert.equal(g.paintRect(gfx, rect, undefined, col), 0);
+  assert.equal(paints.length, 0);
+  assert.equal(g.paintRect(gfx, rect, undefined, '#010203'), n, 'another clear colour paints them all');
 });

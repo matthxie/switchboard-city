@@ -3,6 +3,7 @@
 import { ZOOMS, MAP_ZOOMS, FINE_ZOOMS, tileRectScreen, fitCamera, stepZoom, zoomAt, clampCamera, clampZoom, nearestZoom, cssToWorld } from '../render/index.js';
 
 const TWEEN_MS = 300;       // parity: camera.tween-300ms
+const FLY_MS = [350, 900];  // flyTo: the pan's least and most time (ladder mode)
 const DRAG_PX = 4;          // parity: camera.drag-pan-threshold (the threshold itself is applied by input-ctl; exported for it)
 const WHEEL_STEP = 80;
 const CLAMP_PAD = 10;       // parity: camera.clamp-land
@@ -151,16 +152,39 @@ export function createCameraCtl({ vp, store, key, reduceMotion = false, now = ()
       if (zoomIn && cam.z < 1) cam = { ...cam, z: 2 };
       panTo(x, y, animate);
     },
+    /**
+     * Ladder mode: fly to tile rect `r` (an island) and end at the level that fits it. A target off the view is reached
+     * at a level that shows both ends (the pan crosses baked Map tiles, not close-up ground), then the zoom lands on the
+     * fit. The pan takes FLY_MS[0] to FLY_MS[1] by distance; reduced motion jumps. False without a ladder.
+     */
+    flyTo(r) {
+      if (!ladder || !r) return false;
+      settleNow(false);
+      const v = view(), f = fitCamera(r, v, { zooms: ladder });
+      const both = { ox: Math.min(r.ox, Math.floor(cam.x)), oy: Math.min(r.oy, Math.floor(cam.y)), w: 0, h: 0 };
+      both.w = Math.max(r.ox + r.w, Math.ceil(cam.x) + 1) - both.ox; both.h = Math.max(r.oy + r.h, Math.ceil(cam.y) + 1) - both.oy;
+      const over = Math.min(cam.z, fitCamera(both, v, { zooms: ladder }).z);
+      if (reduce()) { tween = null; cam = clamp({ x: f.x, y: f.y, z: f.z }); remember(); return true; }
+      if (over < cam.z) cam = clamp(zoomAt(cam, v, over, null));
+      const dpx = Math.hypot(f.x - cam.x, f.y - cam.y) * 16 * cam.z;   // about the CSS px the pan crosses
+      const ms = Math.min(FLY_MS[1], Math.max(FLY_MS[0], FLY_MS[0] + dpx * 0.4));
+      tween = { t0: now(), x0: cam.x, y0: cam.y, x1: f.x, y1: f.y, z1: f.z, ms };
+      remember();
+      return true;
+    },
     /** Advance the tween to nowMs; true while it still needs frames. */
     tick(nowMs) {
       if (!tween) return false;
-      const p = Math.min(1, (nowMs - tween.t0) / TWEEN_MS), e = 1 - (1 - p) ** 3;
+      const p = Math.min(1, (nowMs - tween.t0) / (tween.ms ?? TWEEN_MS)), e = 1 - (1 - p) ** 3;
       cam = clamp({ ...cam, x: tween.x0 + (tween.x1 - tween.x0) * e, y: tween.y0 + (tween.y1 - tween.y0) * e });
-      if (p >= 1) tween = null;
+      if (p >= 1) {
+        if (tween.z1 != null && tween.z1 !== cam.z) cam = clamp({ x: tween.x1, y: tween.y1, z: tween.z1 });
+        tween = null;
+      }
       return !!tween;
     },
     // parity: camera.terminal-save-restore: get() counts a tween in flight as done
-    get() { return { v: 2, x: tween ? tween.x1 : cam.x, y: tween ? tween.y1 : cam.y, z: gesture ? nearestZoom(cam.z, ladder) : cam.z }; },
+    get() { return { v: 2, x: tween ? tween.x1 : cam.x, y: tween ? tween.y1 : cam.y, z: tween?.z1 ?? (gesture ? nearestZoom(cam.z, ladder) : cam.z) }; },
     /** Accepts { v: 2, x, y, z }; a classic camera (world px) only restores the zoom level. */
     set(c) {
       if (!c) return;

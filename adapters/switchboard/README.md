@@ -56,9 +56,9 @@ Exchange = { id, from, to, kind? }   a pending message; from and to are session 
 `project.label`; the project name stays the handle, the stable key). `world` is the island's look, like `worlds`.
 
 `prs` holds each engineer's open and recently merged pull requests. An open PR is a ship moored at that engineer's
-jetty (with `islands: true`; on the shared island, at the shared harbour). The first 6 open PRs per engineer, in the
-order given, are drawn (`MAX_SHIPS`, the jetty's berths); the others are not drawn, so show the full count from your
-own data. A merged PR is not drawn: a ship that was open when the last snapshot came sails away. `id` is the PR number
+jetty (with `islands: true`; on the shared island, at the shared harbour). The first 20 open PRs per engineer, in the
+order given, are drawn (`MAX_SHIPS`: the jetty's pier berth and its anchorage, two rows south of the island; a world
+with quay bays moors them along its quay); the others are not drawn, so show the full count from your own data. A merged PR is not drawn: a ship that was open when the last snapshot came sails away. `id` is the PR number
 (a positive integer or a string of digits). `title` is accepted and never passed on: no free text reaches the village,
 and the village shows only the PR number, on the hull, at zoom 3. A PR with a bad `id`, an unknown `state`, or an
 engineer with no session is skipped with a warning (`opts.onWarning`).

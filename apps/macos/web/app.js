@@ -44,6 +44,7 @@ const store = params.get('store') === 'memory' ? memoryStore() : appStore(global
 
 const sessions = new Map();   // id -> { id, e, h, s, b }
 let exchanges = [], edges = [], warnings = [], village = null, lastNow = null;
+const worldWarnings = [];   // the village's own warnings (a town clamped to its plot): the last few
 let islands = {}, prs = {};   // from the app's GitHub reads
 
 // worlds: the island files' worlds through the adapter's existing input, for adapters that do not read islands yet.
@@ -70,12 +71,13 @@ try {
     worlds() { return JSON.stringify(listWorlds().map(w => ({ id: w.id, name: w.name ?? w.id }))); },
   select(id) { village.setSelected(id, { pan: false }); post({ select: id ?? null }); },
     activate() {},
-  }, { fps, store, memory: 'low', zooms: 'fine', traffic: createTrafficOverlay({ edges: () => edges }) });
+  }, { fps, store, memory: 'low', zooms: 'fine', onWarning: m => { worldWarnings.push(m); worldWarnings.splice(0, worldWarnings.length - 5); }, traffic: createTrafficOverlay({ edges: () => edges }) });
 } catch (e) { warnings.push(`village failed to start: ${e.message}`); }
 
-// + = - 0 step the zoom ladder and refit (with Command they are the View menu's, sent through sb.zoomStep / sb.fit)
+// + = - 0 step the zoom ladder and refit (with Command they are the View menu's, sent through sb.zoomStep / sb.fit);
+// 1-9 fly to the islands in name order
 addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || !['+', '=', '-', '0'].includes(e.key)) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || !/^[-+=0-9]$/.test(e.key)) return;
   e.preventDefault();
   village?.key(e.key);
 });
@@ -106,10 +108,13 @@ globalThis.sb = {
       islands: (d.projects ?? []).map(p => ({ handle: p.name, tiles: p.tiles, rect: p.rect, accent: p.accent,
         label: p.label ?? null, world: p.world ?? islands[p.name]?.world ?? null,
         ships: typeof p.prs === 'number' ? p.prs : (prs[p.name]?.length ?? 0), shipsFrom: typeof p.prs === 'number' ? 'describe' : 'sent',
+        shipsSent: (prs[p.name] ?? []).filter(x => (x?.state ?? 'open') === 'open').length,
         berths: p.berths ?? [], ...(p.art ? { art: p.art } : {}) })),
+      // per island: each ship drawn (a PR holding a berth) and whether its hull is on screen at this camera
+      ships: Object.fromEntries((d.projects ?? []).map(p => [p.name, (p.berths ?? []).map(b => ({ pr: b.pr, berth: b.berth, tx: b.tx, ty: b.ty, visible: !!b.visible }))])),
       villagers: (d.agents ?? []).map(a => ({ id: a.id, handle: a.name, island: a.project, status: status(a.id), bucket: a.bucket,
         needsYou: a.needsYou, rect: a.rect })),
-      labels: d.labels ?? [], badges: d.badges ?? [], edges, loop: d.loop ?? null, warnings,
+      labels: d.labels ?? [], badges: d.badges ?? [], edges, loop: d.loop ?? null, warnings: [...warnings, ...worldWarnings],
       caches: (() => { const r = village?.debug?.().sprites; return r ? { way: r.way, spriteMB: Math.round((r.bytes ?? 0) / 104857.6) / 10,
         mapTilePages: r.mapTiles?.pages ?? 0, atlasPages: r.actorAtlas?.pages ?? 0 } : null; })(),
     });

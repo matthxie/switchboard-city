@@ -322,7 +322,7 @@ function quayContext(grid, objects, mod, input) {
     const art = cleanQuay(own(own(worldOf(owner)?.art, 'craft'), 'quay')).spec;
     if (art && (!art.kinds || art.kinds.includes(kind))) return art;
     const r = cleanQuay(own(def, 'quay'));
-    if (r.problems.length) lint.push({ kind: 'venue-quay', venue: id, reason: 'quay must be { reach?, pitch?, rows? } with integers in range (engine/world/quay.js); a bad value takes its default' });
+    if (r.problems.length) lint.push({ kind: 'venue-quay', venue: id, reason: 'quay must be { reach?, pitch?, rows?, along? } with integers in range (engine/world/quay.js); a bad value takes its default' });
     return r.spec;
   };
   // open: water with no ground, road or object on it (another bay may hold it: the lanes round a bay); free: open, no bay

@@ -16,7 +16,7 @@ import { growthRoom, anchoredRect, nearRect } from './room.js';
 import { retire, retiredOf, capOf } from './prune.js';
 import { FIT_VERSION, FIT_DEFAULTS, compactOn, pickSmaller, lowClock, shrinkTarget } from './fit.js';
 import { skinFor } from '../mod/registry.js';
-import { apartOf } from './apart.js';
+import { apartOf, plotBlockMax } from './apart.js';
 
 const DAY = 864e5;
 const RANK_KEYS = ['L', 'M', 'S'];
@@ -125,12 +125,14 @@ export function runRules(input, persisted, mod, { now, seed, forcedTier = null, 
   now ??= input?.now;
   seed ??= input?.seed ?? persisted?.seed ?? 0;
   const H = mod.hooks, holdMs = mod.rules?.holdMs ?? DAY / 2;
-  const FLOOR = input?.layout === 'apart' ? apartOf(mod).minLots : 0;
+  // the separate layout's fixed plot (apart.js): the largest block a settlement's core holds, or null
+  const MAXB = input?.layout === 'apart' ? plotBlockMax(apartOf(mod)) : null;
   const B = persisted?.blocks || {}, LOTS = persisted?.lots || {};
   const agents = input?.agents || [], prs = input?.prs || [];
   const ctxOf = ctxFactory(mod, { seed, now, forcedTier, forcedStyle, ctxFor });
   const projects = {}, lint = [];   // plain object: the result must structuredClone deep-equal (sandbox)
-  const layout = mod.rules?.layout || {}, thin = !!layout.square && Number.isFinite(layout.gap);
+  // thin growth keeps a shared-layout block clear of its neighbours; a fixed plot has room of its own, so it grows as planned
+  const layout = mod.rules?.layout || {}, thin = !!layout.square && Number.isFinite(layout.gap) && !MAXB;
   const grownTo = new Map(), CAP = capOf(cityCap);
   for (const name of projectNames(input)) {
     const here = agents.filter(a => (a.project || '—') === name);
@@ -173,9 +175,7 @@ export function runRules(input, persisted, mod, { now, seed, forcedTier = null, 
     const need = lots.length + held;
     // parity: world.capacity-buckets
     // City cap: the planner is never asked for more lots than the cap.
-    // The separate layout's floor (apart.js minLots): a settlement with few homes is planned as a small town, not a few
-    // tiles. Above the floor a settlement plans as before.
-    const want = Math.max(FLOOR, CAP != null ? Math.min(need, CAP) : need);
+    const want = CAP != null ? Math.min(need, CAP) : need;
     let cap = H.capacity(tier, want, ctx);
     if (b && b.tier === tier && b.cap > cap) cap = b.cap; // classic: capacity only grows within a tier (fit.js may shrink it)
     const crowns = H.crowns ? H.crowns(project, here, ctx) : 1;
@@ -243,7 +243,23 @@ export function runRules(input, persisted, mod, { now, seed, forcedTier = null, 
         grow.room = growthRoom(b, obs, layout.gap);
       }
     }
-    const plan = planFor(mod, tier, hash(name), cap, crowns, ctx, style ?? null, seed, ranks, from, grow);
+    let plan = planFor(mod, tier, hash(name), cap, crowns, ctx, style ?? null, seed, ranks, from, grow);
+    // A plan too big for its plot's core is planned fresh (a grown chain can be taller than a fresh plan), then with fewer
+    // lots until it fits: the town is clamped, the plot never grows.
+    const over = p => !!(MAXB && p && (p.w > MAXB.w || p.h > MAXB.h));
+    if (over(plan)) {
+      const asked = cap;
+      let n = want, c = cap, p = planFor(mod, tier, hash(name), c, crowns, ctx, style ?? null, seed, ranks, null, null);
+      while (over(p) && n > 1) {
+        const c2 = H.capacity(tier, --n, ctx);
+        if (c2 < c) { c = c2; p = planFor(mod, tier, hash(name), c, crowns, ctx, style ?? null, seed, ranks, null, null); }
+      }
+      if (p && !over(p)) {
+        plan = p; cap = c; from = null; grow = null; obs = null;
+        if (fit?.mode === 'embed') fit = { mode: 'fresh' };
+        if (c < asked) lint.push({ project: name, code: 'plot-clamp', message: `${name}: a plan for ${asked} lots does not fit its plot (room for a ${MAXB.w}x${MAXB.h} town); clamped to ${c} lots` });
+      }
+    }
     // a block that grows in place this rebuild claims its grown rect for the rooms of the projects after it
     if (obs && plan?.nest && plan.nest.from === from && Number.isInteger(plan.nest.dx) && Number.isInteger(plan.nest.dy)) {
       const r = anchoredRect(b, plan);

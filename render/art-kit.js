@@ -6,7 +6,8 @@
 //   createArtKit({ world, mod, resolve }) -> ArtKitView | null
 //     modelOf(obj) -> string | null            the sprite model of a static object the kit draws ('kit:<world>/<name>...')
 //     raster(obj, lit, style) -> raster result | null   as raster.js rasterize(); its emissive image is glowOf(img)
-//     decor() -> object[]                      extra look-only static objects (props of the kit), made once per world
+//     decor() -> object[]                      extra look-only static objects (props of the kit), made once per world; a
+//                                              decor object with `clear` hides the world's own low props on its tiles
 //     frame(actor, lit, hl) -> { img, pivot, len? } | null   a hull (token) or a mover car, by the kit of its place
 //     withMovers(frame) -> frame               the frame with the movers' cars (at frame.t) and the berth art of the held
 //                                              berths (frame.berths) added to its actors
@@ -109,6 +110,7 @@ export function createArtKit({ world, mod, resolve }) {
     core: coreOf(obj), w: obj.w | 0 || 1, h: obj.h | 0 || 1, site: obj.data?.owner === 'pr' && !!obj.data?.building, hash: fnv(String(obj.id)) });
   function pick(kit, obj) {
     if (obj.kit) return obj.kit;   // a decor object names its art itself
+    if (isCleared(obj)) return { name: '', building: false };   // under a decor object that clears its ground
     const site = obj.data?.owner === 'pr' && !!obj.data?.building;
     let n = site && kit.site ? kit.site : kit.models?.[obj.model] ?? (obj.kind === 'building' ? kit.models?.['*'] : undefined);
     if (typeof n === 'function') { try { n = n(infoOf(obj)); } catch { n = undefined; } }
@@ -144,10 +146,20 @@ export function createArtKit({ world, mod, resolve }) {
 
   // ---- decor: the kits' extra static objects, per settlement
   const LAND = landOf(world);
-  let decorList = null;
+  let decorList = null, cleared = null;
+  // a world's own low objects (a tree, a prop, a decal; never a building or a venue's own object) wholly on tiles that a
+  // decor object with `clear` covers draw nothing: a kit may pave a yard over the countryside (look only)
+  const CLEARABLE = new Set(['tree', 'prop', 'decal']);
+  function isCleared(obj) {
+    if (!CLEARABLE.has(obj.kind) || obj.data?.owner === 'pr' || obj.data?.venue != null) return false;
+    decor();
+    if (!cleared.size) return false;
+    for (let j = 0; j < Math.max(1, obj.h | 0); j++) for (let i = 0; i < Math.max(1, obj.w | 0); i++) if (!cleared.has(`${(obj.tx | 0) + i},${(obj.ty | 0) + j}`)) return false;
+    return true;
+  }
   function decor() {
     if (decorList) return decorList;
-    decorList = [];
+    decorList = []; cleared = new Set();
     for (const v of villages) {
       const kit = byName.get(v.name);
       if (typeof kit?.decor !== 'function') continue;
@@ -155,6 +167,7 @@ export function createArtKit({ world, mod, resolve }) {
       try { list = kit.decor(world, v, LAND) || []; } catch { list = []; }
       list.forEach((d, i) => {
         if (!d || !kit.props?.[d.model] || !Number.isFinite(d.tx) || !Number.isFinite(d.ty)) return;
+        if (d.clear) for (let j = 0; j < Math.max(1, d.h | 0); j++) for (let k = 0; k < Math.max(1, d.w | 0); k++) cleared.add(`${(d.tx | 0) + k},${(d.ty | 0) + j}`);
         decorList.push({ id: `kit:${v.name}:${i}`, kind: d.floor ? 'decal' : 'prop', model: `kit:${kit.owner}/${d.model}`, kit: { name: d.model, building: false },
           tx: d.tx, ty: d.ty, w: d.w ?? 1, h: d.h ?? 1, z: d.z ?? 8, variant: d.v | 0, project: v.name, styleKey: '', ...(d.dir === 'x' || d.dir === 'y' ? { dir: d.dir } : {}), ...(d.floor ? { walk: 'floor' } : {}) });
       });
@@ -170,10 +183,10 @@ export function createArtKit({ world, mod, resolve }) {
       const kit = a.kitRef, m = kit?.craft?.berth;
       if (!m) return null;
       const len = Math.min(SPAN, Math.max(1, Math.round(kit.craft.len) || SPAN));
-      const dir = (a.face | 0) & 1 ? 'y' : 'x', key = `b|${kit.owner}|${dir}|${len}|${a.n | 0}|${lit ? 1 : 0}`;
+      const dir = (a.face | 0) & 1 ? 'y' : 'x', key = `b|${kit.owner}|${a.face & 3}|${a.row | 0}|${len}|${a.n | 0}|${lit ? 1 : 0}`;
       let f = frames.get(key);
       if (f === undefined) {
-        const r = paint(m, { kind: 'berth', v: a.n | 0, n: a.n | 0, dir, len }, null, lit), [ox, oy] = OFF(dir, len);
+        const r = paint(m, { kind: 'berth', v: a.n | 0, n: a.n | 0, dir, len, face: a.face & 3, row: a.row | 0 }, null, lit), [ox, oy] = OFF(dir, len);
         f = r ? { img: r.img, pivot: { x: r.pivot.x + ox, y: r.pivot.y + oy } } : null;
         frames.set(key, f);
       }
@@ -334,7 +347,9 @@ export function createArtKit({ world, mod, resolve }) {
       if (!kit?.craft?.berth) continue;
       const n = (count.get(b.venue) | 0) + 1; count.set(b.venue, n);
       // just north of the hull's own depth, so the hull draws over its bay
-      list.push({ id: `berth:${k}`, kind: 'mover', berthArt: true, kitRef: kit, n, face: b.face | 0, z: 0, x: b.tx + 0.5, y: b.ty + 0.48, flags: 0 });
+      // row: the quay row of a quay berth ('q<row>.<o>', engine/world/quay.js; 0 at the edge), else 0
+      const row = /^q(\d+)\./.exec(String(b.berth))?.[1] | 0;
+      list.push({ id: `berth:${k}`, kind: 'mover', berthArt: true, kitRef: kit, n, row, face: b.face | 0, z: 0, x: b.tx + 0.5, y: b.ty + 0.48, flags: 0 });
     }
     berthMemo.src = berths; berthMemo.list = list;
     return list;

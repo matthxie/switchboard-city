@@ -19,18 +19,23 @@
 //                                     flag, crates, hl }; len = keel length in tiles. berth?: ArtModule drawn under each hull at
 //                                     its held berth (one per held berth, so it comes and goes with the hulls): a bay one keel
 //                                     long (p.len = len, 1..3) along p.dir ('x' for facings 0/2, 'y' for 1/3), centred on the
-//                                     hull; pivot = the bay's own north corner; p = { n, v: n, dir, len }, n = 1.. the berth's
-//                                     number among the held berths of its venue (a berth names the north corner of 3 tiles of
-//                                     water along its facing; the hull lies on their middle).
-//                                     quay?: QuaySpec { kinds?, reach?, pitch?, rows? } (FEATURES 'venues.quay',
+//                                     hull; pivot = the bay's own north corner; p = { n, v: n, dir, len, face, row }, n = 1.. the
+//                                     berth's number among the held berths of its venue (a berth names the north corner of 3 tiles
+//                                     of water along its facing; the hull lies on their middle); face = the berth's facing 0..3
+//                                     (seaward; with quay.along it runs along the edge and seaward is face + 1), row = its quay row (0 against the edge; 0 for a berth that is not a quay berth),
+//                                     so a kit may draw what stands over a berth at the edge only while a hull holds it.
+//                                     quay?: QuaySpec { kinds?, reach?, pitch?, rows?, along? } (FEATURES 'venues.quay',
 //                                     engine/world/quay.js): this world's venues of those kinds moor their hulls in rows of bays
-//                                     along the edge of the land (row 0 against the edge, facing out to sea; more rows in
-//                                     straight lines past it) instead of at the berths their plan gives. It moves berths only:
+//                                     along the edge of the land (row 0 against the edge, facing out to sea, or alongside it
+//                                     with along: true; more rows in straight lines past it) instead of at the berths their plan gives. It moves berths only:
 //                                     no tile, no object, no random draw, so the world still lays out like its parent; it does
 //                                     reach the sim (the hulls lie where the berths are). The world that draws a venue's owner
 //                                     decides (its project's world, as the skin per project; else the page world).
-//   decor(world, village, land) -> Array<{ model, tx, ty, w?, h?, v?, dir?, z?, floor? }>   extra look-only static objects for one
-//                                     settlement (a `props` name each), e.g. a wall along its coast or a monorail track.
+//   decor(world, village, land) -> Array<{ model, tx, ty, w?, h?, v?, dir?, z?, floor?, clear? }>   extra look-only static objects
+//                                     for one settlement (a `props` name each), e.g. a wall along its coast or a monorail track.
+//                                     clear: the world's own low objects (trees, props, decals; never a building, a venue's object
+//                                     or a PR's) that stand wholly on the tiles of such objects draw nothing, so a kit may pave
+//                                     a yard over countryside. Look only: they stay in the layout, the nav grid and the sim.
 //                                     land = { classAt(tx, ty), water(tx, ty), road(tx, ty), used(tx, ty) } (used: a static
 //                                     object stands there). world.venues and village.prs let a kit dress a venue by its size.
 //   movers(world, village, land) -> Array<{ id, model, path: [tx, ty][], speed, cars?, gap?, z?, phase? }>   objects that

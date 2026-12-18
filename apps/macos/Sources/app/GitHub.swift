@@ -136,6 +136,7 @@ final class GitHubSource {
     private var timer: Timer?
     private var islandAttemptAt: Date?, prAttemptAt: Date?
     private var busyIslands = false, busyPRs = false
+    private var prRound: [String] = []   // handles whose ships this round has not read yet
     private var listingETag: String?, fileMeta: [String: [String: String]] = [:], cachedRef: String?
     private var searchCache: [String: (etag: String, items: [PullRef])] = [:]
     private let session: URLSession
@@ -314,35 +315,43 @@ final class GitHubSource {
 
     // MARK: pull requests (ships)
 
+    /// One round reads every islander's ships, one person at a time. A round that stops part way (the window went hidden,
+    /// a search failed) keeps the people it has not read yet and goes on with them next time, so the islanders late in
+    /// the order are not left without ships; a hidden window resumes the round as soon as it shows again.
     func refreshPRs() {
         guard !busyPRs, visible, token != nil else { return }
         busyPRs = true
         prAttemptAt = Date()
         let people = islands.values.compactMap { i in i.github.map { (i.handle, $0) } }.sorted { $0.0 < $1.0 }
+        let login = Dictionary(people, uniquingKeysWith: { a, _ in a })
+        prRound = prRound.filter { login[$0] != nil }
+        if prRound.isEmpty { prRound = people.map(\.0) }
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "UTC"); f.dateFormat = "yyyy-MM-dd"
         let since = f.string(from: Date().addingTimeInterval(-30 * 86_400))
-        var next = prs, failed = false
-        func step(_ i: Int) {
-            guard i < people.count, visible, !failed else {
-                busyPRs = false
-                if !failed && i >= people.count { lastPRRefreshAt = Date() }
-                let changed = next != prs
-                prs = next.filter { islands[$0.key]?.github != nil }
-                reschedule()
-                if changed { onChange?() }
-                return
-            }
-            let (handle, login) = people[i]
+        var next = prs
+        func finish(_ failed: Bool) {
+            busyPRs = false
+            if prRound.isEmpty { lastPRRefreshAt = Date() }
+            else if !failed && !visible { prAttemptAt = nil }   // hidden part way: go on as soon as the window shows
+            let changed = next != prs
+            prs = next.filter { islands[$0.key]?.github != nil }
+            reschedule()
+            if changed { onChange?() }
+        }
+        func step() {
+            guard let handle = prRound.first, let login = login[handle] else { return finish(false) }
+            guard visible else { return finish(false) }
             search("is:pr author:\(login) is:open") { [self] open in
-                guard let open else { failed = true; return step(i) }
-                search("is:pr author:\(login) is:merged merged:>=\(since)") { merged in
-                    guard let merged else { failed = true; return step(i) }
+                guard let open else { return finish(true) }
+                search("is:pr author:\(login) is:merged merged:>=\(since)") { [self] merged in
+                    guard let merged else { return finish(true) }
                     next[handle] = Array((open + merged).prefix(20))
-                    step(i + 1)
+                    if prRound.first == handle { prRound.removeFirst() }
+                    step()
                 }
             }
         }
-        step(0)
+        step()
     }
 
     /// One search page (20), conditional. nil on a failure (the old ships stay).
@@ -430,7 +439,7 @@ final class GitHubSource {
             "ships": prs.values.reduce(0) { $0 + $1.count },
             "lastIslandRefreshAt": t(lastIslandRefreshAt), "lastPRRefreshAt": t(lastPRRefreshAt),
             "nextIslandRefreshAt": t(nextIslandRefreshAt), "nextPRRefreshAt": t(nextPRRefreshAt),
-            "busy": ["islands": busyIslands, "prs": busyPRs],
+            "busy": ["islands": busyIslands, "prs": busyPRs], "prRoundLeft": prRound.count,
             "rateLimit": rate.mapValues { ["remaining": $0.remaining, "reset": iso.string(from: $0.reset)] },
             "errors": errors.map { ["at": iso.string(from: $0.0), "error": $0.1] },
             "warnings": warnings,

@@ -1,7 +1,8 @@
-// Hover barge for a pull request: a flat dark hull floating 6 px above the water on cyan and magenta thrusters, a bridge
+// Hover barge for a pull request: a flat dark hull floating 4 px above the water on cyan and magenta thrusters, a bridge
 // cabin at the stern, six cargo slots for p.crates pods, and a status light in p.flag colour on the mast. On the water
-// under it (all inside its footprint, which the quay keeps on open water): a broken reflection of the hull, its shadow, a
-// thin cyan hover-wash ring and the thruster glow; the hull's bottom band is dark (its waterline read).
+// under it (all inside its footprint, which the quay keeps on open water): a broken reflection of the hull, a faint cyan
+// glow of its lift field that fades out with no edge, the thruster glow and a few wake ripples; the hull's bottom band is
+// dark (its waterline read).
 // p: { head: 'E'|'S'|'W'|'N', accent?, flag?: hex, crates?: 0..6, hl?: bool, v? }. Pivot: the hull centre at water level.
 import { canvasOf, hex, hash01, lt, dk, HEX } from '../px.js';
 import { BODY, NEON, WINDOW_LIT } from '../palette.js';
@@ -11,7 +12,7 @@ export const name = 'barge';
 export const frames = 1;
 export const emissive = true;
 export const len = 2;          // keel length in tiles
-const HOVER = 6, THICK = 5;
+const HOVER = 4, THICK = 5;
 export function extent(p, style) { return [-30, -42, 30, 24]; }
 const HEADS = ['E', 'S', 'W', 'N'];
 const hw = a => (a > 6 ? Math.max(2, 6 - (a - 6) * 0.4) : 6);
@@ -33,15 +34,18 @@ export function draw(g, p, fx, fy, t, lit, style, eg) {
       if (k === 2) (lit ? c.glow : c.set).call(c, x, y, acc, lit ? 46 : 38); else c.set(x, y, R[2], 30);
     }
   }
-  // soft shadow on the water under the hull, a thin cyan hover-wash ring round it, then the thruster wash
-  for (let a = -19; a <= 19; a += 0.5) for (let b = -9.5; b <= 9.5; b += 0.5) {
-    const d = (a / 19) ** 2 + (b / 9.5) ** 2; if (d > 1 || d < 0.8) continue;
-    const [x, y] = at(a, b, 0); if ((x + y) & 1) continue;
-    (lit ? c.glow : c.set).call(c, x, y, NEON.cyan, lit ? 44 : 52);
+  // the lift field on the water under the hull: a faint cyan glow that fades out to nothing (no edge, no slab)
+  for (let a = -19; a <= 19; a += 0.5) for (let b = -9; b <= 9; b += 0.5) {
+    const d = (a / 19) ** 2 + (b / 9) ** 2; if (d >= 1) continue;
+    const [x, y] = at(a, b, 0), k = (1 - d) ** 2;
+    if (k * 34 < 3) continue;
+    (lit ? c.glow : c.set).call(c, x, y, NEON.cyan, Math.round(k * (lit ? 34 : 26)));
   }
-  for (let a = -17; a <= 17; a += 0.5) for (let b = -8; b <= 8; b += 0.5) {
-    const d = (a / 17) ** 2 + (b / 7.5) ** 2; if (d > 1) continue;
-    const [x, y] = at(a, b, 0); c.set(x, y, [8, 4, 20], d > 0.6 ? 46 : 84);
+  // wake: short broken ripples off the bow and along both sides, pale on the water
+  for (const [a, b] of [[17, 0], [18, -1.5], [18, 1.5], [19.5, -3], [19.5, 3], [6, -7.5], [3, -8], [6, 7.5], [3, 8], [-10, -7], [-13, -7.5], [-10, 7], [-13, 7.5]]) {
+    const [x, y] = at(a, b, 0);
+    (lit ? c.glow : c.set).call(c, x, y, [190, 240, 255], lit ? 120 : 110);
+    (lit ? c.glow : c.set).call(c, x + 1, y, [190, 240, 255], lit ? 60 : 55);
   }
   for (const [a, b, col] of [[-12, -3, NEON.cyan], [-12, 3, NEON.magenta], [-5, -3, NEON.cyan], [-5, 3, NEON.magenta]]) {
     for (let z = 0; z < HOVER; z++) { const [x, y] = at(a, b, z); (lit ? c.glow : c.set).call(c, x, y, col, 40 + z * 13); (lit ? c.glow : c.set).call(c, x + 1, y, col, 20 + z * 7); }

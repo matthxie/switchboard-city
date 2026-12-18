@@ -29,7 +29,8 @@ export function labelCands({ zoom = 1, agents = [], villages = [], prs = [], ind
     const pri = vil.name === hoverVil ? 0
       : parts.length ? 3 - Math.min(0.9, ((c.error + c.prompt) * 1e6 + c.need * 1e3 + c.wait) / 1e7) : 3.95;
     const cand = add(`v:${vil.name}`, pri, parts.length ? 'sign plate' : 'sign', vil.label || vil.name, vil.x, vil.y,
-      { center: true, accent: vil.accent, dy: -(zoom < 1 ? 40 : 20) });
+      // below 1/8 the town is drawn smaller than the plate's lift: the lift shrinks with it, so the plate stays on its town
+      { center: true, accent: vil.accent, dy: -(zoom < 1 ? Math.round(40 * Math.min(1, zoom * 8)) : 20) });
     if (parts.length) Object.assign(cand, { counts: c, parts, cw: parts.reduce((w, [, n]) => w + 30 + String(n).length * 9, 0) });
   }
 

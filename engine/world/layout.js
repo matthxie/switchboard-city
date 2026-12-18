@@ -36,6 +36,7 @@ function inputOf(placed, mod, apart = false) {
       index: v.index, name: v.name, block: { x: v.block.x, y: v.block.y, w: v.block.w, h: v.block.h }, plaza: v.plaza,
       cx: v.cx, cy: v.cy, accent: v.accent, plan: v.plan,
       ...(apart && v.area ? { area: { x: v.area.x, y: v.area.y, w: v.area.w, h: v.area.h } } : {}),
+      ...(apart && v.core ? { core: { x: v.core.x, y: v.core.y, w: v.core.w, h: v.core.h } } : {}),
     })),
     square: placed.square,
     parks: placed.parks.map(r => ({ x: r.x, y: r.y, w: r.w, h: r.h })),

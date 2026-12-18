@@ -130,8 +130,11 @@ function castOff(a, ctx) {
   const v = venueOf(ctx, a), dir = seaward(v);
   const { side } = berthSide(ctx.world, v, a);
   const p = here(a);
-  // back off sideways (away from the pier, across the sea direction), then straight out to the edge
-  const off = dir.dy ? { x: p.x + side * BACK_OFF, y: p.y } : { x: p.x, y: p.y + side * BACK_OFF };
+  // back off sideways (away from the pier, across the sea direction), then straight out to the edge. A hull moored
+  // alongside the edge (its facing across the sea direction: a quay bay with along) backs out of its bay to the middle
+  // of the lane of water beside it.
+  const along = ((a.berthFace ?? 1) & 1) === (dir.dy ? 0 : 1), back = along ? Math.ceil(SHIP_LEN / 2) : BACK_OFF;
+  const off = dir.dy ? { x: p.x + side * back, y: p.y } : { x: p.x, y: p.y + side * back };
   a.depart.locked = true;
   a.state = 'sailing'; a.sailing = true; a.speed = SAIL_SPEED; a.escort = a.escort ?? null;
   setPath(a, [off.x, off.y, ...seaCourse(ctx.world, v, off, dir)]);

@@ -4,8 +4,9 @@ import { toSnapshotView } from '../../contract/index.js';
 
 const VERSION = '0.6.0';   // 0.2: per-engineer worlds (input.worlds, session.world -> project.world); 0.3: opts.onWarning; 0.4: needsYou; 0.5: opts.islands
 // 0.6: input.islands (island name -> project.label, island world) and input.prs (open PRs as ships at the engineer's own jetty)
-/** Ships drawn per engineer at most (the jetty's berths); further open PRs are not drawn. */
-export const MAX_SHIPS = 6;
+/** Ships drawn per engineer at most (the jetty's berths: its pier and two rows at anchor; the host reads 20 open PRs a
+ *  person); further open PRs are not drawn. */
+export const MAX_SHIPS = 20;
 const PR_STATES = ['open', 'merged'];
 // bucket per status. `needs` is the "needs you" marker. live:false marks a sleeping session as not running; the village
 // draws it the same as idle (only a pinned agent's live:false changes its look, contract/rules.js stoppedNote).

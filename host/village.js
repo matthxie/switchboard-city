@@ -68,9 +68,11 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {'low' | { preset?: 'low', spriteMB?: number, groundMB?: number, tileMB?: number, atlasPages?: number,
  *   prefetch?: boolean, tileStore?: boolean }} [memory]   render cache budgets (render/memory.js); default: the full
  *   budgets. 'low': smaller caches, no idle prefetch, no Map tiles stored across sessions.
- * @property {'fine' | number[]} [zooms]   a zoom ladder: 'fine' is render's FINE_ZOOMS (1/16 to 6x, every classic level
+ * @property {'fine' | number[]} [zooms]   a zoom ladder: 'fine' is render's FINE_ZOOMS (1/64 to 6x, every classic level
  *   in it). With one, the zoom buttons and keys step through it, wheel and trackpad pinch zoom smoothly round the pointer
  *   and settle on the nearest level, and every zoom pans freely. Default: the classic levels (ZOOMS) and steps.
+ * @property {(message: string) => void} [onWarning]   a world warning for the host to show (a town clamped to its island's
+ *   plot), once each time it starts
  *
  * @typedef {object} Village   what createVillage returns
  * @property {(snapshot?: import('../contract/types.js').SnapshotSource | import('../contract/types.js').SnapshotView) => void} update
@@ -105,10 +107,10 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {string} layout             'shared' or 'apart'
  * @property {{ name: string, label: string|null, tiles: { x: number, y: number, w: number, h: number }, rect: CssRect,
  *   accent: string|null, prs: number, berths: { pr: string, venue: string, berth: string, tx: number, ty: number,
- *   face: number }[], art?: { movers: object[], decor: object } }[]} projects   label: the sign's text when the snapshot
+ *   face: number, visible: boolean }[], art?: { movers: object[], decor: object } }[]} projects   label: the sign's text when the snapshot
  *   gives one (contract 1.3 Project.label), else null (the sign shows the name). prs: that project's PRs drawn as ships
  *   (they hold a venue berth this poll; a merged PR sailing away is not counted), 0 when none. berths: the berth each of
- *   them holds. art: the world art kit's movers (paths in tiles) and decor counts, when its world has an art kit
+ *   them holds (visible: its middle is inside the viewport at this camera). art: the world art kit's movers (paths in tiles) and decor counts, when its world has an art kit
  * @property {{ id: string, name: string, project: string, bucket: string, needsYou: boolean, rect: CssRect|null }[]} agents
  *   rect: the drawn sprite, null when the agent is indoors or off screen
  * @property {{ text: string, cls: string, x: number, y: number }[]} labels
@@ -191,6 +193,13 @@ export function createVillage(host, options = {}) {
   // perf (debug): buildMs = buildWorld, rebuildMs = a whole rebuild that built a world (rules, plan, build, nav, sim),
   // pollMs = the last rebuild that kept the world (status changes only), drawMs = the last frame
   let world = null, sig = '', view = null, selected = null, lastError = null, perf = { buildMs: 0, rebuildMs: 0, pollMs: 0, drawMs: 0 };
+  // options.onWarning(message): a world's warnings for the host (a town clamped to its plot), each once while it lasts
+  let warned = new Set();
+  const warnOnce = lint => {
+    const now = new Set((lint || []).filter(l => l.code === 'plot-clamp').map(l => l.message));
+    for (const m of now) if (!warned.has(m)) { try { options.onWarning?.(m); } catch { /* a host's hook does not stop the build */ } }
+    warned = now;
+  };
   // frame times of the last FRAME_RING draws, and the longest main-thread task (longtask entries, ?debug only)
   // simMs: the sim tick inside each of those frames (its fixed 50 ms steps), so the render share is frame - sim
   const FRAME_RING = 600, frameMs = new Float32Array(FRAME_RING), simMs = new Float32Array(FRAME_RING);
@@ -203,6 +212,8 @@ export function createVillage(host, options = {}) {
       longestTaskMs = 0;
     } catch { /* no longtask entries in this browser */ }
   }
+  // an island's tile rect for a fly-to: its own area (the separate layout), else its block
+  const islandRect = v => { const a = v.area ?? v.block; return { ox: a.x, oy: a.y, w: a.w, h: a.h }; };
   function frameStats(ring = frameMs) {
     const n = Math.min(frameN, FRAME_RING);
     if (!n) return { n: 0, p50: 0, p95: 0, max: 0 };
@@ -333,6 +344,7 @@ export function createVillage(host, options = {}) {
       ({ world, nav, sim, berths } = out); navMemo = out.navMemo;
       if (out.navReused) reuse.nav++;
       for (const r of world.retired || []) sim?.events?.emit?.('retire', { project: r.project, lot: r.lot });   // city cap cue
+      warnOnce(world.lint);
       pumpEvents();   // P4: the sim read opts.berths in worldSteps' first snapshot
       if (simT != null && !simPinned) {   // ?t pins the clock
         simPinned = true;
@@ -630,10 +642,10 @@ export function createVillage(host, options = {}) {
   const input = attachInput({
     cv, host: root, camera, alphaAt, resolve, app, screenAt, centerOf: centerOfId,
     getHits: () => hits, pick: pickHit,
-    villageAt: (x, y) => {   // Map zoom only: a click on a neighbourhood zooms into it
-      if (!world || camera.cam.z >= 1) return null;
+    villageAt: (x, y, { any = false } = {}) => {   // Map zoom (any: every zoom): a click on a neighbourhood zooms into it
+      if (!world || (!any && camera.cam.z >= 1)) return null;
       const t = camera.cssToTile(x, y), v = villageAtTile(world.villages, t.x, t.y, 1);
-      return v ? { name: v.name, x: v.block.x + v.block.w / 2, y: v.block.y + v.block.h / 2 } : null;
+      return v ? { name: v.name, x: v.block.x + v.block.w / 2, y: v.block.y + v.block.h / 2, rect: islandRect(v) } : null;
     },
     order: () => bucketOrder(view?.agents || [], id => !!sim?.actors.has(toOpaqueId(id))),
     selected: () => selected,
@@ -741,7 +753,15 @@ export function createVillage(host, options = {}) {
     },
     refit() { if (!camera.userMoved && !selected) camera.home({ animate: false }); invalidate(); },
     // parity: camera.keys
-    key(k) { if (camera.key(k)) invalidate(); },
+    // 1-9 (a zoom ladder): fly to the islands in name order
+    key(k) {
+      if (/^[1-9]$/.test(k) && camera.flyTo && world) {
+        const v = [...(world.villages || [])].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))[+k - 1];
+        if (v && camera.flyTo(islandRect(v))) invalidate();
+        return;
+      }
+      if (camera.key(k)) invalidate();
+    },
     // parity: lbl.alt-shows-all-tags
     showAllTags(on) { alt = !!on; invalidate(); },
     setBubbles(on) { bubbles = !!on; invalidate(); },
@@ -765,7 +785,9 @@ export function createVillage(host, options = {}) {
       for (const [id, b] of Object.entries(berths?.prs ?? {})) {
         const k = id.slice(0, id.lastIndexOf('#'));
         if (!held.has(k)) held.set(k, []);
-        held.get(k).push({ pr: id.slice(id.lastIndexOf('#') + 1), venue: b.venue, berth: b.berth, tx: b.tx, ty: b.ty, face: b.face });
+        // visible: the middle of the berth (where the hull lies) is inside the viewport at this camera
+        const c = css(b.tx + 0.5, b.ty + 1.5), visible = c.x >= 0 && c.x <= w && c.y >= 0 && c.y <= h;
+        held.get(k).push({ pr: id.slice(id.lastIndexOf('#') + 1), venue: b.venue, berth: b.berth, tx: b.tx, ty: b.ty, face: b.face, visible });
       }
       const projects = (world?.villages ?? []).map(v => {
         const b = v.block, pts = [css(b.x, b.y), css(b.x + b.w, b.y), css(b.x, b.y + b.h), css(b.x + b.w, b.y + b.h)];

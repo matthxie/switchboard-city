@@ -8,8 +8,9 @@ import assert from 'node:assert/strict';
 import { toSnapshotView } from '../../contract/index.js';
 import { toWorldInput, resolveMod } from '../index.js';
 import { buildWorld } from '../world/build.js';
-import { APART, apartOf, areaSize, areaAt, freeCentre, nearestCentre } from '../world/apart.js';
+import { APART, apartOf, areaSize, areaAt, freeCentre, coreOf } from '../world/apart.js';
 import { ISLET_SEA } from '../../worlds/agentville.fantasy/layout/islands.js';
+import { SEA_GAP, ISLAND_PLOT } from '../../worlds/agentville.fantasy/rules.js';
 import { near } from '../mod/kit/layout.js';
 
 const NOW = 1_794_500_000_000;
@@ -21,10 +22,13 @@ function source(spec, layout = 'apart') {
     bucket: BUCKETS[i % 3], lastActivityAt: NOW - i * 60_000 })));
   return { now: NOW, agents, projects: spec.map(([name]) => ({ name, prs: [] })), dock: null, ...(layout ? { layout } : {}) };
 }
-function build(spec, persisted = { seed: 1, blocks: {}, lots: {} }, { mod = FANTASY, layout = 'apart' } = {}) {
+function build(spec, persisted = { seed: 1, blocks: {}, lots: {} }, { mod = FANTASY, layout = 'apart', cityCap = null } = {}) {
   const { input, serverId } = toWorldInput(toSnapshotView(source(spec, layout)), { seed: 1, salt: 'apart' });
-  return buildWorld(input, persisted, { mod, now: NOW, seed: 1, serverId });
+  return buildWorld(input, persisted, { mod, now: NOW, seed: 1, serverId, cityCap });
 }
+/** The fantasy world with other apart options (a world with no plot sizes its areas by the homes). */
+const withApart = o => ({ ...FANTASY, rules: { ...FANTASY.rules, layout: { ...FANTASY.rules.layout, apart: { ...FANTASY.rules.layout.apart, ...o } } } });
+const NO_PLOT = withApart({ plot: null });
 const blocks = w => Object.fromEntries(w.villages.map(v => [v.name, { x: v.block.x, y: v.block.y, w: v.block.w, h: v.block.h }]));
 const areas = w => Object.fromEntries(w.villages.map(v => [v.name, v.area]));
 const pick = (o, names) => Object.fromEntries(names.map(n => [n, o[n]]));
@@ -49,42 +53,43 @@ test('apart: deterministic, and the input order does not matter', () => {
   assert.deepEqual(blocks(build(EIGHT)), blocks(build([...EIGHT].reverse())));
 });
 
-test('apart: an area does not move when a project joins or leaves (the store keeps every placement)', () => {
-  const P = { seed: 1, blocks: {}, lots: {} };
-  const three = areas(build(THREE, P));
-  const four = areas(build([...THREE, ['dan', 4]], P));
-  assert.deepEqual(pick(four, ['ana', 'ben', 'cal']), three, 'dan joins: ana, ben and cal stay');
-  // a newcomer whose name sorts first takes free ground only
-  const five = areas(build([['aaa', 6], ...THREE, ['dan', 4]], P));
-  assert.deepEqual(pick(five, ['ana', 'ben', 'cal', 'dan']), four, 'aaa joins: nobody else moves');
-  // ben leaves: the rest stay; ben's area stays reserved, so ben comes back to it
-  const noBen = areas(build([['aaa', 6], ['ana', 3], ['cal', 2], ['dan', 4]], P));
-  assert.deepEqual(noBen, pick(five, ['aaa', 'ana', 'cal', 'dan']), 'ben leaves: nobody moves');
-  const eve = areas(build([['aaa', 6], ['ana', 3], ['cal', 2], ['dan', 4], ['eve', 3]], P));
-  assert.ok(!near(eve.eve, five.ben, APART.gap), 'a newcomer does not take the area a project that left still holds');
-  const back = areas(build([['aaa', 6], ...THREE, ['dan', 4], ['eve', 3]], P));
-  assert.deepEqual(back.ben, five.ben, 'ben comes back to the same area');
+test('apart: placements come from the names on show only: two hosts with different stores draw the same archipelago', () => {
+  const twenty = [...EIGHT, ['ida', 3], ['jon', 2], ['kim', 7], ['lou', 1], ['max', 4], ['nia', 2], ['oto', 5], ['pia', 3], ['rex', 1], ['sol', 6], ['tia', 2], ['uma', 4]];
+  for (const spec of [THREE, EIGHT, twenty]) {
+    const fresh = areas(build(spec));
+    // another host: a store from an older version (saved areas elsewhere), other projects seen before, and a history
+    const other = { seed: 1, blocks: {}, lots: {} };
+    build([['zed', 4], ['ana', 9]], other, { mod: NO_PLOT });
+    for (const b of Object.values(other.blocks)) b.apart = { ...b.apart, cx: b.apart.cx + 300, cy: b.apart.cy - 200 };
+    build([...spec].reverse().slice(0, 2), other);
+    assert.deepEqual(areas(build(spec, other)), fresh, `${spec.length} islands: the same areas`);
+    assert.deepEqual(areas(build([...spec].reverse(), other)), fresh, `${spec.length} islands: input order does not matter`);
+    assert.ok(Object.values(other.blocks).every(b => !('apart' in b)), 'no placement is stored');
+  }
 });
 
-test('apart: with a fresh store, projects placed before a newcomer keep their tiles (name order)', () => {
-  const three = blocks(build(THREE)), four = blocks(build([...THREE, ['dan', 4]]));
-  assert.deepEqual(pick(four, ['ana', 'ben', 'cal']), three);
-  const less = blocks(build([['ana', 3], ['ben', 5]]));
-  assert.deepEqual(less, pick(three, ['ana', 'ben']), 'cal leaves: ana and ben keep their tiles');
+test('apart: a join or a leave moves few islands (a consistent hash of the names)', () => {
+  const names = 'ana ben cal dan eve fay gus hal ida jon kim lou max nia oto pia rex sol tia uma'.split(' ');
+  let moved = 0;
+  for (let n = 2; n <= names.length; n++) {
+    const before = areas(build(names.slice(0, n - 1).map(p => [p, 2]))), after = areas(build(names.slice(0, n).map(p => [p, 2])));
+    const m = Object.keys(before).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k])).length;
+    assert.ok(m <= 7, `the ${n}th island moves ${m}`);
+    moved += m;
+  }
+  assert.ok(moved <= 32, `${moved} moves over 19 joins`);
+  // and back: the same roster gives the same places
+  assert.deepEqual(areas(build(EIGHT)), areas(build(EIGHT, { seed: 1, blocks: {}, lots: {} })));
 });
 
-test('apart: a project that grows stays centred where it was; the others do not move', () => {
+test('apart: a project that grows keeps its plot; nobody moves', () => {
   const P = { seed: 1, blocks: {}, lots: {} };
-  const before = build(EIGHT, P);
-  const after = build(EIGHT.map(([p, n]) => [p, p === 'eve' ? 12 : n]), P);
-  const others = EIGHT.map(([p]) => p).filter(p => p !== 'eve');
-  assert.deepEqual(pick(areas(after), others), pick(areas(before), others));
-  const c = r => [r.x + (r.w >> 1), r.y + (r.h >> 1)];
-  const eve0 = before.villages.find(v => v.name === 'eve'), eve1 = after.villages.find(v => v.name === 'eve');
-  assert.ok(eve1.area.w * eve1.area.h > eve0.area.w * eve0.area.h, 'eve has more ground');
-  for (const o of after.villages) if (o.name !== 'eve') assert.ok(!near(eve1.area, o.area, APART.gap), `eve keeps the gap to ${o.name}`);
-  if (!after.villages.some(o => o.name !== 'eve' && near(areaAt(...c(eve0.block), eve1.block.w, eve1.block.h, eve1.area).area, o.area, APART.gap)))
-    assert.deepEqual(c(eve1.block), c(eve0.block), 'eve stays centred where it was');
+  const before = areas(build(EIGHT, P));
+  const after = build(EIGHT.map(([p, n]) => [p, p === 'eve' ? 30 : n]), P);
+  assert.deepEqual(areas(after), before);
+  const eve = after.villages.find(v => v.name === 'eve'), core = coreOf(eve.area, apartOf(FANTASY));
+  assert.ok(eve.block.x > core.x && eve.block.y > core.y && eve.block.x + eve.block.w < core.x + core.w && eve.block.y + eve.block.h < core.y + core.h,
+    'the grown town and its ring road stand in the core');
 });
 
 test('apart: area size grows with homes, within the caps', () => {
@@ -96,8 +101,8 @@ test('apart: area size grows with homes, within the caps', () => {
   const big = areaSize(58, 30, 40);
   assert.ok(big.w <= Math.max(A.side[1], 58 + 2 * A.reach[0]) && big.w >= 58 + 2 * A.reach[0], 'a wide block: the side cap, never less than the block and the least reach');
   assert.ok(areaSize(30, 30, 40).w <= A.side[1], 'the max side cap');
-  // through the build: more sessions, more ground
-  const g = n => build([['ana', n]]).villages[0].area;
+  // through the build, in a world with no plot: more sessions, more ground
+  const g = n => build([['ana', n]], undefined, { mod: NO_PLOT }).villages[0].area;
   const [a1, a6, a20] = [g(1), g(6), g(20)];
   assert.ok(a1.w * a1.h <= a6.w * a6.h && a6.w * a6.h < a20.w * a20.h);
   for (const a of [a1, a6, a20]) assert.ok(a.w >= A.side[0] && a.h >= A.side[0] && a.w <= A.side[1] && a.h <= A.side[1], JSON.stringify(a));
@@ -130,15 +135,15 @@ test('apart: a cluster grows round with uneven gaps, not in a line or on a latti
     const gx = Math.max(o.area.x - (v.area.x + v.area.w), v.area.x - (o.area.x + o.area.w));
     const gy = Math.max(o.area.y - (v.area.y + v.area.h), v.area.y - (o.area.y + o.area.h));
     const g = Math.max(gx, gy);
-    if (g < 16) gaps.add(g);   // neighbours: the gap (8) plus at most the spread and a lattice step
+    if (g < apartOf(FANTASY).gap + apartOf(FANTASY).spread + 8) gaps.add(g);   // neighbours: the gap plus at most the spread and a lattice step or two
   }
   assert.ok(gaps.size >= 3, `uneven gaps: ${[...gaps].sort((p, q) => p - q).join(', ')}`);
 });
 
 test('apart: the archipelago stays a modest size (grid tiles for 3, 8 and 20 projects)', () => {
   const twenty = [...EIGHT, ['ida', 3], ['jon', 2], ['kim', 7], ['lou', 1], ['max', 4], ['nia', 2], ['oto', 5], ['pia', 3], ['rex', 1], ['sol', 6], ['tia', 2], ['uma', 4]];
-  // the wider sea (SEA_GAP 8) and the small-town floor (6 lots an island) give 8600, 26752 and 60512 tiles; never much larger than that
-  for (const [spec, max] of [[THREE, 9000], [EIGHT, 28000], [twenty, 63000]]) {
+  // the open sea (SEA_GAP 40) and the fixed 104x72 plots on their lattice give 58208, 297688 and 641088 tiles
+  for (const [spec, max] of [[THREE, 60000], [EIGHT, 300000], [twenty, 650000]]) {
     const g = build(spec).grid;
     assert.ok(g.w * g.h <= max, `${spec.length} projects: ${g.w}x${g.h} tiles (at most ${max})`);
   }
@@ -222,12 +227,12 @@ test('apart: the base world takes the separate layout too (flat land, no hook ch
   for (const v of w.villages) for (const o of w.villages) if (o !== v) assert.ok(!near(v.area, o.area, APART.gap));
 });
 
-test('apart: a saved town placed with a smaller gap spreads out once to the world gap, then stays', () => {
-  const tight = { ...FANTASY, rules: { ...FANTASY.rules, layout: { ...FANTASY.rules.layout, apart: { ...FANTASY.rules.layout.apart, gap: 3, spread: 0 } } } };
+test('apart: without a plot, a saved town placed with a smaller gap spreads out once to the world gap, then stays', () => {
+  const tight = withApart({ plot: null, gap: 3, spread: 0 });
   const persisted = { seed: 1, blocks: {}, lots: {} };
   build(THREE, persisted, { mod: tight });
   const before = JSON.stringify(Object.fromEntries(Object.entries(persisted.blocks).map(([n, b]) => [n, b.apart])));
-  build(THREE, persisted);
+  build(THREE, persisted, { mod: NO_PLOT });
   const wide = Object.entries(persisted.blocks).map(([, b]) => b.apart);
   for (let i = 0; i < wide.length; i++) for (let j = i + 1; j < wide.length; j++) {
     const a = wide[i], b = wide[j], d = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w), b.y - (a.y + a.h), a.y - (b.y + b.h));
@@ -235,57 +240,61 @@ test('apart: a saved town placed with a smaller gap spreads out once to the worl
   }
   const after = JSON.stringify(Object.fromEntries(Object.entries(persisted.blocks).map(([n, b]) => [n, b.apart])));
   assert.notEqual(after, before);
-  build(THREE, persisted);
+  // the arrangement stays: each pair keeps its direction (the spread scales out from the middle)
+  const b0 = Object.values(JSON.parse(before)), b1 = Object.values(JSON.parse(after));
+  for (let i = 0; i < b0.length; i++) for (let j = i + 1; j < b0.length; j++) {
+    const d0 = Math.atan2(b0[j].cy - b0[i].cy, b0[j].cx - b0[i].cx), d1 = Math.atan2(b1[j].cy - b1[i].cy, b1[j].cx - b1[i].cx);
+    assert.ok(Math.abs(Math.atan2(Math.sin(d1 - d0), Math.cos(d1 - d0))) < 0.15, `pair ${i}-${j} keeps its direction`);
+  }
+  build(THREE, persisted, { mod: NO_PLOT });
   assert.equal(JSON.stringify(Object.fromEntries(Object.entries(persisted.blocks).map(([n, b]) => [n, b.apart]))), after, 'stable once spread');
 });
 
-test('apart: the small-town floor (minLots) plans a 1-3 session island like a 6-session one; shared layout untouched', () => {
-  const noFloor = { ...FANTASY, rules: { ...FANTASY.rules, layout: { ...FANTASY.rules.layout, apart: { ...FANTASY.rules.layout.apart, minLots: 0 } } } };
-  assert.equal(apartOf(FANTASY).minLots, 6);
-  const one = n => build([['ana', n]]).villages[0], bare = n => build([['ana', n]], undefined, { mod: noFloor }).villages[0];
-  const six = bare(6);
-  for (const n of [1, 2, 3]) {
-    const v = one(n);
-    assert.ok(v.block.w >= six.block.w && v.block.h >= six.block.h, `${n} sessions: block ${v.block.w}x${v.block.h}`);
-    assert.ok(v.area.w * v.area.h >= six.area.w * six.area.h, `${n} sessions: area ${v.area.w}x${v.area.h}`);
-    assert.ok(v.area.w * v.area.h > bare(n).area.w * bare(n).area.h, `${n} sessions: more ground than without the floor`);
+test('apart: an island\'s plot, coast and jetty are the same for 1, 6 and 30 sessions', () => {
+  const water = new Set(FANTASY.terrain.classes.filter(c => c.water).map(c => c.code));
+  const look = n => {
+    const w = build([['ana', n], ['ben', 3], ['cal', 5]]), v = w.villages.find(v => v.name === 'ana'), a = v.area, g = w.grid;
+    let land = '';
+    for (let y = a.y - 2; y < a.y + a.h + 2; y++) for (let x = a.x - 2; x < a.x + a.w + 2; x++) land += water.has(g.get('terrain', x, y)) ? '.' : '#';
+    const jetty = Object.values(w.venues).filter(e => e.kind === 'jetty' && e.owner === 'ana').map(e => JSON.stringify([e.rect, e.anchor]));
+    return { area: a, land, jetty, block: v.block.w * v.block.h, centres: w.villages.map(o => [o.name, o.area.x, o.area.y]) };
+  };
+  const [one, six, thirty] = [1, 6, 30].map(look);
+  assert.ok(one.block < six.block && six.block < thirty.block, 'the town grows inside');
+  for (const [n, o] of [[6, six], [30, thirty]]) {
+    assert.deepEqual(o.area, one.area, `${n} sessions: the same plot`);
+    assert.equal(o.land, one.land, `${n} sessions: the same coastline`);
+    assert.deepEqual(o.jetty, one.jetty, `${n} sessions: the same jetty`);
+    assert.deepEqual(o.centres, one.centres, `${n} sessions: no island moves`);
   }
-  const twelve = [['ana', 12]];
-  assert.deepEqual(blocks(build(twelve)), blocks(build(twelve, undefined, { mod: noFloor })), 'above the floor: as before');
-  assert.deepEqual(blocks(build(THREE, undefined, { layout: null })), blocks(build(THREE, undefined, { layout: null, mod: noFloor })), 'shared layout: no floor');
+  assert.deepEqual([one.area.w, one.area.h], [...ISLAND_PLOT]);
 });
 
-test('apart: islands saved before the floor keep their centres when they grow to it; a crowded one moves and keeps sea', () => {
-  const noFloor = { ...FANTASY, rules: { ...FANTASY.rules, layout: { ...FANTASY.rules.layout, apart: { ...FANTASY.rules.layout.apart, minLots: 0 } } } };
-  const c = w => Object.fromEntries(w.villages.map(v => [v.name, [v.area.x + (v.area.w >> 1), v.area.y + (v.area.h >> 1)]]));
-  const size = w => Object.fromEntries(w.villages.map(v => [v.name, v.block.w * v.block.h]));
-  for (const spec of [[['ana', 1], ['ben', 12]], [['ana', 12], ['ben', 1]]]) {
-    const P = { seed: 1, blocks: {}, lots: {} };
-    const w0 = build(spec, P, { mod: noFloor }), c0 = c(w0), s0 = size(w0);   // read now: the next build updates the saved blocks
-    const w1 = build(spec, P);
-    assert.deepEqual(c(w1), c0, `${JSON.stringify(spec)}: no island moves`);
-    const small = spec.find(([, n]) => n === 1)[0];
-    assert.ok(size(w1)[small] > s0[small], `${small} grew to the floor`);
+test('apart: the sea between two coasts is at least SEA_GAP tiles (3, 8 and 20 islands)', () => {
+  const twenty = [...EIGHT, ['ida', 3], ['jon', 2], ['kim', 7], ['lou', 1], ['max', 4], ['nia', 2], ['oto', 5], ['pia', 3], ['rex', 1], ['sol', 6], ['tia', 2], ['uma', 4]];
+  for (const spec of [THREE, EIGHT, twenty]) {
+    const w = build(spec), parts = landParts(w);
+    // each island's land and its bounding box; where two boxes come within the gap, the least distance tile to tile
+    const isl = w.villages.map(v => parts.find(p => p.includes(`${v.block.x},${v.block.y}`)).map(xy));
+    const box = isl.map(ts => ts.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [Infinity, Infinity, -Infinity, -Infinity]));
+    for (let i = 0; i < isl.length; i++) for (let j = i + 1; j < isl.length; j++) {
+      const a = box[i], b = box[j], d = Math.max(b[0] - a[2], a[0] - b[2], b[1] - a[3], a[1] - b[3]) - 1;
+      if (d >= SEA_GAP) continue;   // the boxes already keep the sea; else check tile by tile
+      let m = Infinity;
+      for (const [x, y] of isl[i]) for (const [u, v] of isl[j]) m = Math.min(m, Math.max(Math.abs(x - u), Math.abs(y - v)) - 1);
+      assert.ok(m >= SEA_GAP, `${spec.length} islands: ${w.villages[i].name}-${w.villages[j].name} have ${m} tiles of sea`);
+    }
   }
-  // three small islands placed tight: the grown ones that come within half the gap move, and every pair keeps sea
-  const P = { seed: 1, blocks: {}, lots: {} };
-  build([['ana', 1], ['ben', 2], ['cal', 1]], P, { mod: noFloor });
-  const w = build([['ana', 1], ['ben', 2], ['cal', 1]], P);
-  for (const v of w.villages) for (const o of w.villages) if (o !== v) assert.ok(!near(v.area, o.area, Math.ceil(apartOf(FANTASY).gap / 2)), `${v.name}-${o.name} keep sea`);
 });
 
-test('apart: a grown area that must move takes the nearest free centre, not a new place round the cluster', () => {
-  const noFloor = { ...FANTASY, rules: { ...FANTASY.rules, layout: { ...FANTASY.rules.layout, apart: { ...FANTASY.rules.layout.apart, minLots: 0 } } } };
-  const spec = [['ana', 1], ['ben', 2], ['cal', 1]], P = { seed: 1, blocks: {}, lots: {} };
-  const c = w => Object.fromEntries(w.villages.map(v => [v.name, [v.area.x + (v.area.w >> 1), v.area.y + (v.area.h >> 1)]]));
-  const before = c(build(spec, P, { mod: noFloor })), after = c(build(spec, P));
-  const moved = Object.keys(after).filter(n => after[n].join() !== before[n].join());
-  assert.ok(moved.length >= 1, 'this store crowds one island');
-  for (const n of moved) {
-    const d = Math.hypot(after[n][0] - before[n][0], after[n][1] - before[n][1]);
-    assert.ok(d <= 20, `${n} moved ${d.toFixed(1)} tiles (about its growth, not to the far side of the cluster)`);
-  }
-  assert.deepEqual(nearestCentre(0, 0, 4, 4, { w: 8, h: 8 }, [], 3), [0, 0]);
-  const [x, y] = nearestCentre(0, 0, 4, 4, { w: 8, h: 8 }, [{ x: -4, y: -4, w: 8, h: 8 }], 3);
-  assert.ok(Math.max(Math.abs(x), Math.abs(y)) <= 12 && (Math.abs(x) >= 11 || Math.abs(y) >= 11), `${x},${y}`);
+test('apart: a town too big for its plot is clamped with a warning; the plot does not grow', () => {
+  const big = [['ana', 140], ['ben', 2]], w = build(big, undefined, { cityCap: 200 });
+  const ana = w.villages.find(v => v.name === 'ana'), core = coreOf(ana.area, apartOf(FANTASY));
+  assert.deepEqual([ana.area.w, ana.area.h], [...ISLAND_PLOT]);
+  assert.ok(ana.block.x > core.x && ana.block.y > core.y && ana.block.x + ana.block.w < core.x + core.w && ana.block.y + ana.block.h < core.y + core.h, 'clamped into the core');
+  const warn = w.lint.filter(l => l.code === 'plot-clamp');
+  assert.equal(warn.length, 1);
+  assert.equal(warn[0].project, 'ana');
+  assert.equal(build([['ana', 40], ['ben', 2]]).lint.filter(l => l.code === 'plot-clamp').length, 0, 'the default city cap fits its plot');
+  assert.throws(() => apartOf({ id: 'x', rules: { layout: { apart: { plot: [20, 20], fringe: 9 } } } }), /rules\.layout\.apart/);
 });

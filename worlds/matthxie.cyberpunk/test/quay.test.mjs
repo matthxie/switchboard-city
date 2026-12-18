@@ -1,5 +1,5 @@
-// matthxie.cyberpunk moors its PR hulls at bays along the quay (art.craft.quay; engine/world/quay.js) and draws the quay
-// along every bay that lies off the edge (art/port.js), a tile of water away. Decor never stands on a bay.
+// matthxie.cyberpunk moors its PR hulls alongside the quay (art.craft.quay with along; engine/world/quay.js) and draws a
+// straight quay wall behind every bay at the edge (art/terminal.js), a tile of water away. Decor never stands on a bay.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,7 +29,7 @@ async function islandWorld(ships) {
 }
 
 test('matthxie.cyberpunk: the art kit asks for quay berths at the jetty, and has no art lint', () => {
-  assert.deepEqual({ ...ART.craft.quay, kinds: [...ART.craft.quay.kinds] }, { kinds: ['jetty'], reach: 12, pitch: 2, rows: 3 });
+  assert.deepEqual({ ...ART.craft.quay, kinds: [...ART.craft.quay.kinds] }, { kinds: ['jetty'], reach: 20, pitch: 4, rows: 4, along: true });
   assert.deepEqual(resolveMod('matthxie.cyberpunk').lint.map(l => l.reason), []);
 });
 
@@ -41,11 +41,14 @@ test('matthxie.cyberpunk: the quay runs along every bay at the edge; no decor on
     const decor = kit.decor().filter(o => o.project === 'cal');
     const quay = new Set(decor.filter(o => o.model.endsWith('/quay')).map(o => key(o.tx, o.ty)));
     const edge = ven.berths.filter(b => b.id.startsWith('q0.'));
-    assert.ok(edge.length >= 6);
-    // a tile (or two) of open water between each bay and the quay it moors off
+    assert.ok(edge.length >= 4);
+    // alongside: the bay runs along the edge (the sea is +y here), a tile of open water between it and a straight quay wall
     for (const b of edge) {
-      assert.ok(!quay.has(key(b.tx, b.ty - 1)), `${n} ships: ${b.id} has water between it and the quay`);
-      assert.ok(quay.has(key(b.tx, b.ty - 2)) || quay.has(key(b.tx, b.ty - 3)), `${n} ships: ${b.id} moors off the quay`);
+      assert.equal(b.face & 1, 0, `${b.id} lies along the edge`);
+      for (let i = 0; i < 3; i++) {
+        assert.ok(!quay.has(key(b.tx + i, b.ty - 1)), `${n} ships: ${b.id} has water between it and the quay`);
+        assert.ok(quay.has(key(b.tx + i, b.ty - 2)), `${n} ships: ${b.id} lies alongside the quay (column ${i})`);
+      }
     }
     const bays = new Set(ven.berths.flatMap(b => bayTiles(b).map(t => key(...t))));
     for (const o of decor) for (let j = 0; j < o.h; j++) for (let i = 0; i < o.w; i++) assert.ok(!bays.has(key(o.tx + i, o.ty + j)), `${o.model} on a bay`);

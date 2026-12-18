@@ -6,7 +6,7 @@ const LONG_PRESS_MS = 500;
 /** Classic neighbourhood hit: a tile inside a village block grown by `pad` tiles. Returns the village or null. */
 export function villageAtTile(villages, tx, ty, pad = 1) {
   for (const v of villages || []) {
-    const b = v.block;
+    const b = v.area ?? v.block;   // an island of its own (the separate layout) is hit anywhere in its area
     if (b && tx >= b.x - pad && tx < b.x + b.w + pad && ty >= b.y - pad && ty < b.y + b.h + pad) return v;
   }
   return null;
@@ -87,7 +87,13 @@ export function attachInput({ cv, host, camera, getHits, pick, alphaAt, resolve,
     if (d.moved) { camera.endDrag(); changed(); return; }
     const p = what(e);
     // parity: inp.map-click-zooms-village
-    if (p?.village) { const v = p.village; camera.centerOn({ x: v.x ?? v.cx, y: v.y ?? v.cy }, { animate: true, zoomIn: true }); return; }
+    if (p?.village) {
+      const v = p.village;
+      // a zoom ladder flies to the island and fits it; the classic steps centre it at 2x
+      if (!(v.rect && camera.flyTo?.(v.rect))) camera.centerOn({ x: v.x ?? v.cx, y: v.y ?? v.cy }, { animate: true, zoomIn: true });
+      changed();
+      return;
+    }
     if (p?.id && isDemoId(p.id)) return;
     // a host panel hit (the host maps its own hit kinds, engine-host.js): opens with the link it carries, if any
     // (the key goes along too, so the host can find the link of a hit that carries none itself, e.g. a token)
@@ -97,7 +103,14 @@ export function attachInput({ cv, host, camera, getHits, pick, alphaAt, resolve,
   const onCancel = () => { clearT(press); if (drag?.moved) camera.endDrag(); drag = null; setCursorStyle(''); };
   const onLeave = () => { if (st.hover || st.hoverPanel || st.hoverVil) { st.hover = st.hoverPanel = st.hoverVil = null; changed(); } if (!drag) setCursorStyle(''); };
   // parity: inp.double-click-terminal
-  const onDbl = e => { const p = what(e); if (p?.id && !p.village && !isDemoId(p.id)) app.activate(p.id, { x: e.clientX, y: e.clientY }); };
+  // a double click on an island's ground (no agent there) flies to that island, at any zoom (a zoom ladder only)
+  const onDbl = e => {
+    const p = what(e);
+    if (p?.id && !p.village && !isDemoId(p.id)) { app.activate(p.id, { x: e.clientX, y: e.clientY }); return; }
+    if (p?.id || p?.panel || !camera.flyTo) return;
+    const c = css(e), v = villageAt?.(c.x, c.y, { any: true });
+    if (v?.rect && camera.flyTo(v.rect)) changed();
+  };
   // parity: inp.right-click-long-press-menu
   const onCtx = e => {
     const p = what(e);

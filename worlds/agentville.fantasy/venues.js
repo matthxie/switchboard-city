@@ -238,10 +238,21 @@ function squarePlan({ site }) {
 // An island's jetty (layout/islands.js, the separate layout): a plank pier off the ring road into the island's cove, a
 // bollard on each corner of its end and a skiff moored beside it. Its berths take the island's open PRs as ships, as the
 // harbour does (the jetty `takes` the PRs that name the harbour; the site's owner keeps them to their own island): one
-// along the west side of the pier, then JETTY_ANCHORS at anchor in the open water south of the island, JETTY_BERTHS in
-// all. A PR past them takes no berth (the host counts it).
-export const JETTY_ANCHORS = [3, -3, 6, -6, 9];   // x offsets from the pier's west column, on the first row past the island
+// along the west side of the pier, then the anchorage in the open water south of the island (JETTY_ANCHORS, two staggered
+// rows), JETTY_BERTHS in all. The layout drops the anchorage slots a hull would put on land (site data.anchors: the
+// indices that are clear); berth ids keep the slot index, so a hull keeps its berth when another slot is dropped. A PR
+// past them takes no berth (the host counts it).
+/** [dx, dy] from the pier's west column and the first row past the island, in fill order: row 0 out from the pier, then
+ *  row 1 (4 rows further out, offset half a pitch so its hulls lie between those of row 0). */
+export const JETTY_ANCHORS = Object.freeze([
+  ...[3, -3, 6, -6, 9, -9, 12, -12, 15, -15, 18, -18].map(dx => Object.freeze([dx, 0])),
+  ...[1, -2, 4, -5, 7, -8, 10, -11, 13, -14, 16, -17].map(dx => Object.freeze([dx, 4])),
+]);
 export const JETTY_BERTHS = 1 + JETTY_ANCHORS.length;
+/** The anchorage slots in use: data.anchors (the layout's clear slot indices, in order) when it is a list of slot
+ *  indices, else every slot. */
+const anchorSlots = list => (Array.isArray(list) && list.every(i => Number.isInteger(i) && i >= 0 && i < JETTY_ANCHORS.length)
+  ? [...new Set(list)] : JETTY_ANCHORS.map((_, i) => i));
 function jettyPlan({ site }) {
   const d = site.data && typeof site.data === 'object' ? site.data : {};
   const cx = Number.isInteger(d.cx) ? d.cx : site.anchor.tx, foot = Number.isInteger(d.foot) ? d.foot : site.anchor.ty;
@@ -254,7 +265,7 @@ function jettyPlan({ site }) {
     { id: 'skiff', kind: 'prop', model: 'skiff', tx: cx + 2, ty: foot + 1, w: 1, h: Math.min(3, len), z: 0, walk: 'floor', variant: 1 },
   ];
   const berths = [{ id: 'jw', tx: cx - 1, ty: foot + 1, face: MOOR_FACE },
-    ...JETTY_ANCHORS.map((dx, i) => ({ id: `ja${i}`, tx: cx + dx, ty: sea, face: MOOR_FACE }))];
+    ...anchorSlots(d.anchors).map(i => ({ id: `ja${i}`, tx: cx + JETTY_ANCHORS[i][0], ty: sea + JETTY_ANCHORS[i][1], face: MOOR_FACE }))];
   return { objects, nodes: { foot: { tx: cx, ty: foot }, end: { tx: cx, ty: end } }, berths };
 }
 
