@@ -17,6 +17,18 @@ for (const C of [globalThis.HTMLCanvasElement, globalThis.OffscreenCanvas]) {
 const post = msg => globalThis.webkit?.messageHandlers?.sb?.postMessage(msg);
 const params = new URLSearchParams(location.search);
 const fps = Number(params.get('fps') ?? 4);
+// The app's frame rate (key window: FPS; behind: FPSBackground) runs only while someone is looking: for IDLE_MS after
+// the last pointer, wheel or key input, roster change or focus. After that the village draws only on a change, so a
+// window left open costs about nothing. ?idle=0 keeps the rate.
+const IDLE_MS = Number(params.get('idle') ?? 30) * 1000;
+let wantFps = fps, idleTimer = 0, idleNow = false;
+function awake() {
+  if (!IDLE_MS) return;
+  clearTimeout(idleTimer);
+  if (idleNow) { idleNow = false; village?.setFps(wantFps); }
+  if (wantFps > 0) idleTimer = setTimeout(() => { idleTimer = 0; idleNow = true; village?.setFps(0); }, IDLE_MS);
+}
+for (const ev of ['pointermove', 'pointerdown', 'wheel', 'keydown']) addEventListener(ev, awake, { passive: true });
 
 // The village store (camera, town seed, island placements) lives in the app's preferences: the app puts the saved
 // values in globalThis.sbStore before this module runs, and set() sends each change back. ?store=memory (fixtures)
@@ -63,15 +75,18 @@ try {
 
 globalThis.sb = {
   apply(d) {
+    // a heartbeat alone redraws but does not wake the animation
+    let seen = !!(d.remove?.length || d.exchanges || d.islands || d.prs);
     for (const id of d.remove ?? []) sessions.delete(id);
-    for (const s of d.upsert ?? []) sessions.set(s.id, s);
+    for (const s of d.upsert ?? []) { if (sessions.get(s.id)?.s !== s.s) seen = true; sessions.set(s.id, s); }
     if (d.exchanges) exchanges = d.exchanges;
     if (d.islands) islands = d.islands;
     if (d.prs) prs = d.prs;
     draw();
+    if (seen) awake();
   },
-  setActive(on) { village?.setActive(on); },
-  setFps(n) { village?.setFps(n); },
+  setActive(on) { village?.setActive(on); if (on) awake(); },
+  setFps(n) { wantFps = n; idleNow = false; village?.setFps(n); awake(); },
   release() { village?.release?.(); },
 
   // scity (the app's inspection CLI). Computed only when asked.
