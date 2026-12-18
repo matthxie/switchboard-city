@@ -175,3 +175,21 @@ test('actor art keeps its first-seen order in the host store, not in localStorag
     if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage;
   }
 });
+
+test('update(source) builds the view once (it validates the source, then the rebuild makes the view)', async () => {
+  const { assertSnapshot, makeView } = await import('../../contract/index.js');
+  // reads of src.projects: the validator reads it V times, makeView M times
+  const counted = () => {
+    const c = { n: 0 };
+    const src = new Proxy(snap({ projects: [{ name: 'alpha-service' }] }), { get: (t, k) => { if (k === 'projects') c.n++; return t[k]; } });
+    return { c, src };
+  };
+  const reads = fn => { const { c, src } = counted(); fn(src); return c.n; };
+  const V = reads(assertSnapshot), M = reads(s => makeView(s, { now: NOW }));
+  assert.ok(M > 0);
+  const { v } = mount();
+  const { c, src } = counted();
+  v.update(src);
+  assert.equal(c.n, 2 * V + M, 'validated twice (update, then the rebuild) and made into a view once');
+  v.destroy();
+});

@@ -7,7 +7,7 @@
 // ?grid=<mode>, ?night=0|1, ?slice=0, ?debug (village.dev: deterministic stepping and perf hooks).
 import { cityDemo, isDemoId } from './city-demo.js';
 import { venueDebug } from './compat/dock-debug.js';
-import { makeView, viewFromFixture, toSnapshotView, isView, venueParams, venueHref, PANEL_HIT_KINDS } from '../contract/index.js';
+import { makeView, viewFromFixture, toSnapshotView, assertSnapshot, isView, venueParams, venueHref, PANEL_HIT_KINDS } from '../contract/index.js';
 import { loadWorld, saveWorld, loadSalt, cityCapOf, createBuildCache, createRulesMemo, worldSteps, drainSync, drainSliced,
   venueSig, venueAssignments, resolveMod, modCtx, listMods, DEFAULT_MOD, toWorldInput, createInputReuse, createNav, createSim,
   toScreen } from '../engine/index.js';
@@ -629,7 +629,7 @@ export function createVillage(host, options = {}) {
     /** A new snapshot: a SnapshotSource (validated; throws SnapshotError) or a built SnapshotView. */
     update(snapshot) {
       if (destroyed) return;
-      if (snapshot !== undefined) { if (!isView(snapshot)) toSnapshotView(snapshot, { now: wallNow() }); latest = snapshot; }
+      if (snapshot !== undefined) { if (!isView(snapshot)) assertSnapshot(snapshot); latest = snapshot; }
       rebuild(); invalidate();
     },
     // Town plan sync (main.js "Keep this one"): save this tab's in-memory layout again, so the push sends this tab's town.
