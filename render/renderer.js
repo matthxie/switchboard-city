@@ -18,6 +18,7 @@ import { sliceIndex, mergeHits } from './hits.js';
 import * as RASTER from './art/raster.js';
 import { READ } from './art/alpha.js';
 import * as GFX from './gfx-canvas2d.js';
+import { worldToDevice } from './camera.js';
 import { ARTVIEW } from '../engine/index.js';
 import { ACTOR } from '../engine/index.js';
 import * as ACTORART from './actor-art.js';
@@ -619,10 +620,12 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
   function drawHeld(frame) {
     const { cam, view } = frame, { cssW, cssH, dpr } = view;
     if (!held || held.seq !== worldSeq || held.cssW !== cssW || held.cssH !== cssH || held.dpr !== dpr) return null;
-    const c = toScreen(cam.x, cam.y), k = cam.z / held.z, W = cssW * dpr / 2, H = cssH * dpr / 2;
+    // held device px -> world -> this camera's device px, both through the snapped transform (worldToDevice) that the
+    // frames themselves draw with, so a gesture that ends on the held level does not jump by the rounding
+    const d = worldToDevice(cam, view), k = d.scale / held.scale;
     g.begin(dpr, cam);
     g.clear(SEA());
-    const ok = g.drawLayer('held', [k, W * (1 - k) + (held.sx - c.sx) * cam.z * dpr, H * (1 - k) + (held.sy - c.sy) * cam.z * dpr]);
+    const ok = g.drawLayer('held', [k, d.tx - held.tx * k, d.ty - held.ty * k]);
     g.end();
     if (!ok) return null;
     builds.gesture++; lastWay = 'gesture';
@@ -635,8 +638,8 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     if (frame.gesture && held) { const h = drawHeld(frame); if (h) return h; }
     dropHeld();
     const hits = drawView(frame);
-    const { cam, view } = frame, c = toScreen(cam.x, cam.y);
-    lastDrawn = { z: cam.z, sx: c.sx, sy: c.sy, cssW: view.cssW, cssH: view.cssH, dpr: view.dpr, seq: worldSeq };
+    const { cam, view } = frame, d = worldToDevice(cam, view);
+    lastDrawn = { scale: d.scale, tx: d.tx, ty: d.ty, cssW: view.cssW, cssH: view.cssH, dpr: view.dpr, seq: worldSeq };
     return hits;
   }
   function drawView(frame) {
@@ -646,7 +649,8 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     const c0 = toScreen(cam.x, cam.y), hw = cssW / 2 / z, hh = cssH / 2 / z;
     const rect = [c0.sx - hw, c0.sy - hh, c0.sx + hw, c0.sy + hh];
     const gview = { cssW, cssH, dpr, rect, mode: frame.mode, zoom: z };
-    const toCss = (x, y) => [(x - c0.sx) * z + cssW / 2, (y - c0.sy) * z + cssH / 2];
+    // world px -> CSS px where the canvas draws it (the snapped transform): hit areas, badges and labels move with it
+    const dv = worldToDevice(cam, view), dk = dpr || 1, toCss = (x, y) => [(x * dv.scale + dv.tx) / dk, (y * dv.scale + dv.ty) / dk];
     const isMap = z <= MAP_ZOOM || frame.mode === 'map';
     g.begin(dpr, cam);
     let ph = now();

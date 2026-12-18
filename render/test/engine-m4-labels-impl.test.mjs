@@ -15,6 +15,17 @@ test('[lbl.village-signs] signs show at every zoom with the village name', () =>
   }
 });
 
+test('createLabelLayer places a label on whole device px: a pan of N device px moves it by exactly N', () => {
+  for (const dpr of [1, 2, 3]) {
+    const el = fakeDoc(), layer = createLabelLayer(el), at = (left, top) => { layer.render([{ key: 't:a', cls: 'tag', text: 'A', left, top, rect: {} }], dpr); return [parseFloat(el.children[0].style.left) * dpr, parseFloat(el.children[0].style.top) * dpr]; };
+    const [x0, y0] = at(100.3 + 1 / 16 / dpr, 40.7);
+    for (const n of [1, 2, 3, 7, -5]) {
+      const [x, y] = at(100.3 + 1 / 16 / dpr + n / dpr, 40.7 - n / dpr);
+      assert.ok(Math.abs(x - x0 - n) < 1e-9 && Math.abs(y - y0 + n) < 1e-9, `dpr ${dpr}, ${n} device px: moved ${x - x0}, ${y - y0}`);
+    }
+  }
+});
+
 test('[lbl.map-plates-counts] Map plates carry counts, only at zoom < 1', () => {
   const counts = { prompt: 1, error: 2, need: 0, wait: 12 };
   const v = [{ name: 'a', accent: '#111', x: 300, y: 300, counts }];
