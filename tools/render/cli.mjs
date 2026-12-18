@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openRenderer, parseSize, pickFrame, readJson, ZOOMS, DEFAULT_SIZE } from './render.mjs';
+import { isMain } from '../is-main.mjs';
 
 const USAGE = 'usage: npm run render -- <snapshot.json> <out.png> [--world id] [--zoom 0.25|0.5|1|2] [--t seconds] [--size 1200x800] [--seed n] [--night 0|1] [--frame n] [--focus dock]';
 
@@ -43,6 +44,6 @@ async function main() {
   } finally { await r.close(); }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   main().then(c => process.exit(c), e => { console.error(`render failed: ${e.message}`); process.exit(1); });
 }

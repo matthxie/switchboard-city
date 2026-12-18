@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -154,7 +155,7 @@ export async function measureVariety({ root = HERE, fixture = 'busy', seed = 7, 
   return { fixture, cities, overall };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const a = process.argv.slice(2), arg = (n, d) => { const i = a.indexOf(`--${n}`); return i >= 0 ? a[i + 1] : d; };
   const t0 = Date.now();
   const r = await measureVariety({ root: arg('root', HERE), fixture: arg('fixture', 'busy'), seed: +arg('seed', 7),

@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { kindNames, getKind } from './kinds.mjs';
 import { parseArgs } from './plugins/args.mjs';
+import { isMain } from './is-main.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const kinds = kindNames().join('|');
@@ -98,4 +99,4 @@ export async function main(argv) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2)).then(c => process.exit(c), e => { console.error(`plugin: ${e.stack || e.message}`); process.exit(1); });
+if (isMain(import.meta.url)) main(process.argv.slice(2)).then(c => process.exit(c), e => { console.error(`plugin: ${e.stack || e.message}`); process.exit(1); });

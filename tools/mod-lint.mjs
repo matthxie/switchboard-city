@@ -26,6 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KINDS, kindOfFolder } from './kinds.mjs';
+import { isMain } from './is-main.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PUBLIC_SPEC = '#agentville/mod';
@@ -398,7 +399,7 @@ export function formatErrors(errors) {
   return errors.map(e => `${e.rule}  ${e.file}  ${e.spec}${e.fix ? `\n      fix: ${e.fix}` : ''}`).join('\n');
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   const hostAt = args.indexOf('--host');
   let result, label = 'mod-lint';

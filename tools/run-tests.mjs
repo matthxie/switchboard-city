@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { listFiles } from './mod-lint.mjs';
+import { isMain } from './is-main.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_DIRS = ['contract', 'engine', 'render', 'host', 'worlds', 'adapters', 'overlays', 'compat', 'tools'];
@@ -47,4 +48,4 @@ function main(argv) {
   return runTests(argv).status;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));
+if (isMain(import.meta.url)) process.exit(main(process.argv.slice(2)));

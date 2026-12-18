@@ -11,6 +11,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { lintAll, formatErrors } from './mod-lint.mjs';
 import { staleIndexes } from './plugins-index.mjs';
+import { isMain } from './is-main.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKIP_DIRS = new Set(['node_modules', 'test-results', '.tmp', '.git']);
@@ -193,4 +194,4 @@ export async function main() {
   return 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().then(c => process.exit(c), e => { console.error(`check failed: ${e.stack || e.message}`); process.exit(1); });
+if (isMain(import.meta.url)) main().then(c => process.exit(c), e => { console.error(`check failed: ${e.stack || e.message}`); process.exit(1); });

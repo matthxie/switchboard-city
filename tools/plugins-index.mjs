@@ -7,6 +7,7 @@ import { readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KINDS, kindOfFolder } from './kinds.mjs';
+import { isMain } from './is-main.mjs';
 
 /** The plugin folders, one per kind. */
 export const PLUGIN_AREAS = KINDS.map(k => k.folder);
@@ -57,7 +58,7 @@ export function writeIndexes(root) {
   return changed;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const c = writeIndexes(root);
   console.log(c.length ? `plugin indexes updated: ${c.join(', ')}` : 'plugin indexes up to date');
