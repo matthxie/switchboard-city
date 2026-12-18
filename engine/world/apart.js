@@ -6,12 +6,13 @@
 //   - An area is the block grown by `reach` tiles on each side. reach grows with the settlement's homes and each side is
 //     clamped to `side` (never below the block plus reach[0] on each side), so a settlement's area scales with its homes.
 //   - A settlement keeps its area centre once it has one (persisted.blocks[name].apart). A block that grows or shrinks
-//     stays centred there. Only when its new area would come within `gap` of another held area does it look again.
+//     stays centred there. Only when its area comes within `gap` of another held area does it look again (it grew, or
+//     the world's gap grew: a saved town then spreads out once to the new spacing).
 //   - A newcomer looks along RAYS rays from the middle of the areas already taken, at angles and with an extra gap (0..spread tiles) drawn from its
 //     name, and takes the first free centre on each ray (centres snap to `step` tiles); of those it takes the nearest,
 //     after a small jitter drawn from its name. So a cluster grows outward with uneven gaps and offsets (no lattice look),
 //     and placement does not depend on the input order. Newcomers are placed in name order.
-//   - Nothing ever moves a settlement that already has a centre: an arrival only takes free ground, and a settlement
+//   - An arrival never moves a settlement that already has a centre: it only takes free ground, and a settlement
 //     that leaves keeps its area for mod.rules.layout.reserveMs (like a hidden block in the shared layout).
 import { hash } from '../core/rng.js';
 import { near } from '../mod/kit/layout.js';
@@ -120,10 +121,11 @@ export function placeApart(villages, plans, persisted, mod, { now, gap0, reserve
     const p = plans.get(pv.name), s = sizeOf(pv);
     kept.push({ pv, s, cx: a.cx, cy: a.cy, area: areaAt(a.cx, a.cy, p.w, p.h, s).area, same: a.w === s.w && a.h === s.h });
   }
-  // an area that kept its size stays; one that grew stays when it is still clear of the others, else it looks again
+  // an area stays while it is clear of the others by `gap`, else it looks again. Kept sizes go first, so a grown area
+  // moves before an unchanged one; an unchanged area moves only when the world's gap grew past what it was placed with.
   kept.sort((a, b) => Number(b.same) - Number(a.same) || byName(a.pv, b.pv));
   for (const k of kept) {
-    if (!k.same && others(k.pv.name).some(o => near(k.area, o, A.gap))) { move.push(k.pv); continue; }
+    if (others(k.pv.name).some(o => near(k.area, o, A.gap))) { move.push(k.pv); continue; }
     placed.set(k.pv.name, k.area); at.set(k.pv.name, [k.cx, k.cy, k.s]);
   }
   move.sort((a, b) => (B[a.name]?.apart ? 0 : 1) - (B[b.name]?.apart ? 0 : 1) || byName(a, b));

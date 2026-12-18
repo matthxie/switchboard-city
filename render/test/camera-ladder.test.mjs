@@ -51,3 +51,21 @@ test('ladder: zoomAt at any in-between zoom keeps the point under the cursor', (
     assert.ok(Math.abs(before.tx - after.tx) < 1e-9 && Math.abs(before.ty - after.ty) < 1e-9, `z ${z}`);
   }
 });
+
+test('fit: the whole archipelago of 20 islands (wider sea) fits a small app window on the fine ladder, with room', async () => {
+  const { toWorldInput, resolveMod } = await import('../../engine/index.js');
+  const { buildWorld } = await import('../../engine/world/build.js');
+  const { toSnapshotView } = await import('../../contract/index.js');
+  const NOW = 1794484800000, names = 'ana ben cal dan eve fay gus hal ida jon kim lou max nia oto pia rex sol tia uma'.split(' ');
+  const agents = names.flatMap((p, k) => Array.from({ length: 1 + (k % 7) }, (_, i) => ({ id: `${p}:${i}`, name: `${p}-${i}`, shortName: `${p}-${i}`,
+    project: p, bucket: 'building', lastActivityAt: NOW - i * 60_000 })));
+  const src = { now: NOW, agents, projects: names.map(name => ({ name, prs: [] })), dock: null, layout: 'apart' };
+  const { input, serverId } = toWorldInput(toSnapshotView(src), { seed: 1, salt: 'fit' });
+  const w = buildWorld(input, { seed: 1, blocks: {}, lots: {} }, { mod: resolveMod('agentville.fantasy'), now: NOW, seed: 1, serverId });
+  const r = w.focus ?? w.bounds, win = { w: 720, h: 460 };
+  const cam = fitCamera(r, win, { zooms: FINE_ZOOMS });
+  const [x0, y0, x1, y1] = (await import('../camera.js')).tileRectScreen(r);
+  assert.ok((x1 - x0) * cam.z <= win.w && (y1 - y0) * cam.z <= win.h, `fits at ${cam.z}`);
+  assert.ok(cam.z > FINE_ZOOMS[0], 'with a level to spare below it');
+  for (const v of w.villages) assert.ok(v.area.x >= r.ox && v.area.y >= r.oy && v.area.x + v.area.w <= r.ox + r.w && v.area.y + v.area.h <= r.oy + r.h, `${v.name} inside the fit`);
+});

@@ -24,6 +24,10 @@ Additive and off by default for every existing world: the fantasy and Agentville
 - Per-island ground and water: in the separate layout an island's skin now paints its shallows (water that is not the
   map's open water) and the islets and shallows within 6 tiles of its area, not only its land. Golden
   `switchboard-islands-skins` (map and town) updated: the dusk and frost islands' shallows take their skins.
+- Wider sea between islands: agentville.fantasy `SEA_GAP` 5 to 8 and `SEA_GAP_SPREAD` 2 to 3 (the gaps still vary by
+  name). A saved island that now stands closer than the gap to another looks for a new centre once (`apart.js`); after
+  that nothing moves it. An archipelago of 20 costs about 25% more tiles; the fit still shows it whole at 3/32 (one level above the 1/16 floor) in a
+  720x460 window. Goldens: every `switchboard-islands-*` scene updated (intended: the wider sea).
 - Zoom: an optional finer ladder `FINE_ZOOMS` (1/16 to 6; every old level included), opt-in with
   `createVillage(host, { zooms: 'fine' })`; the default stays the old ladder (Agentville unchanged). Pinch and
   trackpad zoom scale continuously round the cursor, drawing the last frame scaled with no rebuild, and snap to the

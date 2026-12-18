@@ -23,7 +23,7 @@ export const RESTING_HOMES = 2, PR_LIVE_CAP = 6, PR_DONE_CAP = 3;
 export const MAX_CROWNS = 3;
 // Open sea between two islands in the separate layout (snapshot layout 'apart'): the least gap in tiles, and the most
 // extra tiles a newcomer adds on top, drawn from its name, so the gaps vary. Tune the archipelago's spacing here.
-export const SEA_GAP = 5, SEA_GAP_SPREAD = 2;
+export const SEA_GAP = 8, SEA_GAP_SPREAD = 3;
 
 export const RULES = {
   layout: {
