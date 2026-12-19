@@ -260,6 +260,21 @@ test('options.fps and setFps: the host caps the ambient frame rate; bad values k
   v.setFps(5);   // after destroy: no frame, no throw
 });
 
+test('options.moverFps and setMoverFps: the movers own rate, off by default, at most 60', () => {
+  const of = opts => { const { v } = mount(opts); const f = v.debug().moverFps; v.destroy(); return f; };
+  assert.equal(of({}), 0, 'default: off, the movers ride the ambient frames');
+  assert.equal(of({ moverFps: 30 }), 30);
+  assert.equal(of({ moverFps: 'x' }), 0);
+  assert.equal(of({ moverFps: 240 }), 60);
+  const { v } = mount({ moverFps: 30 });
+  v.setMoverFps(0);
+  assert.equal(v.debug().moverFps, 0);
+  assert.equal(v.describe().loop.moverFps, 0);
+  assert.equal(v.describe().loop.moverFrames, 0, 'no mover-only frame without movers');
+  v.destroy();
+  v.setMoverFps(5);   // after destroy: no frame, no throw
+});
+
 test('describe: the drawn scene as plain JSON (projects, agents, labels, badges, camera, loop)', () => {
   const { v, dom } = mount();
   assert.deepEqual(v.describe().projects, [], 'nothing built yet');

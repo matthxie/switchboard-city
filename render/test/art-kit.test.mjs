@@ -137,3 +137,35 @@ test('createArtKit: describe() lists each settlement movers (kind, length, path 
   assert.equal(m.shuttle.length, 5);
   assert.deepEqual(JSON.parse(JSON.stringify(d)), d);
 });
+
+test('createArtKit: a loop train with stops halts with its middle on each stop, then pulls away and brakes smoothly', () => {
+  const dot = { name: 'dot', extent: () => [-2, -2, 2, 2], draw() {} };
+  // a square loop 40 tiles round, 8 points a side
+  const sq = [];
+  for (let i = 0; i < 8; i++) sq.push([1 + (10 * i) / 8, 1]);
+  for (let i = 0; i < 8; i++) sq.push([11, 1 + (10 * i) / 8]);
+  for (let i = 0; i < 8; i++) sq.push([11 - (10 * i) / 8, 11]);
+  for (let i = 0; i < 8; i++) sq.push([1, 11 - (10 * i) / 8]);
+  const art = { owner: 'x', props: { dot }, movers: () => [{ id: 'ring', model: 'dot', line: sq, stops: [4, 20], dwell: 3, speed: 2, cars: 3, gap: 1 }] };
+  const world = { villages: [{ name: 'v', block: { x: 0, y: 0, w: 12, h: 12 } }], objects: new Map(), grid: null, mod: { art } };
+  const k = createArtKit({ world, mod: { art }, resolve: () => null });
+  const mid = t => k.withMovers({ t, actors: [] }).actors.find(a => a.id.endsWith(':ring:1'));
+  // the train starts at its first stop: its middle car on stop 4 (6, 1), still for the dwell
+  for (const t of [0, 1, 2.9]) { const a = mid(t); assert.ok(Math.hypot(a.x - 6, a.y - 1) < 1e-9, `at the stop at t=${t}`); }
+  // speeds along the run: from rest, up to the line speed with no jump, then down to rest at the next stop
+  const dt = 0.02, v = [];
+  for (let t = 3; t < 3 + 21; t += dt) { const a = mid(t), b = mid(t + dt); v.push(Math.hypot(b.x - a.x, b.y - a.y) / dt); }
+  assert.ok(v[0] < 0.05, 'it pulls away from rest');
+  assert.ok(Math.max(...v) <= 2 + 1e-6 && v.some(x => x > 1.99), 'it runs at its speed between stops');
+  for (let i = 1; i < v.length; i++) if (Math.abs(v[i] - v[i - 1]) > 0.1) {
+    // a corner of the square turns the chord, not the speed: only away from a corner may the speed step
+    const a = mid(3 + i * dt);
+    assert.ok([[1, 1], [11, 1], [11, 11], [1, 11]].some(([x, y]) => Math.hypot(a.x - x, a.y - y) < 0.2), `a speed jump at t=${(3 + i * dt).toFixed(2)}`);
+  }
+  // the leg of 20 tiles: 2 tiles up, 16 at speed, 2 down (each ramp 2 s at half the speed on average)
+  const T = 3 + 8 + 4;
+  const a = mid(T + 0.01);
+  assert.ok(Math.hypot(a.x - 6, a.y - 11) < 1e-6, `at the far stop (6, 11) after its leg, not ${a.x},${a.y}`);
+  assert.deepEqual(mid(T + 1), mid(T + 2), 'it dwells there');
+  assert.deepEqual(mid(7.3), mid(7.3), 'a pure function of t');
+});

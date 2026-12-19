@@ -100,9 +100,11 @@ export function movers(world, village, land) {
     if (plan.truck) out.push({ id: 'truck', model: 'truck', path: [...plan.truck, ...plan.truck.slice(1, -1).reverse()], speed: 1.6, cars: 1, z: 0, phase: 2 });
   }
   if (line) {
-    out.push({ id: 'monorail', model: 'train', line: splineOf(line.loop, true), closed: true, speed: 1.6, cars: 3, gap: 1.05, z: RAIL_Z, heads: 16 });
+    // it halts at each loop station (splineOf: 8 points a tile, so the edge between tiles i and i + 1 is point 8 (i + 1))
+    const N = line.loop.length * 8, stops = (line.stops ?? []).map(i => (8 * (i + 1)) % N);
+    out.push({ id: 'monorail', model: 'train', line: splineOf(line.loop, true), closed: true, stops, dwell: 3, speed: 1.6, cars: 3, gap: 1.05, z: RAIL_Z, heads: 32 });
     // the shuttle keeps off the junction tile, so it never meets the train on the line
-    if (line.spur && line.spur.length >= 4) out.push({ id: 'shuttle', model: 'train', line: splineOf(line.spur.slice(1), false), shuttle: true, dwell: 4, speed: 1.4, cars: 2, gap: 1.05, z: RAIL_Z, heads: 16 });
+    if (line.spur && line.spur.length >= 4) out.push({ id: 'shuttle', model: 'train', line: splineOf(line.spur.slice(1), false), shuttle: true, dwell: 4, speed: 1.4, cars: 2, gap: 1.05, z: RAIL_Z, heads: 32 });
   }
   out.push(...traffic(village, land, placeOf(world, village)));
   return out;

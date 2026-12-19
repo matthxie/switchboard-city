@@ -10,6 +10,8 @@ usage: scity <command>
   do select <id>                 select a villager (id: sb:<engineer>:<handle>; see scene)
   do zoom <level>|in|out|fit     set the zoom (e.g. 0.5, 1, 2; the nearest level), step it, or fit the town
   do camera <x>,<y>              centre the camera on a tile
+  do motion smooth|balanced|battery   the View menu's Motion: how often the monorail moves (60, 30, ambient fps only)
+  do motion <0-60>               that mover rate until the window's focus changes (not saved; for measuring)
   do reload | show | hide        reload the village and the roster; open or close the window
   do edit-island name=<n> world=<id> [--dry-run]
                                  write your islands/<handle>.json and open a PR with your gh (--dry-run: plan only)

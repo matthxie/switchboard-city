@@ -43,8 +43,10 @@
 //                                     index); the position is a pure function of the frame time (ctx.time), never a clock.
 //                                     Or a continuous line: { id, model, line: [x, y][] (float tiles, a tile's centre is
 //                                     (tx + .5, ty + .5)), closed? (default true: a loop), shuttle? (an open line run there and
-//                                     back, eased, with dwell? seconds at each end), heads? 4|8|16|32 (default 16), bank? (default
-//                                     true), speed, cars?, gap? (arc length between cars), z?, phase? }: arc-length parameterised;
+//                                     back, eased, with dwell? seconds at each end), stops? (a closed line: indices into `line`
+//                                     where the train's middle halts for dwell? seconds, braking into and pulling away from each
+//                                     stop at an eased rate; between stops it runs at `speed`), heads? 4|8|16|32 (default 16),
+//                                     bank? (default true), speed, cars?, gap? (arc length between cars), z?, phase? }: arc-length parameterised;
 //                                     each car is drawn with p = { head, car, dir, heads, ang (radians, 0 = +x, pi/2 = +y), bank
 //                                     -1|0|1 (leans into a curve) }, one cached frame per heading, bank, car role and lit state
 // ArtModule = { name, frames?, emissive?, extent(p, style), draw(g, p, fx, fy, t, lit, style, eg), anchors?(p, style) }

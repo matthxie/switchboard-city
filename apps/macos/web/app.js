@@ -17,6 +17,9 @@ for (const C of [globalThis.HTMLCanvasElement, globalThis.OffscreenCanvas]) {
 const post = msg => globalThis.webkit?.messageHandlers?.sb?.postMessage(msg);
 const params = new URLSearchParams(location.search);
 const fps = Number(params.get('fps') ?? 4);
+// The movers' own rate (the monorail's cars between two ambient frames; the app's Motion setting): the app sends 0 while
+// the window is behind another app, so they then move with the ambient frames only.
+const moverFps = Number(params.get('moverFps') ?? 0);
 // The app's frame rate (key window: FPS; behind: FPSBackground) runs only while someone is looking: for IDLE_MS after
 // the last pointer, wheel or key input, roster change or focus. After that the village draws only on a change, so a
 // window left open costs about nothing. ?idle=0 keeps the rate.
@@ -71,7 +74,7 @@ try {
     worlds() { return JSON.stringify(listWorlds().map(w => ({ id: w.id, name: w.name ?? w.id }))); },
   select(id) { village.setSelected(id, { pan: false }); post({ select: id ?? null }); },
     activate() {},
-  }, { fps, store, memory: 'low', zooms: 'fine', onWarning: m => { worldWarnings.push(m); worldWarnings.splice(0, worldWarnings.length - 5); }, traffic: createTrafficOverlay({ edges: () => edges }) });
+  }, { fps, moverFps, store, memory: 'low', zooms: 'fine', onWarning: m => { worldWarnings.push(m); worldWarnings.splice(0, worldWarnings.length - 5); }, traffic: createTrafficOverlay({ edges: () => edges }) });
 } catch (e) { warnings.push(`village failed to start: ${e.message}`); }
 
 // + = - 0 step the zoom ladder and refit (with Command they are the View menu's, sent through sb.zoomStep / sb.fit);
@@ -96,6 +99,7 @@ globalThis.sb = {
   },
   setActive(on) { village?.setActive(on); if (on) awake(); },
   setFps(n) { wantFps = n; idleNow = false; village?.setFps(n); awake(); },
+  setMoverFps(n) { village?.setMoverFps?.(n); },
   release() { village?.release?.(); },
   drawNow() { return village?.drawNow?.() ?? 0; },   // scity png: the current camera's pixels, also while the window is covered
 
@@ -123,7 +127,8 @@ globalThis.sb = {
   select(id) { village?.setSelected(id, { pan: true }); post({ select: id }); return !!sessions.get(id); },
   zoomStep(dir) { village?.key(dir > 0 ? '+' : '-'); awake(); return JSON.stringify(village?.camera() ?? null); },
   fit() { village?.key('0'); awake(); return JSON.stringify(village?.camera() ?? null); },
-  zoom(z) { const c = village.camera(); village.setCamera({ ...c, z }); return JSON.stringify(village.camera()); },
-  camera(x, y) { const c = village.camera(); village.setCamera({ ...c, x, y }); return JSON.stringify(village.camera()); },
+  // scity's camera moves count as someone looking (awake), as the View menu's do
+  zoom(z) { const c = village.camera(); village.setCamera({ ...c, z }); awake(); return JSON.stringify(village.camera()); },
+  camera(x, y) { const c = village.camera(); village.setCamera({ ...c, x, y }); awake(); return JSON.stringify(village.camera()); },
 };
 post({ ready: true });

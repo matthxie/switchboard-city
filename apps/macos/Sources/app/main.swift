@@ -34,6 +34,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
     /// change (a roster poll, a click), which keeps a visible village near 0% CPU.
     private var backgroundFps: Int { defaults.object(forKey: "FPSBackground") as? Int ?? 0 }
     private var frameRate: Int { window.isKeyWindow && NSApp.isActive ? fps : min(fps, backgroundFps) }
+    /// Motion (View menu): how often the movers (the monorail) move between two ambient frames while the window is key.
+    /// Smooth 60, Balanced 30 (default), Battery Saver 0 (with the ambient frames only, as before). Behind another app: 0.
+    private static let motions: [(key: String, title: String, fps: Int)] = [("smooth", "Smooth", 60), ("balanced", "Balanced", 30), ("battery", "Battery Saver", 0)]
+    private var motion: String { Self.motions.contains { $0.key == defaults.string(forKey: "Motion") } ? defaults.string(forKey: "Motion")! : "balanced" }
+    private var moverRate: Int { window.isKeyWindow && NSApp.isActive ? Self.motions.first { $0.key == motion }!.fps : 0 }
+    private var motionItems: [NSMenuItem] = []
     private var fixture: String?            // scity fixture: draw this file instead of the live roster
     private var lastPollAt: Date?, nextPollAt: Date?
     private var control: ControlServer?
@@ -121,7 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
     private func makeVillage() {
         unloaded = false
         if village == nil {
-            let v = Village(fps: frameRate, scale: defaults.object(forKey: "PixelScale") as? Int ?? 1, saved: fixture == nil ? (defaults.dictionary(forKey: "VillageStore") as? [String: String] ?? [:]) : nil)
+            let v = Village(fps: frameRate, moverFps: moverRate, scale: defaults.object(forKey: "PixelScale") as? Int ?? 1, saved: fixture == nil ? (defaults.dictionary(forKey: "VillageStore") as? [String: String] ?? [:]) : nil)
             v.delegate = self
             v.view.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(v.view)
@@ -143,8 +149,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
     }
 
     func windowDidChangeOcclusionState(_ n: Notification) { visibilityChanged() }
-    func windowDidBecomeKey(_ n: Notification) { village?.setFps(frameRate) }
-    func windowDidResignKey(_ n: Notification) { village?.setFps(frameRate) }
+    func windowDidBecomeKey(_ n: Notification) { village?.setFps(frameRate); village?.setMoverFps(moverRate) }
+    func windowDidResignKey(_ n: Notification) { village?.setFps(frameRate); village?.setMoverFps(moverRate) }
     func windowDidMiniaturize(_ n: Notification) { visibilityChanged() }
     func windowDidDeminiaturize(_ n: Notification) { visibilityChanged() }
 
@@ -163,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         let on = onScreen
         village?.setActive(on)
         village?.setFps(frameRate)
+        village?.setMoverFps(moverRate)
         github.setVisible(on)
         guard on != wasOnScreen else { return }
         wasOnScreen = on
@@ -359,6 +366,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
             case "show": showWindow(); reply(["ok": true])
             case "hide": window.performClose(nil); reply(["ok": true])
             case "minimize": window.miniaturize(nil); reply(["ok": true])
+            case "motion":
+                // a number: that rate now, not saved, until the window's focus changes (to measure a rate off the menu)
+                if let n = Int(arg), n >= 0, n <= 60 { village?.setMoverFps(n); return reply(["ok": true, "moverFps": n, "saved": false]) }
+                guard let item = motionItems.first(where: { ($0.representedObject as? String) == arg }) else {
+                    return fail("motion needs \(Self.motions.map(\.key).joined(separator: " | ")) or a rate 0...60 (not saved)")
+                }
+                setMotion(item); reply(["ok": true, "motion": motion, "moverFps": moverRate])
             case "deminimize": window.deminiaturize(nil); reply(["ok": true])
             case "reload":
                 reloadVillage()
@@ -406,7 +420,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
                         }
                     }
                 }
-            default: fail("do: select <id> | zoom <level>|in|out|fit | camera x,y | reload | show | hide | minimize | deminimize | edit-island name=<n> world=<id> [--dry-run]")
+            default: fail("do: select <id> | zoom <level>|in|out|fit | camera x,y | motion smooth|balanced|battery | reload | show | hide | minimize | deminimize | edit-island name=<n> world=<id> [--dry-run]")
             }
         case "fixture":
             if req["live"] as? Bool == true {
@@ -476,6 +490,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
                 let renderState = !why.isEmpty || !active ? "paused" : fps > 0 ? "running" : "idle"
                 out["render"] = ["state": renderState, "why": why.isEmpty ? (renderState == "idle" ? "fps 0: draws only on a change" : "on screen") : why.joined(separator: ", "),
                                  "loop": loop as Any, "fps": self.fps, "fpsBackground": self.backgroundFps, "key": self.window.isKeyWindow && NSApp.isActive,
+                                 "motion": self.motion, "moverFps": self.moverRate,
                                  "reduceMotion": NSWorkspace.shared.accessibilityDisplayShouldReduceMotion] as [String: Any]
                 out["process"] = procs
                 reply(out)
@@ -539,6 +554,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
         viewMenu.addItem(withTitle: "Zoom Out", action: #selector(zoomOut), keyEquivalent: "-")
         let fit = viewMenu.addItem(withTitle: "Fit Town", action: #selector(zoomFit), keyEquivalent: "0")
         fit.keyEquivalentModifierMask = [.command, .option]
+        viewMenu.addItem(.separator())
+        let motionItem = viewMenu.addItem(withTitle: "Motion", action: nil, keyEquivalent: "")
+        let motionMenu = NSMenu(title: "Motion")
+        motionItems = Self.motions.map { m in
+            let it = motionMenu.addItem(withTitle: m.title, action: #selector(setMotion(_:)), keyEquivalent: "")
+            it.representedObject = m.key
+            it.state = m.key == motion ? .on : .off
+            return it
+        }
+        motionItem.submenu = motionMenu
         viewItem.submenu = viewMenu
 
         let winItem = NSMenuItem(); main.addItem(winItem)
@@ -555,6 +580,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, Vill
     @objc func zoomIn() { village?.eval("sb.zoomStep(1)") { _, _ in } }
     @objc func zoomOut() { village?.eval("sb.zoomStep(-1)") { _, _ in } }
     @objc func zoomFit() { village?.eval("sb.fit()") { _, _ in } }
+    @objc func setMotion(_ item: NSMenuItem) {
+        guard let key = item.representedObject as? String else { return }
+        defaults.set(key, forKey: "Motion")
+        for it in motionItems { it.state = (it.representedObject as? String) == key ? .on : .off }
+        village?.setMoverFps(moverRate)
+    }
 
     @objc func about() {
         NSApp.activate(ignoringOtherApps: true)

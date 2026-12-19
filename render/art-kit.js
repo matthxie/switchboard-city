@@ -9,11 +9,13 @@
 //     decor() -> object[]                      extra look-only static objects (props of the kit), made once per world; a
 //                                              decor object with `clear` hides the world's own low props on its tiles
 //     frame(actor, lit, hl) -> { img, pivot, len? } | null   a hull (token) or a mover car, by the kit of its place
-//     withMovers(frame) -> frame               the frame with the movers' cars (at frame.t) and the berth art of the held
+//     withMovers(frame) -> frame               the frame with the movers' cars (at frame.moverT, else frame.t) and the berth art of the held
 //                                              berths (frame.berths) added to its actors
-//     drawEmissive(g, list, rect, night, dark, drawnItems)   the emissive pixels of the drawn slices, hulls and movers, over the veil
+//     drawEmissive(g, list, rect, night, dark, drawnItems, only?)   the emissive pixels of the drawn slices, hulls and movers, over the
+//                                              veil; only: rects (1x world px) outside which no hull or car glow is drawn
 //     release()                                drop the emissive canvases
-// Pure apart from canvases: positions come from frame.t (the sim time), never a clock.
+// Pure apart from canvases: positions come from the frame's time (frame.moverT, the host's mover clock, else frame.t,
+// the sim time); nothing here reads a clock.
 import { toScreen } from '../engine/index.js';
 import { createCanvas, measureBounds, PAD } from './art/raster.js';
 import { READ } from './art/alpha.js';
@@ -32,6 +34,37 @@ const glows = new WeakMap();   // sprite image -> its emissive image (same size,
 /** The emissive image drawn with a kit sprite, or undefined. */
 export const glowOf = img => (img ? glows.get(img) : undefined);
 const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; };
+
+// A loop train with stops reaches its speed over RAMP tiles from a stop and brakes over as many into the next: the speed
+// follows half a cosine there (no jerk at either end), so the run is v * (1 - cos) / 2 up, constant, and the mirror down.
+const RAMP = 2;
+/** Arc length run after u seconds of a run of D tiles at top speed v that starts and ends at rest. */
+export function runDist(D, v, u) {
+  if (!(D > 0) || !(v > 0)) return 0;
+  const R = Math.min(RAMP, D / 2), Tr = (2 * R) / v, Tc = (D - 2 * R) / v;
+  const up = w => (v / 2) * (w - (Tr / Math.PI) * Math.sin((Math.PI * w) / Tr));
+  if (u <= 0) return 0;
+  if (u < Tr) return up(u);
+  if (u < Tr + Tc) return R + v * (u - Tr);
+  return D - up(Math.max(0, 2 * Tr + Tc - u));
+}
+/** Seconds for runDist's run of D tiles. */
+export const runTime = (D, v) => { const R = Math.min(RAMP, D / 2); return (D - 2 * R) / v + (4 * R) / v; };
+/** The timetable of a loop train with stops (indices into its line): the front car's arc position at each stop (the
+ *  train's middle on the stop), each leg's length and the time it starts; null with no usable stop. */
+function stopPlan(m, stops) {
+  const n = m.pts.length, mid = ((m.cars - 1) * m.gap) / 2;
+  const at = [...new Set(stops.filter(i => Number.isInteger(i) && i >= 0 && i < n).map(i => (((m.cum[i] + mid) % m.L) + m.L) % m.L))].sort((a, b) => a - b);
+  if (!at.length || !(m.speed > 0)) return null;
+  const segs = [];
+  let T = 0;
+  at.forEach((s0, k) => {
+    const D = k + 1 < at.length ? at[k + 1] - s0 : at[0] + m.L - s0;
+    segs.push({ t0: T, s0, D });
+    T += m.dwell + runTime(D, m.speed);
+  });
+  return T > 0 ? { segs, cycle: T } : null;
+}
 
 /** Draw one art module into a padded canvas (and its emissive twin). pivot = the module's (0, 0). */
 function paint(m, p, style, lit, t = 0) {
@@ -243,7 +276,9 @@ export function createArtKit({ world, mod, resolve }) {
         for (let i = 1; i <= n; i++) { const a = pts[i - 1], b = pts[closed ? i % n : Math.min(i, n - 1)]; cum[i] = cum[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]); }
         const L = closed ? cum[n] : cum[n - 1];
         if (!(L > 0)) continue;
-        movers.push({ ...base, line: true, pts, cum, L, closed, dwell: Math.max(0, +m.dwell || 0), heads: [4, 8, 16, 32].includes(m.heads) ? m.heads : 16, bank: m.bank !== false });
+        const mv = { ...base, line: true, pts, cum, L, closed, dwell: Math.max(0, +m.dwell || 0), heads: [4, 8, 16, 32].includes(m.heads) ? m.heads : 16, bank: m.bank !== false };
+        if (closed && Array.isArray(m.stops)) mv.plan = stopPlan(mv, m.stops);
+        movers.push(mv);
         continue;
       }
       if (!Array.isArray(m.path) || m.path.length < 2) continue;
@@ -282,10 +317,20 @@ export function createArtKit({ world, mod, resolve }) {
     if (q < run) return [U * (1 - ease(q / run)), -1];
     return [0, -1];
   }
+  /** Where a loop train with stops has its front car at time t: dwell at a stop, then an eased run to the next. */
+  function stopAt(m, t) {
+    const { segs, cycle } = m.plan;
+    const q = (((t + m.phase) % cycle) + cycle) % cycle;
+    let i = segs.length - 1;
+    while (i > 0 && segs[i].t0 > q) i--;
+    const sg = segs[i], u = q - sg.t0;
+    return u < m.dwell ? sg.s0 : sg.s0 + runDist(sg.D, m.speed, u - m.dwell);
+  }
   /** The cars of a line mover at time t, pushed onto out. */
   function lineCars(m, t, out) {
     let s0, dirn = 1;
-    if (m.closed) s0 = t * m.speed + m.phase;
+    if (m.plan) s0 = stopAt(m, t);
+    else if (m.closed) s0 = t * m.speed + m.phase;
     else { const [u, d] = shuttleAt(m, t); dirn = d; s0 = u + (m.cars - 1) * m.gap; }
     const step = TAU / m.heads;
     for (let c = 0; c < m.cars; c++) {
@@ -357,13 +402,15 @@ export function createArtKit({ world, mod, resolve }) {
   function withMovers(frame) {
     const bays = berthActors(frame.berths);
     if (!movers.length && !bays.length) return frame;
-    return { ...frame, actors: [...bays, ...(frame.actors || []), ...moverActors(frame.t ?? 0)] };
+    // frame.moverT: the host's own mover clock (smooth between the sim's steps), else the sim time
+    const mt = Number.isFinite(frame.moverT) ? frame.moverT : frame.t ?? 0;
+    return { ...frame, actors: [...bays, ...(frame.actors || []), ...moverActors(mt)] };
   }
 
   // ---- emissive: the glowing pixels of the drawn static slices (each later slice covers the glow behind it) and of the
   // movers, drawn over the night veil. The static part is kept while the view's slice list and rect are the same.
-  let layer = null, lctx = null, lkey = null, lrect = null, top = null, tctx = null, topOf = -1, cut = [], gen = 0;
-  function drawEmissive(g, list, rect, night, dark, items = []) {
+  let layer = null, lctx = null, lkey = null, lrect = null, top = null, tctx = null, topOf = -1, cut = [], gen = 0, part = null, pctx = null;
+  function drawEmissive(g, list, rect, night, dark, items = [], only = null) {
     if (!(night > 0.5) || !dark) return;
     const k = Math.min(1, (night - 0.5) / 0.3);
     const x0 = Math.floor(rect[0]), y0 = Math.floor(rect[1]), w = Math.ceil(rect[2]) - x0, h = Math.ceil(rect[3]) - y0;
@@ -401,48 +448,95 @@ export function createArtKit({ world, mod, resolve }) {
     for (const it of items) if (it?.actor?.kind === 'mover') {
       const f = actorFrame(it.actor, true, false);
       if (!f?.img) continue;
-      const p = toScreen(it.x, it.y);
-      cars.push({ img: f.img, x: Math.round(p.sx - f.pivot.x) - x0, y: Math.round(p.sy - f.pivot.y) - y0 });
+      const p = toScreen(it.x, it.y), at = it.at;
+      cars.push({ img: f.img, x: Math.round(at ? at.x : p.sx - f.pivot.x) - x0, y: Math.round(at ? at.y : p.sy - f.pivot.y) - y0 });
     }
-    let out = layer.any ? layer : null;
-    if (out && (cars.length || cut.length)) {
-      if (!top || top.width !== w || top.height !== h || topOf !== layer.gen) {
-        if (!top || top.width !== w || top.height !== h) { top = createCanvas(w, h); tctx = top.getContext('2d'); }
-        tctx.clearRect(0, 0, w, h); tctx.drawImage(layer, 0, 0); topOf = layer.gen; cut = [];
+    const out = layer.any ? layer : null;
+    if (out && only) {
+      // a movers-only frame: under its rects only (as rects that do not overlap: the layer is drawn with alpha), each cut
+      // on a small scratch canvas, so the kept copy is neither changed nor copied whole
+      for (const r of disjoint(only)) {
+        const ax = Math.max(x0, r[0]), ay = Math.max(y0, r[1]), bx = Math.min(x0 + w, r[2]), by = Math.min(y0 + h, r[3]), rw = bx - ax, rh = by - ay;
+        if (!(rw > 0 && rh > 0)) continue;
+        if (!part || part.width < rw || part.height < rh) { part = createCanvas(Math.max(rw, part?.width ?? 0), Math.max(rh, part?.height ?? 0)); pctx = part.getContext('2d'); }
+        pctx.globalCompositeOperation = 'copy';
+        pctx.drawImage(layer, ax - x0, ay - y0, rw, rh, 0, 0, rw, rh);
+        pctx.globalCompositeOperation = 'destination-out';
+        for (const c of cars) if (c.x < bx - x0 && c.y < by - y0 && c.x + c.img.width > ax - x0 && c.y + c.img.height > ay - y0) pctx.drawImage(c.img, c.x - (ax - x0), c.y - (ay - y0));
+        pctx.globalCompositeOperation = 'source-over';
+        g.image(part, 0, 0, rw, rh, ax, ay, rw, rh, k);
       }
-      for (const r of cut) { tctx.clearRect(r[0], r[1], r[2], r[3]); tctx.drawImage(layer, r[0], r[1], r[2], r[3], r[0], r[1], r[2], r[3]); }
-      cut = [];
-      tctx.globalCompositeOperation = 'destination-out';
-      for (const c of cars) { tctx.drawImage(c.img, c.x, c.y); cut.push([Math.max(0, c.x), Math.max(0, c.y), c.img.width, c.img.height]); }
-      tctx.globalCompositeOperation = 'source-over';
-      out = top;
+    } else if (out) {
+      let img = out;
+      if (cars.length || cut.length) {
+        if (!top || top.width !== w || top.height !== h || topOf !== layer.gen) {
+          if (!top || top.width !== w || top.height !== h) { top = createCanvas(w, h); tctx = top.getContext('2d'); }
+          tctx.clearRect(0, 0, w, h); tctx.drawImage(layer, 0, 0); topOf = layer.gen; cut = [];
+        }
+        for (const r of cut) { tctx.clearRect(r[0], r[1], r[2], r[3]); tctx.drawImage(layer, r[0], r[1], r[2], r[3], r[0], r[1], r[2], r[3]); }
+        cut = [];
+        tctx.globalCompositeOperation = 'destination-out';
+        for (const c of cars) { tctx.drawImage(c.img, c.x, c.y); cut.push([Math.max(0, c.x), Math.max(0, c.y), c.img.width, c.img.height]); }
+        tctx.globalCompositeOperation = 'source-over';
+        img = top;
+      }
+      g.image(img, 0, 0, w, h, x0, y0, w, h, k);
     }
-    if (out) g.image(out, 0, 0, w, h, x0, y0, w, h, k);
     // the glow of the drawn hulls and cars, where they were drawn (their interpolated place, a hull's bob)
     for (const it of items) {
       const a = it?.actor;
       if (a?.kind !== 'mover' && a?.kind !== 'token') continue;
       const f = actorFrame(a, true, false), gl = f && glows.get(f.img);
       if (!gl) continue;
-      const p = toScreen(it.x, it.y), dx = Math.round(p.sx - f.pivot.x), dy = Math.round(p.sy - f.pivot.y + (a.kind === 'token' ? Math.round(+a.bob || 0) : 0));
+      // a car where the renderer drew it (it.at: its spot snapped to whole device px)
+      const p = toScreen(it.x, it.y), car = a.kind === 'mover' && it.at;
+      const dx = car ? it.at.x : Math.round(p.sx - f.pivot.x), dy = car ? it.at.y : Math.round(p.sy - f.pivot.y + (a.kind === 'token' ? Math.round(+a.bob || 0) : 0));
       if (dx > rect[2] || dy > rect[3] || dx + gl.width < rect[0] || dy + gl.height < rect[1]) continue;
+      // only: the rects a movers-only frame redraws (the rest of the canvas is clipped away)
+      if (only && !only.some(r => dx < r[2] && dy < r[3] && dx + gl.width > r[0] && dy + gl.height > r[1])) continue;
       // a car with a body is drawn per 16-px strip (renderer actorItems, slice.js sliceBody; only its lead strip is in
       // items): each strip's glow, less the slices drawn after that strip
-      const parts = a.kind === 'mover' ? sliceBody(a, dx, dx + gl.width) : [];
+      const parts = a.kind === 'mover' ? sliceBody(a, Math.floor(dx), Math.ceil(dx + gl.width)) : [];
       if (parts.length) {
         for (const q of parts) g.image(coveredGlow(gl, dx, dy, q.key, list, [q.L, q.R]), q.L - dx, 0, q.R - q.L, gl.height, q.L, dy, q.R - q.L, gl.height, k);
       } else g.image(a.kind === 'mover' ? coveredGlow(gl, dx, dy, it.key, list) : gl, 0, 0, gl.width, gl.height, dx, dy, gl.width, gl.height, k);
     }
   }
+  /** Rects [x0, y0, x1, y1] grown to whole px and merged until none overlaps another (each overlap: their bounding box). */
+  function disjoint(rects) {
+    let rs = rects.map(r => [Math.floor(r[0]), Math.floor(r[1]), Math.ceil(r[2]), Math.ceil(r[3])]);
+    for (let merged = true; merged;) {
+      merged = false;
+      for (let i = 0; i < rs.length && !merged; i++) for (let j = i + 1; j < rs.length && !merged; j++) {
+        const a = rs[i], b = rs[j];
+        if (a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]) {
+          rs[i] = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]; rs.splice(j, 1); merged = true;
+        }
+      }
+    }
+    return rs;
+  }
   // A car's glow without the parts that a slice drawn after it (a tower in front) covers: the slices in front of the car
   // in its rect (in clip [L, R]: one strip of a sliced car, against that strip's key) are cut out of a copy, on one kept
   // scratch canvas (it grows to the largest car glow, never per frame).
   let scratch = null, sctx = null;
+  // the slices of a static list by 16-px column (kept per list): a car's rect meets a few columns, not the whole view
+  const colsOf = new WeakMap();
+  function inCols(list, x0, x1) {
+    let cols = colsOf.get(list);
+    if (!cols) {
+      colsOf.set(list, cols = new Map());
+      list.forEach((it, i) => { for (let c = Math.floor(it.dx / 16), c1 = Math.floor((it.dx + it.sw - 1) / 16); c <= c1; c++) { let b = cols.get(c); if (!b) cols.set(c, b = []); b.push(i); } });
+    }
+    const seen = new Set();
+    for (let c = Math.floor(x0 / 16), c1 = Math.floor((x1 - 1) / 16); c <= c1; c++) for (const i of cols.get(c) ?? []) seen.add(i);
+    return [...seen].sort((a, b) => a - b).map(i => list[i]);
+  }
   function coveredGlow(gl, dx, dy, key, list, clip) {
     if (!Number.isFinite(key) || !Array.isArray(list)) return gl;
     const w = gl.width, h = gl.height, x0 = clip ? Math.max(dx, clip[0]) : dx, x1 = clip ? Math.min(dx + w, clip[1]) : dx + w;
     let any = false;
-    for (const it of list) {
+    for (const it of inCols(list, x0, x1)) {
       if (!it.img || !(it.key > key) || it.dx >= x1 || it.dx + it.sw <= x0 || it.dy >= dy + h || it.dy + it.sh <= dy) continue;
       if (!any) {
         if (!scratch || scratch.width < w || scratch.height < h) { scratch = createCanvas(Math.max(w, scratch?.width ?? 0), Math.max(h, scratch?.height ?? 0)); sctx = scratch.getContext('2d'); }
@@ -459,7 +553,7 @@ export function createArtKit({ world, mod, resolve }) {
     return scratch;
   }
   /** Drop the emissive canvases (the renderer's release): the next night frame makes them again. */
-  function release() { layer = lctx = top = tctx = scratch = sctx = null; lkey = lrect = null; topOf = -1; cut = []; }
+  function release() { layer = lctx = top = tctx = scratch = sctx = part = pctx = null; lkey = lrect = null; topOf = -1; cut = []; }
 
   /** Plain JSON for tools (village.describe): per settlement, its movers (the line or tile path, at most 64 points, in
    *  tiles) and its decor counted by art name. */

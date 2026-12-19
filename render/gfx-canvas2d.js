@@ -232,14 +232,24 @@ export function createGfx(canvas, opts = {}) {
       L.g.globalCompositeOperation = 'source-over';
       return true;
     },
-    /** m: [k, ox, oy] draws the layer scaled by k and moved by (ox, oy) device px (a zoom gesture's frame). */
-    drawLayer(name = 'main', m) {
+    /**
+     * m: [k, ox, oy] draws the layer scaled by k and moved by (ox, oy) device px (a zoom gesture's frame). rects: only
+     * these parts ([x0, y0, x1, y1] 1x world px, grown to whole device px as clipRects), for an opaque layer under a clip
+     * of the same rects: the pixels a full draw gives there, without the cost of the whole layer.
+     */
+    drawLayer(name = 'main', m, rects) {
       const L = layers.get(name);
       if (!L || L.c.width !== canvas.width || L.c.height !== canvas.height) return false;
       ctx.save();
       if (m) ctx.setTransform(m[0], 0, 0, m[0], m[1], m[2]); else ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-      ctx.drawImage(L.c, 0, 0);
+      if (rects && !m) {
+        for (const r of rects) {
+          const x0 = Math.max(0, Math.floor(r[0] * scale + tx0)), y0 = Math.max(0, Math.floor(r[1] * scale + ty0));
+          const x1 = Math.min(canvas.width, Math.ceil(r[2] * scale + tx0)), y1 = Math.min(canvas.height, Math.ceil(r[3] * scale + ty0));
+          if (x1 > x0 && y1 > y0) ctx.drawImage(L.c, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+        }
+      } else ctx.drawImage(L.c, 0, 0);
       ctx.restore();
       return true;
     },

@@ -102,6 +102,7 @@ uses the package's `memory: 'low'` budgets and CPU-backed canvases, at 1 canvas 
 | `ReleaseAfterS` | 30 | seconds off screen before the page drops its render caches |
 | `UnloadAfterS` | 600 | seconds off screen before the web view goes |
 | `PixelScale` | 1 | canvas pixels per point |
+| `Motion` | `balanced` | View > Motion: how often the movers (the monorail) move while the window is key: `smooth` 60 fps, `balanced` 30 fps, `battery` with the ambient frames only. Between two ambient frames only the rects round the cars are redrawn. Behind another app, idle or hidden, they follow the ambient rate |
 
 Measured on Apple Silicon with `scity state --sample 60` and `footprint` (live roster of 74 sessions on 3 islands,
 window 1103x780; footprint is the memory the system charges, RSS counts shared framework pages in each process):
@@ -149,6 +150,7 @@ scity png /tmp/v.png [--width N]   # the village's pixels at the current camera,
 scity do select <id>            # select a villager; the reply has the detail strip
 scity do zoom 0.5 | zoom in | zoom out | zoom fit   # a level (the nearest of 1/16 to 6x), a step, or fit the town
 scity do camera x,y | reload | show | hide | minimize | deminimize
+scity do motion smooth | balanced | battery   # View > Motion (the monorail's frame rate while the window is key)
 scity do edit-island name=<n> world=<id> [--dry-run]   # --dry-run: the planned gh calls and the JSON, no writes
 scity fixture <file.json> | --live
 ```

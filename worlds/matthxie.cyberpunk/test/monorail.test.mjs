@@ -110,9 +110,9 @@ test('monorail: cars move continuously, turn by small steps, and a shuttle stays
     for (const a of cur) {
       const p = prev.find(q => q.id === a.id);
       assert.ok(Math.hypot(a.x - p.x, a.y - p.y) < 0.2, `${a.id} jumps at t=${t.toFixed(2)}`);
-      const dh = Math.min((a.head - p.head + 16) % 16, (p.head - a.head + 16) % 16);
-      assert.ok(dh <= 1 || dh === 8, `${a.id} turns ${dh} headings at once at t=${t.toFixed(2)}`);   // 8: a shuttle reverses
-      assert.ok(a.heads === 16 && a.head >= 0 && a.head < 16);
+      const H = a.heads, dh = Math.min((a.head - p.head + H) % H, (p.head - a.head + H) % H);
+      assert.ok(dh <= 1 || dh === H / 2, `${a.id} turns ${dh} headings at once at t=${t.toFixed(2)}`);   // H / 2: a shuttle reverses
+      assert.ok(a.heads === 32 && a.head >= 0 && a.head < 32, 'a car turns through 32 headings');
     }
     prev = cur;
   }
@@ -123,7 +123,7 @@ test('monorail: a car sorts against every tower it overlaps on screen as their f
   const blds = [...c.world.objects.values()].filter(o => o.kind === 'building');
   let checked = 0;
   for (let t = 0; t < 120; t += 0.25) for (const a of k.withMovers({ t, actors: [] }).actors.filter(x => x.model === 'train')) {
-    const th = (a.head * Math.PI) / 8, ux = Math.cos(th), uy = Math.sin(th);
+    const th = (a.head * 2 * Math.PI) / a.heads, ux = Math.cos(th), uy = Math.sin(th);
     const corners = [[0.5, 0.28], [0.5, -0.28], [-0.5, 0.28], [-0.5, -0.28]].map(([p, q]) => [a.x + ux * p - uy * q, a.y + uy * p + ux * q]);
     const cols = corners.map(([x, y]) => x - y), c0 = Math.min(...cols), c1 = Math.max(...cols);
     const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);

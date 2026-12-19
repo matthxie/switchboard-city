@@ -65,6 +65,9 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {string} [assetsBase]          URL of the sprite-sheet folder (default: this package's render/assets/ninja-adventure/)
  * @property {number} [fps]                 frame rate of the ambient animation (default 8, at most 60); 0: no ambient
  *   animation, frames only on a change (snapshot, camera, input, sprites loading). Camera tweens still run at full rate.
+ * @property {number} [moverFps]            frame rate of a world's movers (a monorail's cars) on their own clock (default 0:
+ *   off, they move with the ambient frames). Above fps, the frames between two ambient frames redraw only the rects the
+ *   cars on screen leave and reach (the rest of the view stays as drawn); at fps 0 they stop with everything else. At most 60.
  * @property {'low' | { preset?: 'low', spriteMB?: number, groundMB?: number, tileMB?: number, atlasPages?: number,
  *   prefetch?: boolean, tileStore?: boolean }} [memory]   render cache budgets (render/memory.js); default: the full
  *   budgets. 'low': smaller caches, no idle prefetch, no Map tiles stored across sessions.
@@ -83,6 +86,7 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {(id: string|null, opts?: { pan?: boolean }) => void} setSelected
  * @property {(on?: boolean) => void} setActive   start (true, default) or stop (false) the draw loop
  * @property {(fps: number) => void} setFps   change options.fps while the village runs
+ * @property {(fps: number) => void} setMoverFps   change options.moverFps while the village runs
  * @property {() => void} release   drop the render caches and kept layers now (a host whose village is hidden a while)
  * @property {() => void} refit
  * @property {(k: '+'|'='|'-'|'0') => void} key
@@ -116,7 +120,8 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  * @property {{ text: string, cls: string, x: number, y: number }[]} labels
  * @property {{ id: string, kind: string, rect: CssRect }[]} badges
  * @property {string|null} selected
- * @property {{ active: boolean, fps: number, engine: string, art: string, frames: number, released: number }} loop   released: how many times release() dropped the caches
+ * @property {{ active: boolean, fps: number, moverFps: number, engine: string, art: string, frames: number, moverFrames: number, released: number }} loop
+ *   released: how many times release() dropped the caches; moverFrames: frames that moved only the cars (options.moverFps)
  * @property {{ perf: object, step: (seconds: number) => object }} [dev]   only with ?debug in options.dev.search
  */
 
@@ -192,7 +197,7 @@ export function createVillage(host, options = {}) {
   let firstFit = !saved;
   // perf (debug): buildMs = buildWorld, rebuildMs = a whole rebuild that built a world (rules, plan, build, nav, sim),
   // pollMs = the last rebuild that kept the world (status changes only), drawMs = the last frame
-  let world = null, sig = '', view = null, selected = null, lastError = null, perf = { buildMs: 0, rebuildMs: 0, pollMs: 0, drawMs: 0 };
+  let world = null, sig = '', view = null, selected = null, lastError = null, perf = { buildMs: 0, rebuildMs: 0, pollMs: 0, drawMs: 0, moverMs: 0 };
   // options.onWarning(message): a world's warnings for the host (a town clamped to its plot), each once while it lasts
   let warned = new Set();
   const warnOnce = lint => {
@@ -380,15 +385,88 @@ export function createVillage(host, options = {}) {
   let timer = 0;
   const fpsOf = n => (typeof n === 'number' && Number.isFinite(n) ? Math.min(60, Math.max(0, n)) : FPS);
   let fps = fpsOf(options.fps);
-  function invalidate() { if (!destroyed && !raf && active()) { clearTimeout(timer); timer = 0; raf = win.requestAnimationFrame(frame); } }
+  // Movers on their own clock (options.moverFps): between two ambient frames, frames that move only the cars on screen
+  // (moverFrame). fullAt: when the next ambient frame is due while such frames run (0: none run).
+  const moverFpsOf = n => (typeof n === 'number' && Number.isFinite(n) ? Math.min(60, Math.max(0, n)) : 0);
+  let moverFps = moverFpsOf(options.moverFps), fullAt = 0, moverFrames = 0, moverDue = 0;
+  // the mover clock (s): real time while frames run (a step of at most 0.25 s, so a pause does not jump the cars), smooth
+  // between the sim's 50 ms steps. moverPerf: when it last moved (0: paused).
+  let moverT = 0, moverPerf = 0, lastArgs = null, lastBadges = [];   // lastArgs, lastBadges: the last full frame's, for moverFrame
+  function moverTick() {
+    const now = perfNow();
+    if (moverPerf) moverT += Math.min(0.25, Math.max(0, now - moverPerf) / 1000);
+    else if (!moverT) moverT = sim?.now ?? 0;
+    moverPerf = now;
+    return moverT;
+  }
+  const moverStep = () => (moverFps > fps && fps > 0 && renderer?.moversInView?.() > 0 ? 1000 / moverFps : 0);
+  function invalidate() { fullAt = 0; if (!destroyed && !raf && active()) { clearTimeout(timer); timer = 0; raf = win.requestAnimationFrame(frame); } }
+  function wait(ms) { clearTimeout(timer); timer = setTimeout(() => { timer = 0; if (!raf) raf = win.requestAnimationFrame(frame); }, ms); }
+  // The next mover frame is due a step after the last one was due (not after it ran), so the rate holds; the timer fires
+  // half a display frame early, as requestAnimationFrame then waits up to one.
+  function moverWait(ms, left) {
+    const now = perfNow();
+    moverDue = moverDue && now - moverDue < ms ? moverDue + ms : now + ms;
+    wait(Math.max(0, Math.min(left, moverDue - now) - 8));
+  }
   function schedule() {
     const animating = !!world && mode === 'town' && simT == null && !stepped && !reduceMotion();
     const next = nextFrame({ active: active(), tweening: camera.tweening, streaming: !!world && streaming(), animating, fps });
-    clearTimeout(timer); timer = 0;
+    clearTimeout(timer); timer = 0; fullAt = 0;
     if (next === 'raf') raf = win.requestAnimationFrame(frame);
-    else if (next != null) timer = setTimeout(() => { timer = 0; if (!raf) raf = win.requestAnimationFrame(frame); }, next);
+    else if (next != null) {
+      const ms = animating ? moverStep() : 0;
+      if (ms && ms < next - 1) { fullAt = perfNow() + next; moverDue = 0; moverWait(ms, next); } else wait(next);
+    }
+    if (next == null) moverPerf = 0;   // the loop stops: the mover clock waits with it
   }
-  function frame() { raf = 0; draw(); schedule(); idleWork.rasterSoon(); idleWork.prefetchSoon(); }
+  function frame() {
+    raf = 0;
+    if (fullAt) {
+      const left = fullAt - perfNow(), ms = moverStep();
+      // a mover frame drew (or nothing moved): the next one. It could not (the view changed, the kept layer is stale) or
+      // failed part way: a full frame now, which keeps the layer again (a view that keeps none runs no mover frames:
+      // renderer moversInView is 0 then)
+      if (left > 4 && ms && active() && moverFrame()) { moverWait(ms, left); return; }
+      fullAt = 0;
+    }
+    draw(); schedule(); idleWork.rasterSoon(); idleWork.prefetchSoon();
+  }
+  /**
+   * A frame that moves only the cars: the renderer gives the device px rects they leave and reach, and the last full
+   * frame is drawn again inside them (same sim time, camera and night; the cars at the mover clock), then the canvas
+   * badges and overlays there. False: a full frame must follow (the view changed, nothing was kept to draw over, or it
+   * failed part way).
+   */
+  function moverFrame() {
+    const f = lastArgs, { w, h } = vp(), dpr = win.devicePixelRatio || 1;
+    if (!f || !world || mode !== 'town' || !renderer?.moverDirty || lastError || camera.tweening || camera.gesturing) return false;
+    const cam = camera.cam;
+    if (cam.x !== f.cam.x || cam.y !== f.cam.y || cam.z !== f.cam.z || w !== f.view.cssW || h !== f.view.cssH || dpr !== f.view.dpr) return false;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) return false;
+    const pf = { ...f, moverT: moverTick(), partial: true };
+    let rects = null;
+    try { rects = renderer.moverDirty(pf); } catch { rects = null; }
+    if (rects == null) return false;
+    if (!rects.length) return true;
+    const t0 = perfNow();
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.beginPath();
+    for (const r of rects) ctx.rect(r[0], r[1], r[2] - r[0], r[3] - r[1]);
+    ctx.clip();
+    let ok = false;
+    try {
+      ok = renderer.draw(pf) != null;   // null: it drew nothing (the kept layer is gone)
+      if (ok) {
+        runOverlays({ w, h, dpr, cam });
+        if (lastBadges.length) { ctx.setTransform(1, 0, 0, 1, 0, 0); drawBadges(ctx, lastBadges, { dpr, zoom: cam.z }); }
+      }
+    } catch (e) { console.warn(`engine: mover frame failed: ${e.message}`); ok = false; }
+    ctx.restore();
+    if (ok) { moverFrames++; perf.moverMs = +(perfNow() - t0).toFixed(2); }
+    return ok;
+  }
   // Sprites still queued after a frame and the idle prefetch run between frames (idle-work.js).
   const idleWork = createIdleWork({ renderer: () => renderer, canRun: () => active() && mode === 'town', invalidate });
   /** Drains the sim's events into the mod's events hook (10 ms deadline, throw-safe) and stamps the specs at the sim clock. */
@@ -443,6 +521,7 @@ export function createVillage(host, options = {}) {
     ctx.fillRect(0, 0, w, h);
     const t0 = perfNow();
     badges = [];
+    lastArgs = null;
     if (world && mode === 'town' && renderer) {
       const now = perfNow(), dt = lastT ? Math.min(0.25, (now - lastT) / 1000) : 0;
       lastT = now;
@@ -457,9 +536,13 @@ export function createVillage(host, options = {}) {
         // parity: night.amount-by-local-time
         const nf = nightFrame(nightParam);
         const actors = actorList();
-        hits = renderer.draw({ cam, view: { cssW: w, cssH: h, dpr }, actors, t: sim?.now ?? 0, fx: evfx.active(sim?.now ?? 0), berths: berths?.prs, night: nf.night, phase: nf.phase ?? undefined,
+        // the cars ride the mover clock while the town animates in real time; a pinned or stepped clock moves them by sim time
+        const mt = simT == null && !stepped && !reduceMotion() ? (tickReal ? moverTick() : moverT) : undefined;
+        const args = { cam: { ...cam }, view: { cssW: w, cssH: h, dpr }, actors, t: sim?.now ?? 0, fx: evfx.active(sim?.now ?? 0), berths: berths?.prs, night: nf.night, phase: nf.phase ?? undefined,
           mode: cam.z <= 0.25 ? 'map' : 'town', alpha: sim?.alpha ?? 1, selected: sim?.selected ?? null, hoverPanel,
-          still: reduceMotion() || simT != null, gesture });
+          still: reduceMotion() || simT != null, gesture, ...(mt !== undefined ? { moverT: mt } : {}) };
+        hits = renderer.draw(args);
+        lastArgs = gesture ? null : args;
         if (!gesture) runOverlays({ w, h, dpr, cam });   // a gesture frame's held picture already has them
         overlays(actors, { w, h, dpr, cam });
       } catch (e) { lastError = e.message; console.warn(`engine: frame failed: ${e.message}`); }
@@ -519,6 +602,7 @@ export function createVillage(host, options = {}) {
     // parity: vil.badges-hidden-bubbles-off
     const keep = new Set([hover, selected, cursor].filter(Boolean).map(id => toOpaqueId(id)));
     const bs = z >= 1 ? layoutBadges(hits, byOpaque, { zoom: z, bubbles, keep, frame: Math.floor((sim?.now ?? 0) * 2) }) : [];
+    lastBadges = bs;
     if (bs.length) { ctx.setTransform(1, 0, 0, 1, 0, 0); drawBadges(ctx, bs, { dpr, zoom: z }); }
     badges = bs.map(b => ({ ...b, id: toServerId(b.id) ?? b.id }));
     const badgeOf = new Map(badges.map(b => [b.id, b]));
@@ -719,6 +803,7 @@ export function createVillage(host, options = {}) {
     },
     setActive(on = true) { if (destroyed) return; wanted = !!on; if (active()) invalidate(); else { win.cancelAnimationFrame(raf); raf = 0; clearTimeout(timer); timer = 0; } },
     setFps(n) { fps = fpsOf(n); if (destroyed) return; clearTimeout(timer); timer = 0; invalidate(); },
+    setMoverFps(n) { moverFps = moverFpsOf(n); if (destroyed) return; clearTimeout(timer); timer = 0; invalidate(); },
     /** Drops the renderer's caches and kept layers now (sprites, ground bakes, Map tiles, actor atlas); the world stays and
      *  the next frame builds what it shows again. For a host whose village is hidden for a while (it cannot rely on a page
      *  timer: WebKit suspends them in a hidden page). */
@@ -803,7 +888,7 @@ export function createVillage(host, options = {}) {
         layout: view?.layout ?? 'shared', projects, agents,
         labels: placed.map(p => ({ text: p.text, cls: p.cls, x: r1(p.left), y: r1(p.top) })),
         badges: badges.map(b => ({ id: b.id, kind: b.kind, rect: rect(b.l, b.t, b.r - b.l, b.b - b.t) })),
-        selected, loop: { active: active(), fps, engine: cv.dataset.engine, art: cv.dataset.art, frames: timing.frames, released },
+        selected, loop: { active: active(), fps, moverFps, engine: cv.dataset.engine, art: cv.dataset.art, frames: timing.frames, moverFrames, released },
       };
     },
     // parity: debug.villagedebug
@@ -828,7 +913,7 @@ export function createVillage(host, options = {}) {
         selected: sim?.selected != null ? toS(sim.selected) ?? sim.selected : null, cursor, hover, stepped, sprites: renderer?.stats?.() ?? null,
         art: cv.dataset.art,
         // active: false means the village is not on screen (e.g. the panel is full width): nothing draws
-        active: active(), fps, timing: { ...timing },
+        active: active(), fps, moverFps, moverFrames, timing: { ...timing },
       // pick(x, y): what a CSS point on the canvas is ({ kind, id, ... } | null). Not enumerable, so the snapshot stays
       // serialisable (page.evaluate).
       }, 'pick', { value: (x, y) => pickAt(x, y), enumerable: false });
