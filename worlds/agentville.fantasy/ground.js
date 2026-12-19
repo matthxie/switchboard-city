@@ -41,7 +41,8 @@ const VENUE_GROUND = 201;                       // LAYOUT_GROUND.VENUE (engine-r
 const T_DEEP = 0, T_SEA = 1, T_SHORE = 2, T_GRASS = 3;
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const bayer = (x, y) => (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
-const isWater = t => t === T_DEEP || t === T_SEA;
+// the coast's water classes (13 shallows, 14 coastal-sea; the separate layout only) are water too
+const isWater = t => t === T_DEEP || t === T_SEA || t === 13 || t === 14;
 const mix3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 
 /** Visit every pixel of the 32x16 diamond: fn(x, y, a, b) with a, b in 0..1 along +tx (east) and +ty (south). */
@@ -69,11 +70,11 @@ function waterPixels(nb, T) {
     for (let k = 0; k < 4; k++) {
       const q = nt[k];
       if (isWater(q) && q !== t) { const p = Math.max(0, 0.62 - d[k] * 1.05); if (p > pOther) { pOther = p; other = q === T_DEEP ? SEA_DEEP : SEA_MID; } }
-      else if (!isWater(q) && q >= 0 && t === T_SEA) rim = Math.max(rim, Math.max(0, 0.5 - d[k] * 1.3));
+      else if (!isWater(q) && q >= 0 && t !== T_DEEP) rim = Math.max(rim, Math.max(0, 0.5 - d[k] * 1.3));
     }
     if (other && bayer(x, y) < pOther) col = other;
     if (rim > 0 && bayer(x + 2, y + 1) < rim) col = SEA_RIM;
-    else if (t === T_SEA && col === SEA_MID && ((x * 7 + y * 13) & 31) === 0) col = mix3(SEA_MID, SEA_RIM, 0.6);   // sparse fixed glints
+    else if (t !== T_DEEP && col === SEA_MID && ((x * 7 + y * 13) & 31) === 0) col = mix3(SEA_MID, SEA_RIM, 0.6);   // sparse fixed glints
     put(out, x, y, col);
   });
   return out;
@@ -97,7 +98,7 @@ function quayPixels(nb, T) {
     let pv = 0;
     for (let k = 0; k < 4; k++) {
       const q = nt[k], g = ng[k];
-      if (g === 0 && (q === T_GRASS || q === T_SHORE)) pv = Math.max(pv, Math.max(0, 0.6 - d[k] * 1.2));
+      if (g === 0 && (q === T_GRASS || q === T_SHORE || q === 12 || q === 15)) pv = Math.max(pv, Math.max(0, 0.6 - d[k] * 1.2));
     }
     if (pv > 0 && bayer(x, y) < pv) col = GRASS_V[(x + y * 3) % 5 === 0 ? 1 : (x * 5 + y) % 7 === 0 ? 2 : 0];
     put(out, x, y, col);
@@ -168,6 +169,104 @@ function countryPixels(nb, T) {
   return out;
 }
 
+// ---- the island coast (layout/islands.js writes beach, shallows, coastal-sea and harbour-front; the shared layout never
+// does). Every tile with no ground code whose 3x3 holds one of those classes is painted from one height field, so the coast
+// and the bands of water round it are smooth curves across tiles, not runs of tile steps: each class has a level (deep 0,
+// sea 1, shallows 2, beach 3, other land 4); a tile corner takes the mean of the four tiles that meet there (marching
+// squares); a pixel takes the bilinear mix of its tile's corners, plus a small value noise of the world pixel. The corners
+// are shared and the noise runs on across tiles, so neighbours agree on every edge. From the sea to the land: the deep
+// and the sea (one ordered-dither band between them), the shallows (lighter toward the coast), the foam line at the
+// waterline, the edge (kind 'sand': wet then dry sand; 'rock': riprap), then the land (countryPixels). A harbour-front
+// field (the corner means of that class) gives a 'rock' coast its quay top, coping and face. Rocks stand in the shallows
+// here and there (a sparse noise). Deterministic: a pure function of the 3x3 classes and the tile's place (ground.exact).
+const T_BEACH = 12, T_SHALLOWS = 13, T_COAST_SEA = 14, T_FRONT = 15;
+const COAST_CLASSES = new Set([T_BEACH, T_SHALLOWS, T_COAST_SEA, T_FRONT]);
+const LEVEL = c => (c === T_DEEP || c < 0 ? 0 : c === T_SEA || c === T_COAST_SEA ? 1 : c === T_SHALLOWS ? 2 : c === T_BEACH || c === T_FRONT || c === T_SHORE ? 3 : 4);
+const nb9 = nb => [nb.tnw, nb.tn, nb.tne, nb.tw, nb.terrain, nb.te, nb.tsw, nb.ts, nb.tse];
+/** True when the tile is painted as coast: no ground code, and a coast class in its 3x3; not when all of the 3x3 is sea
+ *  (level 1: no band edge can reach it), which waterPixels paints as any open sea tile, shared by neighbourhood. */
+const isCoast = (code, nb) => {
+  if (code !== 0 || nb?.tnw === undefined) return false;
+  const t9 = nb9(nb);
+  return t9.some(c => COAST_CLASSES.has(c)) && !t9.every(c => c === T_SEA || c === T_COAST_SEA);
+};
+/** A coast tile whose art reads its place: one with land in its 3x3. The noise that bends the coast fades out below
+ *  level 2 (NOISE_FROM), so the edges of the water bands are smooth curves with no noise, and a tile with only water in
+ *  its 3x3 is a function of its classes, shared like any tile. */
+const isExact = (code, nb) => isCoast(code, nb) && nb9(nb).some(c => LEVEL(c) >= 3);
+const NOISE_FROM = 2, NOISE_RAMP = 0.4;
+// integer lattice value noise (0..1), smooth, of world pixel coordinates
+const latc = (x, y, s) => { let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1) ^ Math.imul(s, 0x9e3779b1); h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+/** A value noise of seed s: (x, y) -> 0..1, smooth. It keeps its last lattice cell, as a tile's pixels walk a few cells. */
+const vnoiseOf = s => {
+  let cx = NaN, cy = NaN, a = 0, b = 0, c = 0, d = 0;
+  return (x, y) => {
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    if (x0 !== cx || y0 !== cy) { cx = x0; cy = y0; a = latc(x0, y0, s); b = latc(x0 + 1, y0, s); c = latc(x0, y0 + 1, s); d = latc(x0 + 1, y0 + 1, s); }
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  };
+};
+const pick = (list, k) => list[Math.max(0, Math.min(list.length - 1, Math.floor(k * list.length)))];
+// the corners of a 3x3 (row-major, nw first) in eachPixel's (a, b) frame: north (0, 0), east (1, 0), west (0, 1), south (1, 1)
+const corners = v => [(v[0] + v[1] + v[3] + v[4]) / 4, (v[1] + v[2] + v[4] + v[5]) / 4, (v[3] + v[4] + v[6] + v[7]) / 4, (v[4] + v[5] + v[7] + v[8]) / 4];
+const bil = (c, a, b) => c[0] * (1 - a) * (1 - b) + c[1] * a * (1 - b) + c[2] * (1 - a) * b + c[3] * a * b;
+
+function coastPixels(nb, T, exact = true) {
+  const C = T.COAST, t9 = nb9(nb), cl = corners(t9.map(LEVEL)), cf = corners(t9.map(c => (c === T_FRONT ? 1 : 0)));
+  // the land under the land band: the tile's own countryside, or that of a land neighbour
+  const landClass = COUNTRY.has(nb.terrain) ? nb.terrain : t9.find(c => COUNTRY.has(c)) ?? T_GRASS;
+  const landNb = { ...nb, terrain: landClass };
+  for (const k of ['tn', 'te', 'ts', 'tw']) if (!COUNTRY.has(landNb[k])) landNb[k] = landClass;
+  let land = null;
+  const out = new Uint8ClampedArray(TW * TH * 4);
+  const rock = C.kind === 'rock', ox = (nb.tx - nb.ty) * 16 - 16, oy = (nb.tx + nb.ty) * 8;
+  const glint = mix3(T.SEA_MID, T.SEA_RIM, 0.6);
+  const n1 = vnoiseOf(1), n2 = vnoiseOf(2), n3 = vnoiseOf(3), n6 = vnoiseOf(6), n9 = vnoiseOf(9), n8 = vnoiseOf(8), n8b = vnoiseOf(8);
+  eachPixel((x, y, a, b) => {
+    // world pixel; noise in tile-space proportions (a screen pixel across is half a pixel down)
+    const X = ox + x, Y = oy + y;
+    const L0 = bil(cl, a, b), amp = Math.min(1, Math.max(0, (L0 - NOISE_FROM) / NOISE_RAMP));
+    const L = exact && amp > 0 ? L0 + amp * ((n1(X / 18, Y / 9) - 0.5) * 0.55 + (n2(X / 6, Y / 3) - 0.5) * 0.22) : L0;
+    const front = bil(cf, a, b) > 0.45, d = bayer(x, y);
+    let col;
+    if (L >= 3.5 + (d - 0.5) * 0.16) {
+      land ??= countryPixels(landNb, T);
+      const i = (y * TW + x) * 4;
+      col = [land[i], land[i + 1], land[i + 2]];
+    } else if (L >= 2.5) {
+      const k = L - 2.5;   // 0 at the waterline .. 1 at the land
+      if (rock && front) {   // the quay top: slabs in courses, the coping at the edge
+        col = k < 0.1 ? C.wall.coping : pick(C.wall.top, latc(Math.floor((X + 2 * Y) / 8), Math.floor((2 * Y - X) / 8), 5));
+      } else if (rock) {     // riprap: blocky stones on the tile grid's axes, dark joints, wet near the water
+        const r = latc(Math.floor((X + 2 * Y) / 6), Math.floor((2 * Y - X) / 6), 7);
+        const joint = ((X + 2 * Y) % 6 + 6) % 6 === 0 || ((2 * Y - X) % 6 + 6) % 6 === 0;
+        col = k < 0.22 ? pick(C.wet, r) : joint ? C.rock[1] : pick(C.edge, r);
+      } else {               // sand: wet at the waterline, then dry in soft drifts of three tones, a pebble now and then
+        const g = n3(X / 5, Y / 2.5);
+        col = k < 0.12 + (d - 0.5) * 0.08 ? C.wet[1] : k < 0.3 + (d - 0.5) * 0.12 ? C.wet[0] : g < 0.3 ? C.edge[2] : g > 0.72 ? C.edge[0] : C.edge[1];
+        if (k > 0.3 && latc(X, Y, 4) < 0.02) col = C.rock[2];
+      }
+    } else {
+      col = L0 < 0.5 + (d - 0.5) * 0.3 ? T.SEA_DEEP : ((x * 7 + y * 13) & 31) === 0 ? glint : T.SEA_MID;
+      if (L >= 1.3) {
+        const k = Math.min(1, (L - 1.3) / 1.2);   // 0 out to sea .. 1 at the waterline
+        if (k > 0.17 || d < k / 0.17 * 0.5) col = k > 0.75 ? C.shallow[0] : k > 0.45 ? (d < (k - 0.45) / 0.3 ? C.shallow[0] : C.shallow[1]) : (d < (k - 0.17) / 0.28 ? C.shallow[1] : C.shallow[2]);
+        // the face of the quay (a 'rock' harbour front) drops into the water; elsewhere the foam line
+        if (rock && front && L >= 2.2) col = L >= 2.38 ? C.wall.face[0] : C.wall.face[1];
+        else if (L >= 2.32 + (n6(X / 4, Y / 2) - 0.5) * 0.1) col = d < 0.75 ? C.foam[0] : C.foam[1];
+        else if (exact && L >= 1.6 && !front && n9(X / 80, Y / 40) > 0.6) {
+          // rocks: blobs of a small noise where a sparse one allows, lit on top, a ring of foam
+          const m = n8(X / 6, Y / 3);
+          if (m > 0.72) col = n8b(X / 6, (Y - 2) / 3) <= 0.72 ? C.rock[2] : m > 0.8 ? C.rock[0] : C.rock[1];
+          else if (m > 0.67) col = C.foam[1];
+        }
+      }
+    }
+    put(out, x, y, col);
+  });
+  return out;
+}
+
 // Flower bed: a mown-grass base with a few dithered tufts, and 5 to 8 small blossoms (a 2px bloom, pale heart) scattered by a
 // hash of the tile's place. Petal tones follow classic iso.js FLOWERS. Only (tx & 7, ty & 7) matters, so a bed has 64 looks.
 const FLOWERS_CODE = GROUND_CODES.FLOWERS;
@@ -200,6 +299,8 @@ function tablesOf(skin) {
     TURF: byCode(g.turf), DRIFT_SETS: byCode(g.drifts), WILD_PETALS: list(g.wildPetals),
     TALL_TIP: rgbOf(g.tallGrass.tip), TALL_SEED: rgbOf(g.tallGrass.seed), PEBBLE: rgbOf(g.pebble),
     PETALS: list(g.bed.petals), BED: list(g.bed.grass), HEART: rgbOf(g.bed.heart),
+    COAST: { kind: g.coast.kind, edge: list(g.coast.edge), wet: list(g.coast.wet), foam: list(g.coast.foam), shallow: list(g.coast.shallow), rock: list(g.coast.rock),
+      wall: { top: list(g.coast.wall.top), coping: rgbOf(g.coast.wall.coping), face: list(g.coast.wall.face) } },
   };
   TABLES.set(skin, T);
   return T;
@@ -213,6 +314,7 @@ const tagOf = skin => (skin === SKIN ? '' : SKIN_TAG.get(skin) ?? (SKIN_TAG.set(
 export function tilePixels(code, nb, style) {
   const T = tablesOf(skinOr(nb?.skin));
   if (code === VENUE_GROUND) return { w: TW, h: TH, data: quayPixels(nb || {}, T) };
+  if (isCoast(code, nb)) return { w: TW, h: TH, data: coastPixels(nb, T, isExact(code, nb)) };
   if (code === FLOWERS_CODE) return { w: TW, h: TH, data: flowerPixels(nb || {}, T) };
   if (code === 0 && isWater(nb?.terrain) && nb.tn !== undefined) return { w: TW, h: TH, data: waterPixels(nb, T) };
   if (code === 0 && COUNTRY.has(nb?.terrain) && nb.tn !== undefined) return { w: TW, h: TH, data: countryPixels(nb, T) };
@@ -259,26 +361,31 @@ const makeCanvas = (w, h) => {
   return null;
 };
 const memo = new Map(), MEMO_MAX = 2048;
+const bitmapOf = px => {
+  if (!px) return null;
+  const c = makeCanvas(px.w, px.h), x = c?.getContext?.('2d', { willReadFrequently: true });
+  if (!x) return null;
+  const id = x.createImageData(px.w, px.h); id.data.set(px.data); x.putImageData(id, 0, 0);
+  return c;
+};
 
 /** mod.ground.renderTile: a 32x16 bitmap, or null (no canvas, nothing to paint). Memoised by what the pixels depend on. */
 export function renderTile(code, nb, style) {
   const s = nb?.style && typeof nb.style === 'object' ? nb.style : style && typeof style === 'object' ? style : null;
+  if (isExact(code, nb)) return bitmapOf(tilePixels(code, nb, style));   // one of a kind per place: not memoised here
   const bed = code === FLOWERS_CODE;
   const country = code === 0 && COUNTRY.has(nb?.terrain) && nb.tn !== undefined;
-  const plain = bed || country || code === VENUE_GROUND || (code === 0 && isWater(nb?.terrain) && nb.tn !== undefined);
+  const deepEdge = isCoast(code, nb);
+  const plain = deepEdge || bed || country || code === VENUE_GROUND || (code === 0 && isWater(nb?.terrain) && nb.tn !== undefined);
   if (!s?.paving && !plain) return null;
-  const k = tagOf(skinOr(nb?.skin)) + (bed ? `f|${(nb?.tx ?? 0) & 7},${(nb?.ty ?? 0) & 7}` : country ? `c|${nb.terrain}|${nb.tn},${nb.te},${nb.ts},${nb.tw}|${nb.tx & 7},${nb.ty & 7}` : plain ? `p${code}|${nb.terrain}|${nb.tn},${nb.te},${nb.ts},${nb.tw}|${nb.n},${nb.e},${nb.s},${nb.w}` : `${code}|${nb?.n},${nb?.e},${nb?.s},${nb?.w}|${nb?.tx ?? ''},${nb?.ty ?? ''}|${s.paving.kind},${s.paving.base},${s.paving.joint}|${s.street?.paving},${s.street?.pattern},${s.street?.kerb}`);
+  const k = tagOf(skinOr(nb?.skin)) + (deepEdge ? `o|${nb9(nb).map(LEVEL).join('')}` : bed ? `f|${(nb?.tx ?? 0) & 7},${(nb?.ty ?? 0) & 7}` : country ? `c|${nb.terrain}|${nb.tn},${nb.te},${nb.ts},${nb.tw}|${nb.tx & 7},${nb.ty & 7}` : plain ? `p${code}|${nb.terrain}|${nb.tn},${nb.te},${nb.ts},${nb.tw}|${nb.n},${nb.e},${nb.s},${nb.w}` : `${code}|${nb?.n},${nb?.e},${nb?.s},${nb?.w}|${nb?.tx ?? ''},${nb?.ty ?? ''}|${s.paving.kind},${s.paving.base},${s.paving.joint}|${s.street?.paving},${s.street?.pattern},${s.street?.kerb}`);
   if (memo.has(k)) { const v = memo.get(k); memo.delete(k); memo.set(k, v); return v; }
-  const px = tilePixels(code, nb, style);
-  let bmp = null;
-  if (px) {
-    const c = makeCanvas(px.w, px.h), x = c?.getContext?.('2d', { willReadFrequently: true });
-    if (x) { const id = x.createImageData(px.w, px.h); id.data.set(px.data); x.putImageData(id, 0, 0); bmp = c; }
-  }
+  const bmp = bitmapOf(tilePixels(code, nb, style));
   memo.set(k, bmp); if (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value);
   return bmp;
 }
 
 /** `reads`: the style fields renderTile draws; the engine keys its tile memo and chunk hash on only these. */
-export const ground = { renderTile, reads: ['paving', 'street'] };
+/** `exact`: the tiles whose art reads their exact place (the coast runs on across tiles); the engine memoises those per tile. */
+export const ground = { renderTile, reads: ['paving', 'street'], exact: isExact };
 export default ground;

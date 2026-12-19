@@ -85,6 +85,7 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
   // Per-settlement art: each tile inside a settlement's block is painted with that settlement's style (nb.style). `reads`
   // (mod.ground.reads, default the whole style) names the style fields the tile art draws: only those key the memo and the chunk hash.
   const tileReads = Array.isArray(mod?.ground?.reads) ? mod.ground.reads : null;
+  const exact = typeof mod?.ground?.exact === 'function' ? mod.ground.exact : null;
   // A skin per project: a settlement whose project names another world (v.skinWorld) paints its tiles with that skin
   const blocks = [];
   for (const v of world.villages || []) if (v?.block && v.style && typeof v.style === 'object') {
@@ -216,13 +217,16 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
     const nb = { n: groundAt(tx, ty - 1), e: groundAt(tx + 1, ty), s: groundAt(tx, ty + 1), w: groundAt(tx - 1, ty),
       ne: groundAt(tx + 1, ty - 1), se: groundAt(tx + 1, ty + 1), sw: groundAt(tx - 1, ty + 1), nw: groundAt(tx - 1, ty - 1),
       terrain: grid.terrain[i], road: grid.road ? grid.road[i] : 0,
-      tn: terrainAt(tx, ty - 1), te: terrainAt(tx + 1, ty), ts: terrainAt(tx, ty + 1), tw: terrainAt(tx - 1, ty) };
+      tn: terrainAt(tx, ty - 1), te: terrainAt(tx + 1, ty), ts: terrainAt(tx, ty + 1), tw: terrainAt(tx - 1, ty),
+      tne: terrainAt(tx + 1, ty - 1), tse: terrainAt(tx + 1, ty + 1), tsw: terrainAt(tx - 1, ty + 1), tnw: terrainAt(tx - 1, ty - 1) };
     const bk = blockAt(tx, ty), ar = bk?.skin ? null : areaAt(tx, ty, i);
     nb.tx = tx; nb.ty = ty;
     if (bk) nb.style = bk.style;
     if (bk?.skin || ar || pageSkin) nb.skin = bk?.skin ?? ar?.skin ?? pageSkin;   // the tile's skin: its settlement's, else the world's
-    // a styled tile may vary by position (nb.tx/ty), so it is memoised per tile; plain tiles share by neighbourhood
-    const mk = `${code}|${nb.n},${nb.e},${nb.s},${nb.w},${nb.ne},${nb.se},${nb.sw},${nb.nw}|${nb.terrain}|${nb.tn},${nb.te},${nb.ts},${nb.tw}|${nb.road}|${tx & 7},${ty & 7}${bk ? `|${bk.key || bk.x + ',' + bk.y}|${tx},${ty}` : ''}${ar ? `|${ar.key}` : ''}`;
+    // a styled tile may vary by position (nb.tx/ty), so it is memoised per tile; plain tiles share by neighbourhood, unless
+    // the mod says the art of this one reads its exact place (mod.ground.exact(code, nb): art that runs on across tiles)
+    const at = bk || exact?.(code, nb) ? `|${tx},${ty}` : '';
+    const mk = `${code}|${nb.n},${nb.e},${nb.s},${nb.w},${nb.ne},${nb.se},${nb.sw},${nb.nw}|${nb.terrain}|${nb.tn},${nb.te},${nb.ts},${nb.tw}|${nb.tne},${nb.tse},${nb.tsw},${nb.tnw}|${nb.road}|${tx & 7},${ty & 7}${bk ? `|${bk.key || bk.x + ',' + bk.y}` : ''}${at}${ar ? `|${ar.key}` : ''}`;
     if (memo.has(mk)) return memo.get(mk);
     const bmp = render(code, nb, style) || null;
     memo.set(mk, bmp);

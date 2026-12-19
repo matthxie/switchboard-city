@@ -52,5 +52,13 @@ export const CLASSES = [
   { code: 9, name: 'drift-gold', wild: true, grows: true, color: SKIN.classes['drift-gold'] },
   { code: 10, name: 'drift-rose', wild: true, grows: true, color: SKIN.classes['drift-rose'] },
   { code: 11, name: 'drift-violet', wild: true, grows: true, color: SKIN.classes['drift-violet'] },
+  // The coast of the separate layout only (layout/islands.js; the shared layout never writes them): a beach of varying
+  // width (land, like shore), the shallows and the sea round it in bands that follow the coast (water; the open water
+  // past them stays deep-sea), and the harbour front by the jetty (land). ground.js paints them and their neighbours as
+  // one smooth coast; see coastPixels there.
+  { code: 12, name: 'beach', wild: true, color: SKIN.classes['beach'] },
+  { code: 13, name: 'shallows', water: true, color: SKIN.classes['shallows'] },
+  { code: 14, name: 'coastal-sea', water: true, color: SKIN.classes['coastal-sea'] },
+  { code: 15, name: 'harbour-front', wild: true, color: SKIN.classes['harbour-front'] },
 ];
 TERRAIN_TABLE.classes = CLASSES;

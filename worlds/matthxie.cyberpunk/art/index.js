@@ -60,8 +60,9 @@ function tallOf(world) {
 }
 const lineOf = (world, village, land) => monorailOf(world, village, land, { tall: (x, y) => tallOf(world).has(key(x, y)) });
 
-/** Look-only extra objects: the harbour terminal (terminal.js), a seawall on the rest of the coast, the elevated monorail
- *  with its stations and the freight spur into the terminal (monorail.js), and street lamps and neon (port.js). */
+/** Look-only extra objects: the harbour terminal (terminal.js), a seawall on the rest of the coast (on an island: its
+ *  harbour front only), the elevated monorail with its stations and the freight spur into the terminal (monorail.js),
+ *  and street lamps and neon (port.js). */
 export function decor(world, village, land) {
   const out = [], a = village?.area ?? village?.block;
   if (!a) return out;
@@ -71,6 +72,8 @@ export function decor(world, village, land) {
   const wet = (x, y) => land.water(x, y) && !port.built?.has(key(x, y));   // the quay built out over the water is land here
   for (let y = a.y; y < a.y + a.h; y++) for (let x = a.x; x < a.x + a.w; x++) {
     if (wet(x, y) || port.quay.has(key(x, y)) || port.built?.has(key(x, y))) continue;
+    // on an island the seawall stands only on the harbour front by the jetty; the rest of its coast is painted riprap
+    if (village.area && land.classAt(x, y) !== 'harbour-front') continue;
     const m = (wet(x, y - 1) ? N : 0) | (wet(x + 1, y) ? E : 0) | (wet(x, y + 1) ? S : 0) | (wet(x - 1, y) ? W : 0);
     if (m) out.push({ model: 'seawall', tx: x, ty: y, v: m | (((x * 7 + y * 13) & 1) << 5), z: 2, floor: true });
   }

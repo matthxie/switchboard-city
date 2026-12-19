@@ -8,7 +8,7 @@
 //     gap + spread tiles of open ground from its nearest neighbour. The same on every host (integer maths only).
 //   - A name's home is one of the first HOME slots, from a hash of the name; it then tries the other slots by their
 //     distance from its home (slotOrder).
-//   - The names are `places` (every project the input names: in the app, every island file, with or without a session
+//   - The names are `places` (every project the input names: in the app, every place file, with or without a session
 //     today), then any name on show that is not a place. Each group takes its slots in name order, so a place keeps
 //     its slot whoever comes and goes. A name with no place can lose its slot to an earlier one.
 //   - Nothing about the placement is kept: a saved `apart` record (from 0.1.7 and before) is dropped.
@@ -289,7 +289,7 @@ function placePlots(villages, plans, persisted, mod, A, { now, accents, places =
   const B = persisted.blocks, { pts, colour } = plotSlots(A), taken = new Set(), at = new Map(), slotOf = new Map();
   // every name the input knows (`places`, on show or not) first, then the ones on show that it does not know, each group
   // in name order: of two that want one slot, the first keeps it and the other tries its next one. So a known name keeps
-  // its slot whoever comes and goes; only an unknown one (no island of its own yet) can lose its slot to another.
+  // its slot whoever comes and goes; only an unknown one (no place of its own yet) can lose its slot to another.
   const known = [...new Set(Array.isArray(places) ? places : [])].sort();
   const names = [...known, ...villages.map(v => v.name).filter(n => !known.includes(n)).sort()];
   for (const name of names) {
