@@ -38,7 +38,7 @@ export function scenes(root = ROOT) {
   if (fs.existsSync(roster)) list.push({ name: 'switchboard-roster', file: roster, adapter: 'switchboard' });
   for (const n of ['1', '3', '8', '20', 'join', 'ships', 'skins']) {
     const file = path.join(root, `adapters/switchboard/fixtures/islands/islands-${n}.json`);
-    if (fs.existsSync(file)) list.push({ name: `switchboard-islands-${n}`, file, adapter: 'switchboard', opts: { islands: true } });
+    if (fs.existsSync(file)) list.push({ name: `switchboard-islands-${n}`, file, adapter: 'switchboard', opts: { islands: true }, focus: 'island' });
   }
   return list;
 }
