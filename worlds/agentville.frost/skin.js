@@ -5,7 +5,7 @@ export const SKIN = {
   tint: { toward: '#dbe7f0', amount: 0.45 },
   sea: '#27587a',
   terrain: { grass: '#c9d6d9', lawn: '#cfdcde', garden: '#bfcdcf', yard: '#b9b4ad', plaza: '#d9dde0', street: '#9ea6ad' },
-  classes: { grass: '#c9d6d9', shore: '#e4e1d8' },
+  classes: { grass: '#c9d6d9', shore: '#e4e1d8', beach: '#e4e1d8', 'harbour-front': '#e4e1d8' },
   light: { veil: '#10203a', glow: '#ffd59a' },
 };
 export default SKIN;

@@ -179,7 +179,13 @@ export function toSnapshot(input, opts = {}) {
     return a;
   });
   const source = { agents, projects, dock: dockOf(input, warn) };
-  if (opts.islands === true) source.layout = 'apart';
+  if (opts.islands === true) {
+    source.layout = 'apart';
+    // contract 1.4: every island file is a place, with or without a session today; the engine keeps a slot for each, so
+    // an island does not move when someone else's sessions come or go (engine world/apart.js placePlots)
+    const places = Object.keys(input.islands || {}).filter(Boolean).sort();
+    if (places.length) source.places = places;
+  }
   const now = opts.now ?? input.now;   // without either, the contract falls back to the host clock
   if (now !== undefined) source.now = now;
   return toSnapshotView(source, { now });

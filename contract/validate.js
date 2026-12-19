@@ -79,6 +79,8 @@ export function validateSnapshot(src) {
   for (const k of ['hideQuiet', 'reduceMotion', 'demo']) optType(errs, k, src[k], 'boolean', '');
   if (src.layout !== undefined && src.layout !== null && !LAYOUTS.includes(src.layout))
     errs.push(`layout: expected 'apart' or 'shared', got ${JSON.stringify(src.layout)?.slice(0, 40)}. Send 'apart' to give every project its own area; leave it out for the shared layout.`);
+  if (src.places !== undefined && src.places !== null && (!Array.isArray(src.places) || src.places.some(n => typeof n !== 'string' || !n)))
+    errs.push(`places: expected an array of project names (strings), got ${JSON.stringify(src.places)?.slice(0, 40)}. Leave it out when no project has a place of its own.`);
   if (src.counts !== undefined && src.counts !== null && !isObj(src.counts)) errs.push(`counts: expected { [bucket]: number }, got ${typeof src.counts}.`);
   return { ok: !errs.length, errors: errs };
 }

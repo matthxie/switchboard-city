@@ -2,6 +2,33 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.9
+
+The `switchboard-islands` goldens change on purpose (organic coasts, permanent slots, the monorail's stop timetable);
+the others are unchanged.
+
+- Permanent island slots (contract 1.4, `SNAPSHOT_MINOR` 4, compat test `compat/places.test.mjs`). The archipelago
+  has a fixed set of 320 blue-noise slots, the same on every Mac (`plotSlots` in `apart.js`, integer maths only). A
+  handle's home is one of the 8 slots nearest the middle, hashed from its name; it takes the first free slot in
+  distance order from there (`slotOrder`). The snapshot may carry `places` (layout `apart` only): the names that own
+  a slot for good. They are placed first, in name order, so a join or a leave never moves a known place. Names on
+  show that are not places take the free slots after them, in name order. The Switchboard adapter sends the handles
+  with an island file as `places`. The fit frames only the occupied slots.
+- Organic coasts (agentville.fantasy `layout/islands.js`): a domain-warped noise outline round the core, seeded by the
+  name and plot, with bays, headlands, coves, islets and rocks; beaches of varying width, then bands of shallows and
+  coastal sea (terrain codes 12-15). The town, the port and the jetty keep a clear zone, and the harbour front is a
+  straight quay edge. Tile corners are smoothed by corner heights (`ground.js`; `render/ground.js` passes the
+  diagonal neighbours and a `mod.ground.exact` hook). Cyberpunk coasts are riprap, with a seawall at the harbour
+  front only. The coast is baked once with the static ground: 20 islands bake in about 2.2 s (was 1.2 s).
+- Smoother monorail. Movers run on their own clock between ambient frames (`createVillage({ moverFps })`,
+  `setMoverFps`): a movers-only frame redraws just the rects the cars leave and reach (`renderer.moverDirty`), and
+  only while a car is in view. A loop train with `stops` brakes into each station over 2 tiles at a half-cosine rate,
+  dwells, and pulls away (`runDist` in `art-kit.js`); cars keep their arc-length gap, take 32 headings, and land on
+  whole device px. The Mac app's View > Motion menu sets the rate: Smooth 60, Balanced 30 (default), Battery Saver 0
+  (ambient frames only). The rate is 0 when the window is not key or the app is behind another; a hidden or occluded
+  window draws nothing, as before. `scity do motion smooth|balanced|battery|<0-60>`; `scity state` shows `motion`
+  and `moverFps`.
+
 ## 0.1.8
 
 The fantasy and Agentville goldens are unchanged; the `switchboard-islands` goldens change on purpose (fixed plots,

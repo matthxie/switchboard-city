@@ -49,13 +49,16 @@ final class Village: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private var active = true
     private var fps: Int
     private let loadedFps: Int   // the rate in the page URL
+    private var moverFps: Int
+    private let loadedMoverFps: Int
 
     let memoryStore: Bool
 
     /// saved: the village store (key -> JSON) from the app's preferences; nil keeps the store in memory (fixtures).
-    init(fps: Int, scale: Int, saved: [String: String]?) {
+    init(fps: Int, moverFps: Int, scale: Int, saved: [String: String]?) {
         memoryStore = saved == nil
         self.fps = fps; loadedFps = fps
+        self.moverFps = moverFps; loadedMoverFps = moverFps
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .nonPersistent()
         cfg.suppressesIncrementalRendering = true
@@ -78,7 +81,7 @@ final class Village: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         view.navigationDelegate = self
         view.setValue(false, forKey: "drawsBackground")
         view.allowsMagnification = false
-        view.load(URLRequest(url: URL(string: "\(BundleSchemeHandler.scheme)://app/index.html?fps=\(fps)\(saved == nil ? "&store=memory" : "")")!))
+        view.load(URLRequest(url: URL(string: "\(BundleSchemeHandler.scheme)://app/index.html?fps=\(fps)&moverFps=\(moverFps)\(saved == nil ? "&store=memory" : "")")!))
     }
 
     func teardown() {
@@ -94,6 +97,7 @@ final class Village: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             // what changed while the page loaded
             if !active { view.evaluateJavaScript("sb.setActive(false)") }
             if fps != loadedFps { view.evaluateJavaScript("sb.setFps(\(fps))") }
+            if moverFps != loadedMoverFps { view.evaluateJavaScript("sb.setMoverFps(\(moverFps))") }
             delegate?.villageReady()
         }
         if body.keys.contains("select") { delegate?.villageSelected(body["select"] as? String) }
@@ -171,6 +175,13 @@ final class Village: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         guard n != fps else { return }
         fps = n
         if ready { view.evaluateJavaScript("sb.setFps(\(n))") }
+    }
+
+    /// The movers' own frame rate (the Motion setting while the window is key; 0 behind another app).
+    func setMoverFps(_ n: Int) {
+        guard n != moverFps else { return }
+        moverFps = n
+        if ready { view.evaluateJavaScript("sb.setMoverFps(\(n))") }
     }
 
     private func call(_ fn: String, _ arg: Any) {

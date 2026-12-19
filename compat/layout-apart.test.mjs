@@ -8,7 +8,7 @@ import { toWorldInput, resolveMod } from '../engine/index.js';
 import { FIXTURES, buildFixture, readFixture, layoutOf, lookOf, digest } from '../tools/test-support/skin-sig.mjs';
 
 test('contract 1.3: layout is optional; a 1.2 snapshot has no layout in its view or its WorldInput', () => {
-  assert.equal(SNAPSHOT_MINOR, 3);
+  assert.ok(SNAPSHOT_MINOR >= 3);
   for (const name of FIXTURES) {
     const fx = readFixture(name);
     assert.equal('layout' in fx, false, `${name}: the frozen fixtures predate layout`);

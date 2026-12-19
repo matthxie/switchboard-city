@@ -502,7 +502,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
       // a hull longer than a tile: one piece per 16-px strip, each at the depth of its own stretch of keel (slice.js
       // sliceHull), so the pier planks, the people on them and the next hull sort against each part of it
       if (a.body && !e.placeholder) {
-        const x0 = Math.round(p.sx - it.pivot.x), parts = SLICE.sliceBody(a, x0, x0 + w);
+        const x0 = isCar(a) ? snap(p.sx - it.pivot.x) : Math.round(p.sx - it.pivot.x), parts = SLICE.sliceBody(a, Math.floor(x0), Math.ceil(x0 + w));
         if (parts.length > 1) { parts.forEach((q, i) => items.push({ ...it, key: q.key, clip: [q.L, q.R], lead: i === 0 })); continue; }
         if (parts.length) it.key = parts[0].key;
       } else if (e.len > 1 && D.sliceHull && !e.placeholder) {
@@ -519,15 +519,21 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
 
   // ---- actors over a kept static layer (see draw: the kept / keep ways)
   /** Where an actor item's sprite lands (1x world px), with its stalled bob, a gull's lift and a hull's bob. */
+  // A world mover's car (not a berth's art) lands on whole device px, not whole world px: zoomed in, a world px is several
+  // device px, and a car stepping by world px stutters. The same rule every frame, so it never shimmers back and forth.
+  let devS = 1;   // device px per world px of the frame being drawn (worldToDevice scale), at least 1
+  const isCar = a => a.kind === 'mover' && !a.berthArt;
+  const snap = v => Math.round(v * devS) / devS;
   function actorAt(it, t) {
     const a = it.actor, p = it.p;
+    if (isCar(a)) return { x: snap(p.sx - it.pivot.x), y: snap(p.sy - it.pivot.y), lift: 0 };
     // parity: vil.stalled-bob
     const o = D.actorOffset && a.kind === 'agent' ? D.actorOffset(a, t) : null;
     const lift = a.kind === 'gull' ? Math.round(+a.alt || 0) : 0, bob = a.kind === 'token' || a.kind === 'tug' || a.kind === 'rowboat' ? Math.round(+a.bob || 0) : 0;
     return { x: Math.round(p.sx - it.pivot.x + (o?.dx || 0)), y: Math.round(p.sy - it.pivot.y + (o?.dy || 0) - lift + bob), lift };
   }
   function drawActor(it, frame, drawn, drawnItems) {
-    const a = it.actor, p = it.p, at = it.at ?? actorAt(it, frame.t ?? 0);
+    const a = it.actor, p = it.p, at = it.at ??= actorAt(it, frame.t ?? 0);
     const al = hasFlag(a, 'GHOST') ? 0.5 : Number.isFinite(a.alpha) && a.alpha < 1 ? Math.max(0, a.alpha) : undefined;
     if (at.lift) g.rect(Math.round(p.sx) - 2, Math.round(p.sy), 5, 2, 'rgba(16,10,24,0.18)');   // a gull's shadow on the water
     const sl = it.slot;
@@ -536,7 +542,8 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     else if (it.clip) {
       // one strip of a sliced hull; the rest of the actor's bookkeeping is its lead strip's
       const [L, R] = it.clip;
-      g.image(it.img, L - at.x, 0, R - L, it.h, L, at.y, R - L, it.h, al);
+      if (Number.isInteger(at.x)) g.image(it.img, L - at.x, 0, R - L, it.h, L, at.y, R - L, it.h, al);
+      else { g.clipRects([[L, at.y, R, at.y + it.h]]); g.image(it.img, 0, 0, it.w, it.h, at.x, at.y, it.w, it.h, al); g.unclip(); }   // a car between world px
       if (!it.lead) return;
     } else g.image(it.img, 0, 0, it.w, it.h, at.x, at.y, it.w, it.h, al);
     if (debug && it.ph) { draws.placeholder++; draws.actorPlaceholder++; }
@@ -579,19 +586,71 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
    */
   function redrawActors(items, frame, drawn, drawnItems) {
     if (!items.length) return;
-    const t = frame.t ?? 0, rects = [];
+    // a movers-only frame draws only the actors that reach its rects (the host clips the rest away); every actor still
+    // counts as drawn, in the full frame's order, for the light pools and the x-ray
+    const t = frame.t ?? 0, rects = [], only = frame.partial ? dirty : null, near = only ? [] : items;
+    const meets = b => only.some(r => b[0] < r[2] && b[1] < r[3] && b[2] > r[0] && b[3] > r[1]);
     for (const it of items) {
-      if (it.paint) { rects.push(it.box); continue; }
-      it.at = actorAt(it, t); rects.push(actorBox(it));
+      if (it.paint) { if (!only || meets(it.box)) { rects.push(it.box); if (only) near.push(it); } continue; }
+      it.at = actorAt(it, t);
+      const b = actorBox(it);
+      if (only && !meets(b)) continue;
+      rects.push(b); if (only) near.push(it);
     }
-    g.clipRects(rects);
-    g.drawLayer('ground');
-    for (const it of D.mergeSorted([slicesIn(rects), items])) {
-      if (it.actor) drawActor(it, frame, drawn, drawnItems);
-      else if (it.paint) paintItem(it);
-      else g.image(it.img, it.sx, it.sy, it.sw, it.sh, it.dx, it.dy, it.sw, it.sh);
+    if (rects.length) {
+      g.clipRects(rects);
+      g.drawLayer('ground', undefined, only ? rects : undefined);
+      for (const it of D.mergeSorted([slicesIn(rects), near])) {
+        if (it.actor) drawActor(it, frame, drawn, drawnItems);
+        else if (it.paint) paintItem(it);
+        else g.image(it.img, it.sx, it.sy, it.sw, it.sh, it.dx, it.dy, it.sw, it.sh);
+      }
+      g.unclip();
     }
-    g.unclip();
+    if (only) { drawn.length = 0; drawnItems.length = 0; for (const it of items) if (it.actor && (!it.clip || it.lead)) { drawn.push(it.actor); drawnItems.push(it); } }
+  }
+
+  // ---- movers on their own clock: a frame that redraws only the rects the cars left and reach (moverDirty, then draw
+  // with frame.partial inside the host's clip of them). Everything else in those rects is drawn at the same frame.t as
+  // the last full frame, so it comes out as the same pixels.
+  let lastCars = null, carsAt = null;   // id -> [x0, y0, x1, y1, img] (1x world px) of the cars last drawn; the view they were drawn in
+  let lastPools = null;                 // the last full frame's light pools
+  let dirty = null;                     // moverDirty's rects (1x world px): a movers-only frame draws the glow of the cars in them only
+  /** The rect (plus 2 px for a glow cut at whole world px) and frame of each car in items, by actor id (strips merged). */
+  function carBoxes(items, t) {
+    const out = new Map();
+    for (const it of items) {
+      if (!it.actor || !isCar(it.actor)) continue;
+      it.at ??= actorAt(it, t);
+      const r = actorBox(it), o = out.get(it.actor.id);
+      if (!o) out.set(it.actor.id, [r[0] - 2, r[1] - 2, r[2] + 2, r[3] + 2, it.img]);
+      else { o[0] = Math.min(o[0], r[0] - 2); o[1] = Math.min(o[1], r[1] - 2); o[2] = Math.max(o[2], r[2] + 2); o[3] = Math.max(o[3], r[3] + 2); }
+    }
+    return out;
+  }
+  /**
+   * The device px rects [x0, y0, x1, y1] a movers-only frame must redraw to move the cars to frame.moverT: each car's
+   * last rect joined with its new one. [] when no car changed; null when only a full frame will do (the view moved,
+   * the last frame kept no static layer, Map zoom, a gesture, no movers).
+   */
+  function moverDirty(frame) {
+    if (!world || !artKit?.hasMovers || !lastCars || carsAt == null || frame.gesture || !layerKey) return null;
+    const { cam, view } = frame, z = cam.z;
+    if (z <= MAP_ZOOM || frame.mode === 'map') return null;
+    const camKey = `${worldSeq}|${cam.x}|${cam.y}|${z}|${view.cssW}|${view.cssH}|${view.dpr}`;
+    if (camKey !== carsAt || camKey !== lastCamKey) return null;
+    const dv = worldToDevice(cam, view), c0 = toScreen(cam.x, cam.y), hw = view.cssW / 2 / z, hh = view.cssH / 2 / z;
+    devS = Math.max(1, dv.scale);
+    const f = artKit.withMovers({ t: frame.t, moverT: frame.moverT, actors: [] });
+    const next = carBoxes(actorItems({ ...f, alpha: 1 }, [c0.sx - hw, c0.sy - hh, c0.sx + hw, c0.sy + hh]), frame.t ?? 0), rs = [];
+    for (const [id, b] of next) {
+      const o = lastCars.get(id);
+      if (!o) rs.push(b);
+      else if (o[4] !== b[4] || o[0] !== b[0] || o[1] !== b[1] || o[2] !== b[2] || o[3] !== b[3]) rs.push([Math.min(o[0], b[0]), Math.min(o[1], b[1]), Math.max(o[2], b[2]), Math.max(o[3], b[3])]);
+    }
+    for (const [id, o] of lastCars) if (!next.has(id)) rs.push(o);
+    dirty = rs;
+    return rs.map(r => [Math.floor(r[0] * dv.scale + dv.tx), Math.floor(r[1] * dv.scale + dv.ty), Math.ceil(r[2] * dv.scale + dv.tx), Math.ceil(r[3] * dv.scale + dv.ty)]);
   }
 
   /** Visible chunk range: corners of the view mapped back to tiles, plus a 1-chunk ring (tall sprites, big footprints). */
@@ -652,6 +711,9 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     // world px -> CSS px where the canvas draws it (the snapped transform): hit areas, badges and labels move with it
     const dv = worldToDevice(cam, view), dk = dpr || 1, toCss = (x, y) => [(x * dv.scale + dv.tx) / dk, (y * dv.scale + dv.ty) / dk];
     const isMap = z <= MAP_ZOOM || frame.mode === 'map';
+    // a movers-only frame (frame.partial, moverDirty) redraws a kept town view inside the host's clip, else nothing
+    if (frame.partial && (isMap || !layerKey)) return null;
+    devS = Math.max(1, dv.scale);
     g.begin(dpr, cam);
     let ph = now();
     // While the view moves (a drag, a zoom step, and MOVE_MS after), a frame rasters nothing and bakes no ground: what is
@@ -661,7 +723,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     if (lastCamNow !== null && camNow !== lastCamNow) lastMoveT = ph;
     lastCamNow = camNow;
     const moving = ph - lastMoveT < MOVE_MS;
-    if (isMap) return drawMap(frame, { cam, cssW, cssH, dpr, z, rect, gview, toCss, moving });
+    if (isMap) { carsAt = null; return drawMap(frame, { cam, cssW, cssH, dpr, z, rect, gview, toCss, moving }); }
     lastMap = null;
     const lap = k => { const t = now(); phase[k] = +(t - ph).toFixed(2); ph = t; };
     phase.rebuilt = 0;
@@ -725,7 +787,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     lap('stat');
 
     // actors: cull by screen rect, sort once per frame; with the hover outline of a venue (a pier) in among them
-    if (artKit?.hasMovers) frame = artKit.withMovers(frame);   // a world's movers ride with the actors, at frame.t
+    if (artKit?.hasMovers) frame = artKit.withMovers(frame);   // a world's movers ride with the actors, at frame.moverT ?? frame.t
     let items = actorItems(frame, rect);
     if (frame.hoverPanel && hoveredToken(frame.hoverPanel) == null) {
       const ol = outlineItems(venueOutlines(visObjs), '#ffe9a8');
@@ -746,8 +808,11 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     //  - full: the view is moving, a sprite is pending, a building is faded, or the gfx keeps no layers: everything,
     //    actors merged into the slices, as before.
     const canKeep = keepOn && !!(g.saveLayer && g.drawLayer && g.clipRects) && !fade.size;
+    // a movers-only frame draws over the kept static layer or not at all: inside a clip, the keep way would save a layer
+    // of a canvas that is mostly last frame's picture
+    if (frame.partial && !(canKeep && layerKey === statKey)) { g.end(); return null; }
     let way = 'full';
-    if (canKeep && layerKey === statKey && g.drawLayer('static')) way = 'kept';
+    if (canKeep && layerKey === statKey && g.drawLayer('static', undefined, frame.partial ? dirty : undefined)) way = 'kept';
     else if (canKeep && still && !visPending) way = 'keep';
     const drawn = [], drawnItems = [];
     if (way !== 'kept') {
@@ -788,7 +853,9 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     if (debug) draws.frames++;
     if (way === 'full' || way === 'keep') builds[way]++;
     const drawnSlices = stat.list;   // the slices drawn this frame (all of the view's), for the x-ray
-    lastWay = way;
+    if (!frame.partial) lastWay = way;
+    lastCars = carBoxes(items, frame.t ?? 0);
+    carsAt = way === 'full' ? null : camKey;
     lap('world');
 
     // animated building parts (windmill sails, forge glow), then the ambient effects, both over the sprites
@@ -813,15 +880,19 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
         return Array.isArray(ws) && ws.length && e.pivot ? ws.map(w => ({ x: w.x - e.pivot.x, y: w.y - e.pivot.y })) : null;
       };
       // parity: night.veil-light-pools (a mod's extra pools: lanterns, braziers, anything not tied to an object)
-      let pools = lighting.lights(visObjs, drawn, windowsOf);
-      try { const extra = mod?.extraLights?.(world, frame.actors || []); if (Array.isArray(extra) && extra.length) pools = pools.concat(extra); } catch { /* a bad mod hook adds no pools */ }
+      // a movers-only frame has the last full frame's pools: the same objects and actors (cars carry no light)
+      let pools = frame.partial && lastPools ? lastPools : lighting.lights(visObjs, drawn, windowsOf);
+      if (!frame.partial) try { const extra = mod?.extraLights?.(world, frame.actors || []); if (Array.isArray(extra) && extra.length) pools = pools.concat(extra); } catch { /* a bad mod hook adds no pools */ }
+      if (!frame.partial) lastPools = pools;
       lighting.draw(g, cam, gview, pools, frame.t);
     }
-    artKit?.drawEmissive(g, stat.list, rect, frame.night ?? 0, dark, drawnItems);   // a world's emissive art, over the veil
+    artKit?.drawEmissive(g, stat.list, rect, frame.night ?? 0, dark, drawnItems, frame.partial ? dirty : null);   // a world's emissive art, over the veil
     // x-ray: occluded passers-by only, judged and drawn at their drawn (interpolated) sprite rect against the slices
     // actually drawn in front of them
     if (xray) {
-      const occ = drawnItems.filter(it => it.actor.kind !== 'mover' && xray.occluded(it.actor, { item: it, slices: drawnSlices }));
+      // a movers-only frame: only the passers-by in its rects (a silhouette elsewhere is clipped away)
+      const only = frame.partial ? dirty : null, meets = it => { const b = actorBox(it); return only.some(r => b[0] < r[2] && b[1] < r[3] && b[2] > r[0] && b[3] > r[1]); };
+      const occ = drawnItems.filter(it => it.actor.kind !== 'mover' && (!only || (it.at && meets(it))) && xray.occluded(it.actor, { item: it, slices: drawnSlices }));
       if (occ.length) xray.draw(g, cam, occ, drawnSlices, { night: frame.night ?? 0 });
     }
     // the figure's top (doll frames carry `head`, the topmost opaque row; sheet frames do not): marks sit on it
@@ -1319,7 +1390,7 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
    * shows again (as after a world change). The host calls it (village.release) when its view has been hidden a while.
    */
   function release() {
-    g.dropLayers?.(); held = null; lastDrawn = null;
+    g.dropLayers?.(); held = null; lastDrawn = null; lastCars = null; carsAt = null;
     layerKey = null; mapKey = null; stat = null; lastCamKey = null; lastMap = null; pre = null; lastTown = null;
     sliceCache.clear();
     for (const c of chunks.values()) { c.built = false; c.list = []; c.pending = new Map(); }
@@ -1457,6 +1528,6 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     if (!more && v.groundDone) v.done = true;
     return { built, baked, more };
   }
-  return { setWorld, draw, holdFrame, stats, setKeep, setAtlas, release, memory: M, rasterIdle, prefetchIdle, wantsPrefetch, entryOf, noteSeen: ids => actorArt?.noteSeen?.(ids), accents: () => accents,
+  return { setWorld, draw, holdFrame, moverDirty, moversInView: () => (carsAt != null && lastCars ? lastCars.size : 0), stats, setKeep, setAtlas, release, memory: M, rasterIdle, prefetchIdle, wantsPrefetch, entryOf, noteSeen: ids => actorArt?.noteSeen?.(ids), accents: () => accents,
     art: () => artKit?.describe?.() ?? null };
 }

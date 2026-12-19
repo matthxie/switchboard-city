@@ -58,7 +58,7 @@ export const SKIN = deepFreeze({
   classes: {
     'deep-sea': '#10305a', sea: '#1d5a8c', shore: '#d8c78a', grass: '#5f8a3c', 'forest-floor': '#2f5a2a', meadow: '#6a9a44',
     'bloom-meadow': '#74a04c', footpath: '#8d7a50', 'tall-grass': '#4f8238', 'drift-gold': '#8aa040', 'drift-rose': '#8f9a58',
-    'drift-violet': '#7a9a60',
+    'drift-violet': '#7a9a60', beach: '#d8c78a', shallows: '#3f9cc4', 'coastal-sea': '#1d5a8c', 'harbour-front': '#d8c78a',
   },
   sea: '#1b4a7a',
   light: { veil: '#0e1232', glow: '#ffaa46' },
@@ -232,6 +232,15 @@ export const SKIN = deepFreeze({
     tallGrass: { tip: '#8cc058', seed: '#d8c878' },
     pebble: '#b4a484',
     bed: { grass: ['#5f8a3c', '#6c9844', '#507a34'], petals: ['#ec5f74', '#f5cf4f', '#ef93cc', '#fbf6ea', '#9f7ff0'], heart: '#f3c24a' },
+    // the island coast (ground.js coastPixels), from land to sea: the edge (kind 'sand': a beach, wet at the waterline;
+    // 'rock': riprap and rubble), the foam line, the shallows (light to dark), and the rocks off headlands. `wall` is
+    // the harbour front by the jetty (kind 'rock' only: a concrete quay top, its coping and the face that drops to the water)
+    coast: {
+      kind: 'sand',
+      edge: ['#e4d49c', '#d8c78a', '#c9b578'], wet: ['#bba673', '#a8935f'], foam: ['#f6f3e6', '#cfe9ee'],
+      shallow: ['#6cc0d6', '#4fa9cc', '#3a93c0'], rock: ['#8c867a', '#6c665c', '#b0aa9a'],
+      wall: { top: ['#a8a294', '#98928a'], coping: '#e8e2d0', face: ['#5c574e', '#46423b'] },
+    },
   },
   events: { dust: '#d8c8a8', gold: '#ffd23f', cream: '#f4efe4', petals: ['#f6a5c0', '#fff3b0', '#ffffff', '#b5e48c'] },
 });

@@ -60,8 +60,9 @@ function tallOf(world) {
 }
 const lineOf = (world, village, land) => monorailOf(world, village, land, { tall: (x, y) => tallOf(world).has(key(x, y)) });
 
-/** Look-only extra objects: the harbour terminal (terminal.js), a seawall on the rest of the coast, the elevated monorail
- *  with its stations and the freight spur into the terminal (monorail.js), and street lamps and neon (port.js). */
+/** Look-only extra objects: the harbour terminal (terminal.js), a seawall on the rest of the coast (on an island: its
+ *  harbour front only), the elevated monorail with its stations and the freight spur into the terminal (monorail.js),
+ *  and street lamps and neon (port.js). */
 export function decor(world, village, land) {
   const out = [], a = village?.area ?? village?.block;
   if (!a) return out;
@@ -71,6 +72,8 @@ export function decor(world, village, land) {
   const wet = (x, y) => land.water(x, y) && !port.built?.has(key(x, y));   // the quay built out over the water is land here
   for (let y = a.y; y < a.y + a.h; y++) for (let x = a.x; x < a.x + a.w; x++) {
     if (wet(x, y) || port.quay.has(key(x, y)) || port.built?.has(key(x, y))) continue;
+    // on an island the seawall stands only on the harbour front by the jetty; the rest of its coast is painted riprap
+    if (village.area && land.classAt(x, y) !== 'harbour-front') continue;
     const m = (wet(x, y - 1) ? N : 0) | (wet(x + 1, y) ? E : 0) | (wet(x, y + 1) ? S : 0) | (wet(x - 1, y) ? W : 0);
     if (m) out.push({ model: 'seawall', tx: x, ty: y, v: m | (((x * 7 + y * 13) & 1) << 5), z: 2, floor: true });
   }
@@ -97,9 +100,11 @@ export function movers(world, village, land) {
     if (plan.truck) out.push({ id: 'truck', model: 'truck', path: [...plan.truck, ...plan.truck.slice(1, -1).reverse()], speed: 1.6, cars: 1, z: 0, phase: 2 });
   }
   if (line) {
-    out.push({ id: 'monorail', model: 'train', line: splineOf(line.loop, true), closed: true, speed: 1.6, cars: 3, gap: 1.05, z: RAIL_Z, heads: 16 });
+    // it halts at each loop station (splineOf: 8 points a tile, so the edge between tiles i and i + 1 is point 8 (i + 1))
+    const N = line.loop.length * 8, stops = (line.stops ?? []).map(i => (8 * (i + 1)) % N);
+    out.push({ id: 'monorail', model: 'train', line: splineOf(line.loop, true), closed: true, stops, dwell: 3, speed: 1.6, cars: 3, gap: 1.05, z: RAIL_Z, heads: 32 });
     // the shuttle keeps off the junction tile, so it never meets the train on the line
-    if (line.spur && line.spur.length >= 4) out.push({ id: 'shuttle', model: 'train', line: splineOf(line.spur.slice(1), false), shuttle: true, dwell: 4, speed: 1.4, cars: 2, gap: 1.05, z: RAIL_Z, heads: 16 });
+    if (line.spur && line.spur.length >= 4) out.push({ id: 'shuttle', model: 'train', line: splineOf(line.spur.slice(1), false), shuttle: true, dwell: 4, speed: 1.4, cars: 2, gap: 1.05, z: RAIL_Z, heads: 32 });
   }
   out.push(...traffic(village, land, placeOf(world, village)));
   return out;

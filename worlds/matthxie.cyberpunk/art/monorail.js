@@ -274,7 +274,8 @@ function route(world, village, land, { tall = () => false } = {}) {
   };
   lay(loop, true);
   if (spur) lay(spur, false, i => (i === 0 ? (junction.travel + 4) & 7 : null));
-  return { loop, spur, junction, stations, pieces, pylons, taken };
+  // stops: the loop tiles whose stations the train halts at (a station's middle is the edge between tile i and i + 1)
+  return { loop, spur, junction, stations, pieces, pylons, taken, stops: [...at] };
 }
 
 /** A closed line through the waypoints (in order, back to the first), or null. */

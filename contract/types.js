@@ -79,6 +79,8 @@
  * @property {boolean} [demo]
  * @property {'apart'|'shared'} [layout]   1.3: 'apart' gives every project its own area, apart from the others (the
  *   fantasy world draws each as an island with sea between). Absent or 'shared': every project round one square.
+ * @property {string[]} [places]   1.4: with layout 'apart', every project that has a place of its own, on show or not
+ *   (the Switchboard adapter sends every island file). Each keeps its slot whoever comes and goes (engine world/apart.js).
  */
 
 /**
@@ -95,6 +97,7 @@
  * @property {boolean} demo
  * @property {Record<string, number>} [counts]
  * @property {'apart'} [layout]          1.3: set only when the source asks for the separate layout
+ * @property {string[]} [places]         1.4: sorted and unique; only with layout 'apart' and when the source sends it
  */
 
 export {};

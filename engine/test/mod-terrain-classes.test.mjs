@@ -17,12 +17,14 @@ function oldCost(table) {
   for (const c of Object.values(GROUND_EXT)) cost.set(c, 1);
   return (terrain, ground, road, lot, occ) => {
     if (occ !== 0) return 255;
-    if ((terrain === 0 || terrain === 1) && !over.has(ground)) return 255;
+    // 13 shallows and 14 coastal-sea (the separate layout's coast) are water like 0 and 1
+    if ((terrain === 0 || terrain === 1 || terrain === 13 || terrain === 14) && !over.has(ground)) return 255;
     if (ground !== 0) return cost.get(ground) ?? 255;
     if (road > 0) return 1;
     if (lot >= 0) return 255;
-    // the countryside classes 5-11 are wild land that must walk exactly like grass (terrain 3)
-    return terrain === 2 || terrain === 3 || (terrain >= 5 && terrain <= 11) ? table.wildCost : 255;
+    // the countryside classes 5-11, and 12 beach and 15 harbour-front (the separate layout's coast), are wild land that
+    // must walk exactly like grass (terrain 3) and shore (2)
+    return terrain === 2 || terrain === 3 || (terrain >= 5 && terrain <= 12) || terrain === 15 ? table.wildCost : 255;
   };
 }
 
@@ -31,7 +33,9 @@ test('the fantasy table carries its classes, with today\'s codes', () => {
   assert.deepEqual(checkClasses(CLASSES), []);
   assert.deepEqual(CLASSES.map(c => [c.code, c.name]), [[0, 'deep-sea'], [1, 'sea'], [2, 'shore'], [3, 'grass'], [4, 'forest-floor'],
     // the countryside classes (315f485, b866786) are appended: codes 0-4 above keep their meaning
-    [5, 'meadow'], [6, 'bloom-meadow'], [7, 'footpath'], [8, 'tall-grass'], [9, 'drift-gold'], [10, 'drift-rose'], [11, 'drift-violet']]);
+    [5, 'meadow'], [6, 'bloom-meadow'], [7, 'footpath'], [8, 'tall-grass'], [9, 'drift-gold'], [10, 'drift-rose'], [11, 'drift-violet'],
+    // the coast of the separate layout (layout/islands.js) is appended too
+    [12, 'beach'], [13, 'shallows'], [14, 'coastal-sea'], [15, 'harbour-front']]);
   assert.deepEqual([TERRAIN.SEA_DEEP, TERRAIN.SEA, TERRAIN.SHORE, TERRAIN.GRASS, TERRAIN.FOREST_FLOOR], [0, 1, 2, 3, 4]);
   assert.equal(classByName(TERRAIN_TABLE, 'shore').code, 2);
   assert.equal(classByName(TERRAIN_TABLE, 'nope'), undefined);
@@ -41,7 +45,7 @@ test('the fantasy table carries its classes, with today\'s codes', () => {
 test('cost table is identical to the old rule for every (terrain, ground, road, lot, occ) over the fantasy table', () => {
   const f = makeCostFn(TERRAIN_TABLE), old = oldCost(TERRAIN_TABLE);
   let n = 0;
-  for (let terrain = 0; terrain < 16; terrain++)   // 12-15 are undeclared codes: blocked, as in the old rule
+  for (let terrain = 0; terrain < 16; terrain++)
     for (let ground = 0; ground < 256; ground++)
     for (const road of [0, 1, 2, 3, 4]) for (const lot of [-3, -2, -1, 0, 5]) for (const occ of [0, 1, 7]) {
       assert.equal(f(terrain, ground, road, lot, occ), old(terrain, ground, road, lot, occ), `t${terrain} g${ground} r${road} l${lot} o${occ}`);
