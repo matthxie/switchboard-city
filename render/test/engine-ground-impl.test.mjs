@@ -134,3 +134,17 @@ test('paintRect: a tile all in the clear colour is neither painted nor counted (
   assert.equal(paints.length, 0);
   assert.equal(g.paintRect(gfx, rect, undefined, '#010203'), n, 'another clear colour paints them all');
 });
+
+test('prepRect cut short by its deadline resumes: exact tiles (mod.ground.exact) are kept across calls, not redrawn', () => {
+  let calls = 0;
+  const world = mkWorld(16, 16, { ground: { renderTile: () => (calls++, { bmp: 1 }), exact: () => true } });
+  const g = createGround({ world, createCanvas: mkCanvas() }), rect = [-256, 0, 256, 256];
+  // a deadline already gone: each call paints one tile, then stops
+  let n = 0;
+  while (!g.prepRect(rect, -Infinity) && ++n < 1000);
+  assert.ok(n < 1000, 'finishes');
+  const once = calls;
+  assert.ok(g.prepRect(rect, Infinity));
+  assert.equal(calls, once, 'every tile is kept: a second pass draws none');
+  assert.equal(n, once, 'one new tile per cut-short call');
+});

@@ -86,6 +86,11 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
   // (mod.ground.reads, default the whole style) names the style fields the tile art draws: only those key the memo and the chunk hash.
   const tileReads = Array.isArray(mod?.ground?.reads) ? mod.ground.reads : null;
   const exact = typeof mod?.ground?.exact === 'function' ? mod.ground.exact : null;
+  // The bitmaps of exact tiles, kept across calls (by style, then tile key): the mod keeps none of them (each is one of a
+  // kind), so without this a prepRect cut short by its deadline started over on the next slice, and a tile whose exact
+  // tiles take longer than a slice (a slow CPU) never finished. Bounded; the oldest goes first.
+  const placed = new Map(), PLACED_MAX = 4096;
+  let placedN = 0, renders = 0;
   // A skin per project: a settlement whose project names another world (v.skinWorld) paints its tiles with that skin
   const blocks = [];
   for (const v of world.villages || []) if (v?.block && v.style && typeof v.style === 'object') {
@@ -225,11 +230,22 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
     if (bk?.skin || ar || pageSkin) nb.skin = bk?.skin ?? ar?.skin ?? pageSkin;   // the tile's skin: its settlement's, else the world's
     // a styled tile may vary by position (nb.tx/ty), so it is memoised per tile; plain tiles share by neighbourhood, unless
     // the mod says the art of this one reads its exact place (mod.ground.exact(code, nb): art that runs on across tiles)
-    const at = bk || exact?.(code, nb) ? `|${tx},${ty}` : '';
+    const ex = !!exact?.(code, nb), at = bk || ex ? `|${tx},${ty}` : '';
     const mk = `${code}|${nb.n},${nb.e},${nb.s},${nb.w},${nb.ne},${nb.se},${nb.sw},${nb.nw}|${nb.terrain}|${nb.tn},${nb.te},${nb.ts},${nb.tw}|${nb.tne},${nb.tse},${nb.tsw},${nb.tnw}|${nb.road}|${tx & 7},${ty & 7}${bk ? `|${bk.key || bk.x + ',' + bk.y}` : ''}${at}${ar ? `|${ar.key}` : ''}`;
     if (memo.has(mk)) return memo.get(mk);
+    let kept = null;
+    if (ex) {
+      kept = placed.get(style);
+      if (!kept) placed.set(style, kept = new Map());
+      if (kept.has(mk)) { const b = kept.get(mk); memo.set(mk, b); return b; }
+    }
     const bmp = render(code, nb, style) || null;
+    renders++;
     memo.set(mk, bmp);
+    if (kept) {
+      kept.set(mk, bmp);
+      if (++placedN > PLACED_MAX) for (const m of placed.values()) { const k0 = m.keys().next(); if (!k0.done) { m.delete(k0.value); placedN--; break; } }
+    }
     return bmp;
   }
 
@@ -274,8 +290,10 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
         if (i < 0) continue;
         const sx = u * HW, sy = v * HH;
         if (sx + HW <= rect[0] || sx - HW >= rect[2] || sy + 2 * HH <= rect[1] || sy >= rect[3]) continue;
+        const n0 = renders;
         tileBmp(tx, ty, i, style, memo, render);
-        if (clock() > deadline) return false;
+        // only a tile drawn now counts: a kept one costs nothing, so the next slice gets past the tiles drawn before it
+        if (renders !== n0 && clock() > deadline) return false;
       }
     }
     return true;
@@ -445,7 +463,7 @@ export function createGround({ world, mod = world?.mod, cache, createCanvas = de
 
   /** Drop baked chunks overlapping tile rect { ox, oy, w, h } (1 tile margin for neighbour-aware art); no rect drops all. */
   function invalidate(rect) {
-    hashMemo.clear(); memoVer = null;
+    hashMemo.clear(); memoVer = null; placed.clear(); placedN = 0;
     for (const [key, [cx, cy]] of [...mine]) {
       if (rect) {
         const hit = cx * CHUNK <= rect.ox + rect.w && (cx + 1) * CHUNK - 1 >= rect.ox - 1 &&
