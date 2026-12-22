@@ -107,12 +107,14 @@ test('load carries WorldInput.history as merged/rank (0 when absent or bad)', ()
 });
 
 test('harbour level packs tier and rank; tier = max(loading tier, lifetime tier)', () => {
-  for (let t = 1; t <= 4; t++) for (let r = 1; r <= 5; r++) assert.deepEqual(decodeLevel(levelOf(t, r)), { tier: t, rank: r });
+  for (let t = 1; t <= 7; t++) for (let r = 1; r <= 5; r++) assert.deepEqual(decodeLevel(levelOf(t, r)), { tier: t, rank: r });
+  for (let t = 1; t <= 4; t++) for (let r = 1; r <= 5; r++) assert.equal(levelOf(t, r), t + 4 * (r - 1), 'tiers 1-4 pack as before (saved levels keep their meaning)');
+  for (let t = 5; t <= 7; t++) for (let r = 1; r <= 5; r++) assert.ok(levelOf(t, r) > levelOf(t - 1, 5) && levelOf(t, r) > levelOf(4, 5), `tier ${t} is above every smaller tier`);
   const L = (loading, merged, rank) => decodeLevel(H.level({ prs: loading, states: { building: 0, loading, merged: 0, closed: 0 }, merged, rank }, null));
   assert.deepEqual(L(0, 130, 4), { tier: 4, rank: 4 });
   assert.deepEqual(L(13, 0, 1), { tier: 4, rank: 1 });
   assert.deepEqual(L(5, 40, 2), { tier: 3, rank: 2 });
-  assert.ok(levelOf(4, 5) <= LEVEL_MAX);
+  assert.ok(levelOf(4, 5) <= LEVEL_MAX && levelOf(7, 5) <= LEVEL_MAX);
 });
 
 /** One harbour venue, driven poll by poll the way index.js does: venueSig each poll, a rebuild when the sig changes. */
@@ -295,4 +297,30 @@ test('fixtures: loading PRs berth at the harbour, sailed ones do not', () => {
   const loading = d.prs.filter(p => p.state === 'loading').map(p => p.id).sort();
   assert.deepEqual(Object.keys(a.prs).sort(), loading);
   assert.ok(Object.values(a.prs).some(x => x.model === 'brig'), 'the 1270-line PR is a brig');
+});
+
+test('tiers 5-7: the five piers lengthen so a busy fleet berths on the piers (30, 50, 60, 80 pier berths for tiers 4-7)', () => {
+  const pierBerths = t => planAt(t).berths.filter(b => PIER_ID.test(b.id)).length;
+  assert.deepEqual([4, 5, 6, 7].map(pierBerths), [30, 50, 60, 80]);
+  for (const t of [5, 6, 7]) {
+    const G = harbourGeom(SITE.data, levelOf(t)), F = harbourGeom(SITE.data, levelOf(t - 1));
+    assert.deepEqual(G.piers.map(p => p.k), [-2, -1, 0, 1, 2], `tier ${t}: the same five piers`);
+    assert.ok(G.tail > F.tail && G.bw.yb > F.bw.yb, `tier ${t}: longer piers, breakwater further out`);
+    assert.equal(G.xmin, F.xmin); assert.equal(G.bw.xe, F.bw.xe, `tier ${t}: no wider than tier 4 (the cove is not widened)`);
+  }
+});
+
+test('assign: with every pier head taken, a brig lies along any free pair of pier berths before it goes to anchor', () => {
+  const mod = fantasy(), berths = planAt(6).berths, pier = berths.filter(b => PIER_ID.test(b.id));
+  const heads = pier.filter(b => !pier.some(o => o.tx === b.tx && o.ty > b.ty)).length;   // 10: five piers, two sides
+  const specs = Array.from({ length: heads + 6 }, (_, i) => ({ id: `b#${i}`, state: 'loading', spec: { as: 'venue', venue: 'harbour', model: 'brig' } }));
+  const a = assignBerths({ id: 'dock', kind: 'harbour', berths }, specs, {}, { mod });
+  assert.equal(Object.values(a).filter(b => !PIER_ID.test(b)).length, 0, 'no brig at anchor while pairs are free');
+  const byId = new Map(berths.map(b => [b.id, b])), held = new Set();
+  for (const id of Object.values(a)) {
+    const b = byId.get(id), inner = pier.find(o => o.tx === b.tx && o.ty === b.ty - 3);
+    assert.ok(inner, `${id}: a brig berth has a berth inside it`);
+    for (const x of [b.id, inner.id]) { assert.ok(!held.has(x), `${x} is held once`); held.add(x); }
+  }
+  assert.deepEqual(assignBerths({ id: 'dock', kind: 'harbour', berths }, specs, a, { mod }), a, 'stable across polls');
 });

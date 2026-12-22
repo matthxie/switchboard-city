@@ -75,10 +75,12 @@ function worldPin(name, m = mod) {
 // village blocks carry that field. A fresh town is already compact: with rules.compact false (no mark) the old pins
 // (citydemo 71b762831e8e16f5/cb43c46b2ebea63c, busy c56459900054e3cf/bc6f64602ca96b7c, stress 8d25ba0e1687ea1b/2f065193add09327)
 // still match exactly, so no geometry changed.
+// Re-pinned (harbour tiers 5-7): the harbour venue's rect reaches DOCK_REACH 39 rows into the water (was 24), so `sites`
+// and `world` change; nothing else in the layout moves.
 const PINS = {
-  citydemo: { sites: '5d0863b0216852f2', world: '940b2e9e9d153265' },
-  busy: { sites: '55ec95a830b58df8', world: '6c3641424dc192fd' },
-  stress: { sites: 'da1995706bd99b7b', world: 'e4509b07dde333d7' },
+  citydemo: { sites: 'ecc6d4770410031b', world: '473695dc0abf7c26' },
+  busy: { sites: '3e9c7a50ec62b97c', world: 'dd11efb4fb622d3f' },
+  stress: { sites: '1a15093811f2ec06', world: '00b4f4ae47eb2292' },
 };
 
 if (process.env.VA_PIN_PRINT) {

@@ -5,10 +5,13 @@
 // piers 7 tiles apart, 2 wide, pointing south; a berth is 3 tiles of a pier side.
 //
 // Size: the harbour follows the lifetime PRs sailed (load.merged: tiers at 10/40/120) and never
-// shrinks below that; the PRs loading now can grow it further (tiers at 4/8/13) and that part shrinks only after ten
-// minutes of needing less (shrinkAfterMs: the engine holds the level). The lifetime rank (load.rank, the classic dock
+// shrinks below that; the PRs loading now can grow it further (tiers at 4/8/13/21/31/46) and that part shrinks only
+// after ten minutes of needing less (shrinkAfterMs: the engine holds the level). Tiers 5-7 come from the load alone: the
+// five piers lengthen (5, 6, then 8 berths a side against tier 4's 3) and the basin, breakwater and anchorage move out
+// to sea with them; the cove is not widened, so the village never moves. The lifetime rank (load.rank, the classic dock
 // level 1..5) adds its touches: pier-head lamps (2+), the warehouse (3+), the tier-1 crane (4+), the flag and the second
-// pier-head lamp (5). Both are packed into the venue level: level = tier + 4 * (rank - 1), 1..20.
+// pier-head lamp (5). Both are packed into the venue level: level = tier + 4 * (rank - 1), 1..20, for tiers 1-4 (as
+// before, so a saved level keeps its meaning), and 20 + 5 * (tier - 5) + rank, 21..35, for tiers 5-7.
 //
 // `plan` lays out, by tier: plank piers (walkable decks), a stone quay (tier 2+, a walkable deck), the crate yard,
 // cranes, warehouses, lamps, channel buoys, a breakwater with a lighthouse and a beacon (tier 3+), and berths: pier
@@ -18,7 +21,9 @@
 
 // parity: har.tiers-1-4-by-prs-loading
 /** Harbour tier by PRs loading now (classic dock-art.js tierFor). */
-export const tierFor = n => (n <= 3 ? 1 : n <= 7 ? 2 : n <= 12 ? 3 : 4);
+export const tierFor = n => (n <= 3 ? 1 : n <= 7 ? 2 : n <= 12 ? 3 : n <= 20 ? 4 : n <= 30 ? 5 : n <= 45 ? 6 : 7);
+/** The biggest harbour tier. */
+export const MAX_TIER = 7;
 /** Lifetime floor (classic dock-art.js tierForTotal): PRs ever sailed reach these tiers and the harbour keeps them. */
 export const LIFETIME_TIER2 = 10, LIFETIME_TIER3 = 40, LIFETIME_TIER4 = 120;
 export const tierForTotal = t => (t >= LIFETIME_TIER4 ? 4 : t >= LIFETIME_TIER3 ? 3 : t >= LIFETIME_TIER2 ? 2 : 1);
@@ -27,13 +32,19 @@ export const tierForTotal = t => (t >= LIFETIME_TIER4 ? 4 : t >= LIFETIME_TIER3 
 export const SHRINK_MS = 10 * 60e3;
 export const RANK_MAX = 5;
 
-const clampTier = t => Math.min(4, Math.max(1, t | 0 || 1));
+const clampTier = t => Math.min(MAX_TIER, Math.max(1, t | 0 || 1));
 const clampRank = r => Math.min(RANK_MAX, Math.max(1, Number.isInteger(r) ? r : 1));
-/** The venue level for a tier (1..4) and a lifetime rank (1..5): 1..20. Rank 1 gives level = tier. */
-export const levelOf = (tier, rank = 1) => clampTier(tier) + 4 * (clampRank(rank) - 1);
+const BIG = 4 * RANK_MAX;                // the last level of tiers 1..4; tiers 5..7 pack above it
+/** The venue level for a tier (1..7) and a lifetime rank (1..5): 1..20 for tiers 1..4 (rank 1 gives level = tier), 21..35
+ *  for tiers 5..7 (each tier above the last, so a bigger harbour is always a higher level). */
+export const levelOf = (tier, rank = 1) => {
+  const t = clampTier(tier), r = clampRank(rank);
+  return t <= 4 ? t + 4 * (r - 1) : BIG + RANK_MAX * (t - 5) + r;
+};
 /** The tier and rank a level packs. */
 export function decodeLevel(level) {
   const l = Math.max(1, Number.isInteger(level) ? level : 1) - 1;
+  if (l >= BIG) { const b = Math.min(l - BIG, RANK_MAX * (MAX_TIER - 4) - 1); return { tier: 5 + Math.floor(b / RANK_MAX), rank: (b % RANK_MAX) + 1 }; }
   return { tier: (l % 4) + 1, rank: Math.min(RANK_MAX, Math.floor(l / 4) + 1) };
 }
 
@@ -48,8 +59,9 @@ function level(load, prev) {
 }
 
 // parity: har.berths-and-at-anchor, har.cranes, har.crate-yard, har.warehouses, har.level-touches, har.beacon
-const PIERS = [null, [0], [-1, 0, 1], [-2, -1, 0, 1], [-2, -1, 0, 1, 2]];
-const UNITS = [null, 4, 4, 5, 6];        // classic berth units per pier side (26 px each); a berth here is 2 of them
+const FIVE = [-2, -1, 0, 1, 2];
+const PIERS = [null, [0], [-1, 0, 1], [-2, -1, 0, 1], FIVE, FIVE, FIVE, FIVE];
+const UNITS = [null, 4, 4, 5, 6, 10, 12, 16];   // classic berth units per pier side (26 px each); a berth here is 2 of them
 const PITCH = 7, PIER_W = 2, SHIP = 3;   // tiles
 export const PIER_ID = /^p\d/;           // pier berth ids; anything else is at anchor
 // parity: har.ships-along-the-pier
@@ -183,8 +195,9 @@ const innerOf = (pier, b) => pier.find(o => o.tx === b.tx && o.ty === b.ty - SHI
 
 /** Which berth each harbour PR takes (VenueDef.assign; the 5th argument tells ship classes). Stable: a PR keeps the
  *  berth it had while that still fits. A brig on a pier takes a head (the outermost berth of a pier side) AND the berth
- *  inside it, which no other ship may take; a new brig takes a head whose inner berth is free, else lies at anchor, and
- *  only when both are full squeezes onto any free pier berth. A smaller ship takes a plain berth first (neither a head
+ *  inside it, which no other ship may take; a new brig takes a head whose inner berth is free, else any free pier berth
+ *  with a free berth inside it (the long piers of tiers 5-7 have many; classic dock-art also lays a brig along any free
+ *  run), else lies at anchor, and only when all are full squeezes onto any free pier berth. A smaller ship takes a plain berth first (neither a head
  *  nor the berth inside one), then the berths inside heads, then heads, so the heads stay free for brigs. The overflow
  *  lies at anchor. */
 function assign(prIds, berths, prev, ctx, info = {}) {
@@ -197,10 +210,10 @@ function assign(prIds, berths, prev, ctx, info = {}) {
   const atAnchor = berths.filter(b => !PIER_ID.test(b.id));
   const big = id => info?.[id]?.model === 'brig';
   const free = b => b && !used.has(b.id);
-  // a brig on a pier head also holds the berth inside it; anywhere else (at anchor, or squeezed in) just its own berth
+  // a brig on a pier also holds the berth inside it when that is free; at anchor (or squeezed in) just its own berth
   const take = (id, b) => {
     out[id] = b.id; used.add(b.id);
-    if (big(id) && isHead(b)) { const i = innerOf(pier, b); if (i) used.add(i.id); }
+    if (big(id) && PIER_ID.test(b.id)) { const i = innerOf(pier, b); if (i && !used.has(i.id)) used.add(i.id); }
   };
   const prevOf = id => { const v = Object.prototype.hasOwnProperty.call(prev || {}, id) ? prev[id] : undefined; return typeof v === 'string' ? byId.get(v) : undefined; };
   // kept berths: smaller ships first (they hold one berth each), then brigs, which keep a pier head only while the
@@ -209,14 +222,15 @@ function assign(prIds, berths, prev, ctx, info = {}) {
   for (const id of ids) {
     const b = prevOf(id);
     if (!big(id) || !free(b)) continue;
-    const i = isHead(b) ? innerOf(pier, b) : null;
+    const i = PIER_ID.test(b.id) ? innerOf(pier, b) : null;
     if (!i || free(i)) take(id, b);
   }
   const firstFree = list => list.find(free);
   for (const id of ids) {
     if (out[id]) continue;
     const b = big(id)
-      ? heads.find(h => free(h) && (!innerOf(pier, h) || free(innerOf(pier, h)))) ?? firstFree(atAnchor) ?? firstFree(pier)
+      ? heads.find(h => free(h) && (!innerOf(pier, h) || free(innerOf(pier, h)))) ?? pier.find(b => free(b) && free(innerOf(pier, b)))
+        ?? firstFree(atAnchor) ?? firstFree(pier)
       : firstFree(plain) ?? firstFree(insides) ?? firstFree(heads) ?? firstFree(atAnchor);
     if (!b) break;
     take(id, b);

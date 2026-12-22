@@ -95,16 +95,16 @@ test('[har.beacon] the beacon throws a warm steady pool at night; a channel buoy
   assert.equal(lightsFor({ model: 'lamp', kind: 'prop' }), null);
 });
 
-test('[har.cove-reserved-tier4] the cove is cut for the biggest harbour whatever the level: every tier-4 object and berth sits inside it', () => {
+test('[har.cove-reserved-tier4] the cove is cut for the biggest harbour whatever the level: every tier-4 to tier-7 object and berth sits inside it', () => {
   const D = dockSite({ square: { x: 40, y: 10, w: 8, h: 8 }, town: [0, 0, 100, 30] });
   const site = dockVenue(D), r = site.rect;
   assert.ok(r.y + r.h - 1 >= D.sea + DOCK_REACH - 1 && r.x <= D.x0 && r.x + r.w > D.x1, 'rect spans the classic cove and reaches DOCK_REACH into the water');
   const inside = (tx, ty, w = 1, h = 1) => tx >= r.x && ty >= r.y && tx + w <= r.x + r.w && ty + h <= r.y + r.h;
-  for (const rank of [1, 5]) {
-    const plan = VENUES.harbour.plan({ site: { ...site, data: site.data }, level: levelOf(4, rank) });
+  for (const tier of [4, 5, 6, 7]) for (const rank of [1, 5]) {
+    const plan = VENUES.harbour.plan({ site: { ...site, data: site.data }, level: levelOf(tier, rank) });
     for (const o of plan.objects) assert.ok(inside(o.tx, o.ty, o.w, o.h), `${o.id} inside the cove`);
     for (const b of plan.berths) assert.ok(inside(b.tx, b.ty), `berth ${b.id} inside the cove`);
-    assert.ok(plan.berths.some(b => !PIER_ID.test(b.id)), 'tier 4 has anchorage berths');
+    assert.ok(plan.berths.some(b => !PIER_ID.test(b.id)), `tier ${tier} has anchorage berths`);
   }
   assert.deepEqual(dockVenue(D).rect, site.rect, 'the cove does not depend on the level');
 });

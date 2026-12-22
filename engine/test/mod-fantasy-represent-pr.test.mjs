@@ -87,12 +87,13 @@ test('PR titles: first line only, URLs and paths cut, short', () => {
 test('harbour level: the classic tier rule, the lifetime floor, the rank packed in; shrinking is the engine\'s hold', () => {
   const { level, shrinkAfterMs } = VENUES.harbour;
   const L = (loading, prev = null, extra = {}) => level({ prs: loading, states: { building: 0, loading, merged: 0, closed: 0 }, ...extra }, prev);
-  assert.deepEqual([0, 3, 4, 7, 8, 12, 13, 99].map(n => tierFor(n)), [1, 1, 2, 2, 3, 3, 4, 4]);
+  assert.deepEqual([0, 3, 4, 7, 8, 12, 13, 20, 21, 30, 31, 45, 46, 99].map(n => tierFor(n)), [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7]);
   assert.equal(L(0), 1); assert.equal(L(13), 4);
   assert.equal(L(13, 1), 4, 'grows at once');
   assert.equal(L(5, 3), 2, 'the want, lower than prev: the engine holds it shrinkAfterMs');
   assert.equal(shrinkAfterMs, 10 * 60e3);
   assert.equal(level({ prs: 20 }, null), 4, 'without states, all PRs count');
+  assert.equal(decodeLevel(level({ prs: 40 }, null)).tier, 6, '40 PRs loading: tier 6');
   assert.deepEqual([0, 9, 10, 39, 40, 119, 120].map(m => L(0, null, { merged: m })), [1, 1, 2, 2, 3, 3, 4], 'lifetime floor 10/40/120');
   assert.equal(L(13, null, { merged: 10 }), 4, 'loading grows it past the floor');
   assert.equal(L(0, 4, { merged: 40 }), 3, 'never below the floor');

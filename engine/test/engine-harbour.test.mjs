@@ -33,7 +33,7 @@ const lvl = (loading, extra = {}, prev = null, ctx = {}) => def.level({ prs: loa
 // ---------------------------------------------------------------- tier boundaries (mod venues.js)
 
 test('[har.tiers-1-4-by-prs-loading] tier boundaries 3/4/7/8/12/13', () => {
-  assert.deepEqual([0, 1, 3, 4, 7, 8, 12, 13, 99].map(tierFor), [1, 1, 1, 2, 2, 3, 3, 4, 4]);
+  assert.deepEqual([0, 1, 3, 4, 7, 8, 12, 13, 20, 21, 30, 31, 45, 46, 99].map(tierFor), [1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7]);
   assert.deepEqual([0, 3, 4, 7, 8, 12, 13].map(n => lvl(n, {}, null)), [1, 1, 2, 2, 3, 3, 4]);
 });
 

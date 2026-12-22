@@ -2,6 +2,23 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.10
+
+Bigger harbours for a busy fleet. Goldens: the fantasy layout pins and world fingerprints change on purpose (the harbour
+site reaches further out to sea); objects, sig, lint and every look digest are unchanged.
+
+- Harbour tiers 5-7 (agentville.fantasy `venues.js`): tier by PRs loading is now 1-3, 4-7, 8-12, 13-20, 21-30, 31-45,
+  46+ (was 13+ for tier 4, the top). From tier 5 the five piers lengthen (5, 6, then 8 berths a side against tier 4's
+  3: 50, 60 and 80 pier berths) and the basin, breakwater, lighthouse and anchorage move out to sea with them. The cove
+  is not widened, so the village never moves. Tiers 5-7 come from the load alone; the lifetime floor still tops out
+  at tier 4, and a big harbour shrinks back after the usual ten minutes of needing less.
+- Venue level packing: tiers 1-4 pack as before (`tier + 4 * (rank - 1)`, 1..20), so a saved level keeps its meaning;
+  tiers 5-7 pack above them (`20 + 5 * (tier - 5) + rank`, 21..35, within `LEVEL_MAX`).
+- `DOCK_REACH` 24 -> 39 (`layout/dock.js`): the harbour venue's rect and the bounds `dockShore` grows to now hold the
+  tier-7 harbour's breakwater, anchorage, buoys and offing.
+- Brigs: with every pier head taken, a new brig lies along any free pair of pier berths before it goes to anchor
+  (classic dock-art also lays a brig along any free run), so the long piers are used.
+
 ## 0.1.9
 
 The `switchboard-islands` goldens change on purpose (organic coasts, permanent slots, the monorail's stop timetable);

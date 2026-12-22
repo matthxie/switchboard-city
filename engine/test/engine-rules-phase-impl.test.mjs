@@ -76,11 +76,13 @@ function twoPass(name, mod, withRules) {
 // Re-pinned for market stalls (mod hook propVariants: neighbouring stalls differ in cloth, goods and canopy): only stall
 // objects' `variant` changed (objects digests, both tests); every id, tile, footprint, sig, lint, grid layer and the persisted
 // state are unchanged (checked against main by comparing every object with the stall variant left out).
+// Re-pinned for harbour tiers 5-7 (layout/dock.js DOCK_REACH 24 -> 39: the harbour site reaches further out to sea for the
+// longer piers): only grid layers changed; sig, objects and lint are unchanged.
 const GOLDEN = {
-  citydemo: { sig: '1052876b2985324b', objects: 'b6b30def725be0d4', lint: '402568c1d9c59f5d', grid: { cost: '69737320d7fe4fa1', cover: 'ee5e0790ce9afa21',
-    edges: '2f7697d7505ce49a', ground: '8da74ec6b027bf0a', lot: 'd2a184597bb41229', occ: '38bf66d8f827c699', road: '95cad267ffbedcac', slots: '599aac33df4b3572', terrain: 'cf81a3ac75513600' } },
-  busy: { sig: 'd236d5bbe28b2e4f', objects: 'b75faa7d7dfac047', lint: '6cc0e0250ce0a055', grid: { cost: '1f2e4cbd5b009830', cover: '28ff20eb0ac20b74',
-    edges: '656731783cd6f486', ground: 'cc07bc977dd6d64b', lot: 'aed12d6ba4bf5e27', occ: '9f97ab8cf3448ce7', road: 'd71626545f202e89', slots: '26acd9d92d3d54c8', terrain: '57a9a3118b1a7d61' } },
+  citydemo: { sig: '1052876b2985324b', objects: 'b6b30def725be0d4', lint: '402568c1d9c59f5d', grid: { cost: 'b35c99d6d5f97369', cover: 'bdcd23bba400cfbc',
+    edges: '13de3587db9fea54', ground: '76c2a78a34791bba', lot: '13ec5d2586ef37c9', occ: 'b6b381d1f90bcaaa', road: '8fb203ab7e689004', slots: '39d2d0f54544dc3e', terrain: 'a7dc0ffeb7cd59f3' } },
+  busy: { sig: 'd236d5bbe28b2e4f', objects: 'b75faa7d7dfac047', lint: '6cc0e0250ce0a055', grid: { cost: 'c74b7c59c2a60757', cover: '5c52aa0c67d73e47',
+    edges: 'ebb0aec0a159d069', ground: '5f7bf3cfe2cac419', lot: 'b2a529665dca38ad', occ: 'af917b4452e954e2', road: 'e56dd556094df47e', slots: 'de8f29304f6445d7', terrain: '40710b36054dc86e' } },
 };
 
 for (const name of ['citydemo', 'busy']) {

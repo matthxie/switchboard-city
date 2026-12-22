@@ -24,13 +24,13 @@ export function dockShore(G) {
   for (const [x, y] of routeOnRaster(R, from, (x, y) => { const i = at(x, y); return i >= 0 && (F[i] & PATH) !== 0; }, [D.cx - 14, town[1], D.cx + 15, top], [D.cx, town[3]], ROUTE)) foot(at(x, y));
   for (let y = top; y <= D.foot; y++) { foot(at(D.cx, y)); foot(at(D.cx + 1, y)); }
   const b = G.bounds;
-  G.bounds = [Math.min(b[0], D.x0 - 4), b[1], Math.max(b[2], D.x1 + 5), Math.max(b[3], D.sea + 28)];
+  G.bounds = [Math.min(b[0], D.x0 - 4), b[1], Math.max(b[2], D.x1 + 5), Math.max(b[3], D.sea + DOCK_REACH + 4)];
 }
 
-/** How far south of the first water row the harbour site reaches: the biggest harbour's breakwater (sea + 15), its
- *  anchorage (sea + 19), the outer channel buoys (sea + 21) and the offing (sea + 23) fit, inside the bounds dockShore
- *  grows to (sea + 28). */
-export const DOCK_REACH = 24;
+/** How far south of the first water row the harbour site reaches: the biggest harbour's (tier 7, venues.js) breakwater
+ *  (sea + 30), its anchorage (sea + 34), the outer channel buoys (sea + 36) and the offing (sea + 38) fit, inside the
+ *  bounds dockShore grows to (sea + DOCK_REACH + 4). */
+export const DOCK_REACH = 39;
 
 // parity: har.cove-reserved-tier4
 /** The harbour as a VenueSite (api.js): its rect is the cove (where harbour objects may go: the clearing's width, from
