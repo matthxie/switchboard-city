@@ -113,8 +113,8 @@ function moor(a, ctx) {
   a.warp = m; a.moor = { x: m.x, y: m.y, berth: a.berth, tx: a.tx, ty: a.ty, model: a.model };
   a.path = undefined; a.state = 'moored'; a.sailing = false; a.anim = 'idle';
   a.face = a.berthFace ?? 1;   // along the pier, bow out to sea (venues.js MOOR_FACE)
-  // a brig at a wharf berth (venues.js, tier 6+) is a container feeder there; it keeps that hull as it sails
-  a.hull = a.model === 'brig' && WHARF_BERTH.test(String(a.berth ?? '')) ? 'feeder' : undefined;
+  // a brig at a wharf berth (venues.js, tier 6+) is a great galleon there; it keeps that hull as it sails
+  a.hull = a.model === 'brig' && WHARF_BERTH.test(String(a.berth ?? '')) ? 'galleon' : undefined;
 }
 
 /** Cast-off times for every departing ship without one, in departure order: CAST_STAGGER s apart, never before `since`. */

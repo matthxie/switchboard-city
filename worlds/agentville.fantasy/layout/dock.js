@@ -28,7 +28,7 @@ export function dockShore(G) {
   G.bounds = [Math.min(b[0], D.cx - SITE_WEST - 4), b[1], Math.max(b[2], D.x1 + 5), Math.max(b[3], D.sea + DOCK_REACH + 4)];
 }
 
-/** How far south of the first water row the harbour site reaches: the biggest harbour's (tier 7, venues.js) terminal
+/** How far south of the first water row the harbour site reaches: the biggest harbour's (tier 7, venues.js) wharf
  *  (sea + 24..27), its berths (sea + 28) and anchorage (sea + 33), the outer channel buoys (sea + 30) and the offing
  *  (sea + 32) fit, inside the bounds dockShore grows to (sea + DOCK_REACH + 4). */
 export const DOCK_REACH = 39;
@@ -36,7 +36,7 @@ export const DOCK_REACH = 39;
 // parity: har.cove-reserved-tier4
 /** The harbour as a VenueSite (api.js): its rect is where harbour objects may go: from the clearing's top down to
  *  DOCK_REACH rows into the water, from the clearing's east edge west to SITE_WEST columns past the main pier (the tier-7
- *  terminal, venues.js, is built out over the open water there; below the island, so the village never moves). It does
+ *  cargo yard, venues.js, is built out over the open water there; below the island, so the village never moves). It does
  *  not depend on the level. Its anchor is the footpath's foot. `data` is the classic dock record. */
 export function dockVenue(D) {
   return {

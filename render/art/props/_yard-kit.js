@@ -1,5 +1,5 @@
-// Shared pixel kit for the industrial props (steam and portal cranes, gantries, container stacks, brick stores, tanks,
-// rails, wagons, masts, paved aprons). Original art in the style of the other engine props: 5-tone ramps (shadows toward
+// Shared pixel kit for the port props (cranes, cargo lots, stores, casks, carts and the like): a Surf with rects, iso helpers,
+// paved aprons and timber. Original art in the style of the other engine props: 5-tone ramps (shadows toward
 // indigo, highlights toward warm yellow), light from the front left (+y faces lit, +x faces in shade), a 1px tinted
 // outline. World px: 16 a tile; the foot point (0, 0, 0) is the footprint's north corner; view = (x - y, (x + y) / 2 - z).
 // Pure and deterministic: no clock, no randomness (h2 for per-piece variety).
@@ -84,5 +84,5 @@ export function footExtent(w, h, z0, z1, m = [0, 0, 0, 0]) {
   return [e[0] - m[0], e[1] - m[1], e[2] + m[2], e[3] + m[3]];
 }
 
-/** Container colours (muted, so a yard reads as a patchwork, not a rainbow). */
+/** Cargo colours (muted, so a yard reads as a patchwork, not a rainbow). */
 export const BOX_COLS = ['#b0473a', '#3f6e9e', '#4f8a5b', '#d08a3a', '#5a8f96', '#8c8a84', '#c9b24a', '#7a4f7e', '#a35d3a'].map(ramp);

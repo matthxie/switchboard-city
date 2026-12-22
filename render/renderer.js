@@ -88,7 +88,7 @@ const MAP_SIG_MS = 2;
 const AIR_DEPTH = 1 << 24;
 const WATERSIDE = new Set([...CRAFT.CRAFT_KINDS, CARRIER_KIND]);
 /** The vehicles a 'cart' actor may be drawn as (its `model`; anything else is the hand cart). */
-const CART_MODELS = new Set(['cart', 'lorry', 'straddle']);
+const CART_MODELS = new Set(['cart', 'oxcart', 'golem']);
 const SWEEP_FROM = 0.4;   // night amount from which a lighthouse sweeps
 const ck = (cx, cy) => cx + ',' + cy;
 const chunkIdx = (tx, ty) => [Math.floor(tx / CHUNK), Math.floor(ty / CHUNK)];

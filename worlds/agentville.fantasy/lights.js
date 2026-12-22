@@ -17,10 +17,12 @@ export function lightsFor(o) {
   // lamps and the lighthouse keep the engine's default pools
   if (o?.model === 'beacon') return [{ r: 60, warm: 1, flicker: 0.05, dx: 0, dy: 36 }];
   if (o?.model === 'buoy') return [{ r: 18, warm: 0, flicker: 0.1, dx: 0, dy: 14 }];
-  // the port's (venues.js, tiers 5-7): a floodlight mast throws a wide cold pool on the yard round it and burns bright at its
-  // head; a quay gantry shows a small lamp up on its apex; the customs house a warm pool at its porch
-  if (o?.model === 'floodmast') return [{ r: 120, warm: 0, flicker: 0, dx: 0, dy: 6 }, { r: 20, warm: 0.3, flicker: 0, dx: 0, dy: 66 }];
-  if (o?.model === 'quaygantry') return [{ r: 34, warm: 0, flicker: 0, dx: 0, dy: 40 }];
+  // the port's (venues.js, tiers 5-7): lantern light, warm and amber like the rest of the town: a lantern post (lightorb
+  // v1) a warm pool round its foot and a glow at its cage; an orb post (v0) a smaller warm pool and only a small arcane-blue
+  // glint at its orb; the customs house a warm pool at its porch. Rune cranes cast nothing (no band of cold light)
+  if (o?.model === 'lightorb') return (o.variant | 0) % 2
+    ? [{ r: 64, warm: 1, flicker: 0.12, dx: 0, dy: 6 }, { r: 12, warm: 1, flicker: 0.12, dx: 0, dy: 60 }]
+    : [{ r: 44, warm: 0.9, flicker: 0.08, dx: 0, dy: 6 }, { r: 10, warm: 0, flicker: 0.1, dx: 0, dy: 70 }];
   if (o?.model === 'customs') return [{ r: POOL_R.door + 6, warm: 1, flicker: 0.05, dx: 0, dy: 2 }];
   if (!o || o.kind !== 'building') return null;
   const out = [], c = centre(o);

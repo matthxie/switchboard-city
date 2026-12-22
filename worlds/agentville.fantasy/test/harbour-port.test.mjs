@@ -23,10 +23,14 @@ const assign = (t, specs, prev = {}) => assignBerths({ id: 'dock', kind: 'harbou
 test('each tier from 5 is a step of technology: what it builds and what it retires', () => {
   const has = (t, ...ms) => ms.forEach(m => assert.ok(models(t).has(m), `tier ${t} has ${m}`));
   const not = (t, ...ms) => ms.forEach(m => assert.ok(!models(t).has(m), `tier ${t} has no ${m}`));
-  not(4, 'steamcrane', 'customs', 'bondstore', 'portalcrane', 'apron', 'quaygantry');
-  has(5, 'steamcrane', 'customs', 'bondstore', 'watertower', 'coalheap'); not(5, 'crane', 'portalcrane', 'rails', 'apron');
-  has(6, 'portalcrane', 'rails', 'wagons', 'boxes', 'tank', 'apron'); not(6, 'steamcrane', 'watertower', 'quaygantry', 'warehouse');
-  has(7, 'quaygantry', 'floodmast', 'boxes', 'apron'); not(7, 'steamcrane', 'bw.south');
+  not(4, 'treadcrane', 'customs', 'bondstore', 'jibcrane', 'apron', 'runecrane');
+  has(5, 'treadcrane', 'customs', 'bondstore', 'cistern', 'goodsheap'); not(5, 'crane', 'jibcrane', 'track', 'apron');
+  has(6, 'jibcrane', 'track', 'drays', 'cargolot', 'cask', 'apron', 'slipway', 'ropewalk', 'timberstack', 'sawpit');
+  not(6, 'treadcrane', 'cistern', 'runecrane', 'warehouse', 'exchange');
+  has(7, 'runecrane', 'lightorb', 'cargolot', 'minecarts', 'exchange', 'apron'); not(7, 'treadcrane', 'slipway', 'bw.south');
+  // a fantasy port: nothing of the industrial age at any tier
+  const MODERN = /steam|portal|gantry|flood|tank|boxes|rails|wagons|container|lorry|straddle|feeder|watertower|coal/;
+  for (let t = 1; t <= 7; t++) for (const m of models(t)) assert.ok(!MODERN.test(m), `tier ${t}: ${m} is not of the setting`);
   for (const t of [5, 6, 7]) assert.ok(planAt(t).objects.filter(o => o.model === 'pier').every(o => o.variant >= 4), `tier ${t}: stone piers`);
   assert.ok(planAt(4).objects.filter(o => o.model === 'pier').every(o => o.variant < 4), 'tier 4: timber piers');
   const n = [4, 5, 6, 7].map(t => planAt(t).objects.length);
@@ -122,10 +126,10 @@ test('the site: west far enough for the terminal, deep enough for its anchorage,
   assert.ok(G.wharf.y0 > G.tail && G.yard.y0 >= D.sea + 3, 'the terminal is out at sea, past the reach of the island');
 });
 
-test('vehicles: carts at tier 5, lorries at 6, straddle carriers and lorries at 7, on paved ground and clear of every block', async () => {
+test('vehicles: hand carts at tier 5, ox carts at 6, cargo golems and ox carts at 7, on paved ground and clear of every block', async () => {
   const { spawnYardVehicles } = await import('../ambient/yard.js');
   const WATER = new Set(mod.terrain.classes.filter(c => c.water).map(c => c.code));
-  const want = { 4: [], 5: ['cart'], 6: ['cart', 'lorry'], 7: ['lorry', 'straddle'] };
+  const want = { 4: [], 5: ['cart'], 6: ['cart', 'oxcart'], 7: ['golem', 'oxcart'] };
   for (const N of [16, 25, 40, 60]) {
     const fx = structuredClone(loadFixture('harbour.json')), L = fx.dock.loading;
     fx.dock.loading = Array.from({ length: N }, (_, i) => ({ ...L[i % L.length], href: `https://example.invalid/dock/pull/${900 + i}` }));
@@ -153,7 +157,7 @@ test('vehicles: carts at tier 5, lorries at 6, straddle carriers and lorries at 
   }
 });
 
-test('vehicles run their routes in the sim (they move, turn, and come back); a big ship at a wharf berth wears the feeder hull', async () => {
+test('vehicles run their routes in the sim (they move, turn, and come back); a big ship at a wharf berth is a galleon', async () => {
   const { fantasyMod, simMod, navMod, SEED } = await import('../../../tools/test-support/engine/sim-harness.mjs');
   // built as the app builds it: with the world's features, so the PRs loading count for the tier (sim-harness buildFrom has none)
   const buildFrom = f => {
@@ -179,6 +183,6 @@ test('vehicles run their routes in the sim (they move, turn, and come back); a b
   }
   for (const a of yard()) { const [x, y] = start.get(a.id); if (Math.abs(a.x - x) + Math.abs(a.y - y) > 0.5 || faces.get(a.id).size > 1) far++; }
   assert.ok(far >= yard().length - 1, 'the vehicles drive');
-  const feeders = [...sim.actors.values()].filter(a => a.kind === 'token' && a.hull === 'feeder');
-  assert.ok(feeders.length > 0 && feeders.every(a => a.model === 'brig' && WHARF_ID.test(a.berth)), 'brigs at the wharf are feeders');
+  const galleons = [...sim.actors.values()].filter(a => a.kind === 'token' && a.hull === 'galleon');
+  assert.ok(galleons.length > 0 && galleons.every(a => a.model === 'brig' && WHARF_ID.test(a.berth)), 'brigs at the wharf are galleons');
 });

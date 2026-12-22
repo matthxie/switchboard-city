@@ -1,4 +1,4 @@
-// Shared kit for the small yard vehicles (lorry, straddle): a vehicle is drawn about its centre (0, 0) heading p.v
+// Shared kit for the small yard vehicles (ox carts, golems): a vehicle is drawn about its centre (0, 0) heading p.v
 // (engine facing: 0 +x, 1 +y, 2 -x, 3 -y). Local boxes are given along (a) and across (b) the heading and turned into
 // world boxes (a quarter turn keeps them axis-aligned), drawn farthest first.
 import { Surf } from './_yard-kit.js';

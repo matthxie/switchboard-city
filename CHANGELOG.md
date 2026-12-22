@@ -2,6 +2,28 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.12
+
+The port of 0.1.11 re-themed for the fantasy world: the same layout, site rect, berth counts, berth assignment and
+vehicle routes, but late-medieval and renaissance craft with a light touch of magic instead of the industrial age.
+Goldens: none re-pinned (tiers 1-4 and the layout are unchanged).
+
+- Tier 5: treadwheel cranes (`treadcrane`) at the pier roots, a cistern, a heap of barrels, sacks and crates
+  (`goodsheap`), beside the customs house and bonded warehouses.
+- Tier 6: stone jib cranes (`jibcrane`) on the piers and the wharf, half-timbered guild warehouses (`bondstore`
+  variants 3-5), a wagon road with parked drays (`track`, `drays`), cargo lots and great casks (`cargolot`, `cask`);
+  the pad west of the basin is a shipyard: a slipway with a hull on the stocks, a rope walk, timber stacks, a saw pit.
+  Ox carts (`oxcart`) run to the wharf and the shipyard.
+- Tier 7: a grand merchant port: rune-lit lifting cranes (`runecrane`) over every other south wharf berth with lantern
+  posts between, a cargo yard of coloured lots of crates, bales and barrels, a mine-cart line (`track` v1,
+  `minecarts`), great casks, the guild exchange with its tower (`exchange`), lantern and orb posts (`lightorb`), cargo
+  golems (`golem`) between the lots and the cranes. The tier-7 apron is flagstone.
+- Brigs at a wharf berth are galleons (`galleon`), drawn at 0.72 scale (a 52 px hull, about 63 px overall) so
+  neighbours 5 tiles apart have clear water between them; berth counts are unchanged.
+- Night: the port's light is warm lantern pools; orb posts add only a small arcane-blue glint, rune cranes cast none.
+- Removed engine props (0.1.11, not used elsewhere): steamcrane, portalcrane, quaygantry, floodmast, watertower,
+  coalheap, tank, boxes, rails, wagons, lorry, straddle, feeder. A `cart` actor's `model` may now be cart, oxcart, golem.
+
 ## 0.1.11
 
 The harbour grows into a port: each tier from 5 is a step of technology and density, not only a bigger harbour. Goldens:
