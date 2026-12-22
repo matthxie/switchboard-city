@@ -65,6 +65,9 @@ export function venueTiles(world, venueId) {
 }
 /** Which side of its pier a berth lies on: -1 west of it, +1 east of it; `deck` = the pier tile beside the ship's middle. */
 export function berthSide(world, venue, b) {
+  // a hull alongside a wharf face running along x (facing 0 or 2, venues.js wharf berths): the wharf is north of it
+  const f = b?.berthFace ?? b?.face;
+  if ((f === 0 || f === 2) && WHARF_BERTH.test(String(b?.berth ?? b?.id ?? ''))) return { side: -1, deck: { tx: b.tx + (SHIP_LEN >> 1), ty: b.ty - 1 } };
   const mid = b.ty + (SHIP_LEN >> 1), piers = pierTiles(world, venue?.id);
   if (piers.has(`${b.tx + 1},${mid}`)) return { side: -1, deck: { tx: b.tx + 1, ty: mid } };
   if (piers.has(`${b.tx - 1},${mid}`)) return { side: 1, deck: { tx: b.tx - 1, ty: mid } };
@@ -90,7 +93,7 @@ function edgePoint(world, x, y, dir) {
 }
 /** Hull length in tiles per class (classic dock-art SHIPS L, 16 px a tile): a brig is longer than its berth. */
 export const HULL_TILES = Object.freeze({ dinghy: 26 / 16, cutter: 46 / 16, brig: 72 / 16 });
-const PIER_BERTH = /^p\d/;
+const PIER_BERTH = /^p\d/, WHARF_BERTH = /^w\d/;
 // parity: har.brig-takes-two-berths
 /** Hull centre of a ship moored at berth b ({ tx, ty, berth?, model? }): the middle of the berth, except a hull longer than
  *  its berth on a pier (a brig, which venues.js assign gave the berth inside this one too), whose bow sits at the berth's
@@ -110,6 +113,8 @@ function moor(a, ctx) {
   a.warp = m; a.moor = { x: m.x, y: m.y, berth: a.berth, tx: a.tx, ty: a.ty, model: a.model };
   a.path = undefined; a.state = 'moored'; a.sailing = false; a.anim = 'idle';
   a.face = a.berthFace ?? 1;   // along the pier, bow out to sea (venues.js MOOR_FACE)
+  // a brig at a wharf berth (venues.js, tier 6+) is a container feeder there; it keeps that hull as it sails
+  a.hull = a.model === 'brig' && WHARF_BERTH.test(String(a.berth ?? '')) ? 'feeder' : undefined;
 }
 
 /** Cast-off times for every departing ship without one, in departure order: CAST_STAGGER s apart, never before `since`. */
@@ -134,7 +139,9 @@ function castOff(a, ctx) {
   // alongside the edge (its facing across the sea direction: a quay bay with along) backs out of its bay to the middle
   // of the lane of water beside it.
   const along = ((a.berthFace ?? 1) & 1) === (dir.dy ? 0 : 1), back = along ? Math.ceil(SHIP_LEN / 2) : BACK_OFF;
-  const off = dir.dy ? { x: p.x + side * back, y: p.y } : { x: p.x, y: p.y + side * back };
+  // a hull along the wharf's south face (venues.js wharf berths) backs straight off it, out to sea
+  const wharfFace = along && dir.dy && WHARF_BERTH.test(String(a.berth ?? ''));
+  const off = wharfFace ? { x: p.x, y: p.y + dir.dy * 1.5 } : dir.dy ? { x: p.x + side * back, y: p.y } : { x: p.x, y: p.y + side * back };
   a.depart.locked = true;
   a.state = 'sailing'; a.sailing = true; a.speed = SAIL_SPEED; a.escort = a.escort ?? null;
   setPath(a, [off.x, off.y, ...seaCourse(ctx.world, v, off, dir)]);

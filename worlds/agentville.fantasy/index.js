@@ -26,17 +26,18 @@ import cart, { spawnCarts } from './ambient/cart.js';
 import critter, { spawnCritters } from './ambient/critter.js';
 import ship, { tug, rowboat, gull, spawnHarbourLife } from './ambient/ship.js';
 import porter, { spawnPorters } from './ambient/porter.js';
+import { routed, spawnYardVehicles } from './ambient/yard.js';
 
 /** Every ambient actor spec for a world; r(...keys) is the sim's stateless ambient rand. 'token' actors (one ship per PR at
  *  a harbour berth) are made by the engine (sim/tokens.js), not here; their behaviour is ship.js. */
 function spawn(world, r) {
-  return [...spawnTownsfolk(world, r), ...spawnCarts(world, r), ...spawnCritters(world, r), ...spawnHarbourLife(world, r), ...spawnPorters(world, r)];
+  return [...spawnTownsfolk(world, r), ...spawnCarts(world, r), ...spawnCritters(world, r), ...spawnHarbourLife(world, r), ...spawnPorters(world, r), ...spawnYardVehicles(world, r)];
 }
 
 /** mod.actors: paper-doll folk (M6 P2) over the Ninja Adventure sticker fallback. */
 export const ACTORS = Object.freeze({ parts: FOLK_PARTS, anims: FOLK_ANIMS, lookOf: folkLookOf, size: Object.freeze({ w: 16, h: 24 }), fallback: ACTORS_FALLBACK_DECL.fallback });
 
-export const AMBIENT = Object.freeze({ behaviours: Object.freeze({ folk: townsfolk, cart, critter, token: ship, tug, rowboat, gull, porter }), spawn });
+export const AMBIENT = Object.freeze({ behaviours: Object.freeze({ folk: townsfolk, cart: routed(cart), critter, token: ship, tug, rowboat, gull, porter }), spawn });
 
 export default {
   id: 'agentville.fantasy', name: 'Agentville Fantasy', version: '1.0.0', apiVersion: 1, extends: 'agentville.base',

@@ -6,18 +6,27 @@
 //
 // Size: the harbour follows the lifetime PRs sailed (load.merged: tiers at 10/40/120) and never
 // shrinks below that; the PRs loading now can grow it further (tiers at 4/8/13/21/31/46) and that part shrinks only
-// after ten minutes of needing less (shrinkAfterMs: the engine holds the level). Tiers 5-7 come from the load alone: the
-// five piers lengthen (5, 6, then 8 berths a side against tier 4's 3) and the basin, breakwater and anchorage move out
-// to sea with them; the cove is not widened, so the village never moves. The lifetime rank (load.rank, the classic dock
-// level 1..5) adds its touches: pier-head lamps (2+), the warehouse (3+), the tier-1 crane (4+), the flag and the second
-// pier-head lamp (5). Both are packed into the venue level: level = tier + 4 * (rank - 1), 1..20, for tiers 1-4 (as
-// before, so a saved level keeps its meaning), and 20 + 5 * (tier - 5) + rank, 21..35, for tiers 5-7.
+// after ten minutes of needing less (shrinkAfterMs: the engine holds the level). Tiers 5-7 come from the load alone and
+// turn the harbour into a port, a step of technology each (DEVELOPMENT below): tier 5 stone piers, steam cranes and a
+// customs house, bonded warehouses, a water tower and a coal heap in the clearing behind the quay; tier 6 a rail siding
+// with wagons, steel portal cranes, the south breakwater widened into a wharf for the big ships and a tank farm on land
+// reclaimed west of the basin; tier 7 a container terminal: the wharf and the west yard become one terminal with quay
+// gantries, container blocks, floodlights and berths along both faces. The piers stop at 6 berths a side (tier 6); the
+// wharf berths take the rest. The cove is not widened and the site rect does not change with the level, so the village
+// never moves: the terminal is built out over open water (rows sea + 3 on, where no seed ever has land) and inside the
+// clearing. The lifetime rank (load.rank, the classic dock level 1..5) adds its touches: pier-head lamps (2+), the
+// warehouse (3+), the tier-1 crane (4+), the flag and the second pier-head lamp (5). Both are packed into the venue
+// level: level = tier + 4 * (rank - 1), 1..20, for tiers 1-4 (as before, so a saved level keeps its meaning), and
+// 20 + 5 * (tier - 5) + rank, 21..35, for tiers 5-7.
 //
 // `plan` lays out, by tier: plank piers (walkable decks), a stone quay (tier 2+, a walkable deck), the crate yard,
-// cranes, warehouses, lamps, channel buoys, a breakwater with a lighthouse and a beacon (tier 3+), and berths: pier
-// berths (ids p<pier><w|e><n>, the main pier first) then berths at anchor (ids a<n>) for the overflow.
+// cranes, warehouses, lamps, channel buoys, a breakwater with a lighthouse and a beacon (tier 3+), the port's own
+// buildings and yards (tier 5+), and berths: pier berths (ids p<pier><w|e><n>, the main pier first), wharf berths (ids
+// w<n>, tier 6+: one big ship each, along the wharf) then berths at anchor (ids a<n>) for the overflow.
 // Models are engine-scale props (web/src/engine/art/props): pier, bollard, skiff, lamp, banner, crates, quay, crane,
-// warehouse, buoy, breakwater, lighthouse, beacon.
+// warehouse, buoy, breakwater, lighthouse, beacon; from tier 5 also steamcrane, portalcrane, quaygantry, customs,
+// bondstore, watertower, coalheap, tank, rails, wagons, boxes, apron, floodmast. The port's vehicles (hand carts, lorries,
+// straddle carriers) are ambient actors (ambient/yard.js), and a brig at a wharf berth wears the feeder hull (ambient/ship.js).
 
 // parity: har.tiers-1-4-by-prs-loading
 /** Harbour tier by PRs loading now (classic dock-art.js tierFor). */
@@ -61,9 +70,14 @@ function level(load, prev) {
 // parity: har.berths-and-at-anchor, har.cranes, har.crate-yard, har.warehouses, har.level-touches, har.beacon
 const FIVE = [-2, -1, 0, 1, 2];
 const PIERS = [null, [0], [-1, 0, 1], [-2, -1, 0, 1], FIVE, FIVE, FIVE, FIVE];
-const UNITS = [null, 4, 4, 5, 6, 10, 12, 16];   // classic berth units per pier side (26 px each); a berth here is 2 of them
+const UNITS = [null, 4, 4, 5, 6, 10, 12, 12];   // classic berth units per pier side (26 px each); a berth here is 2 of them
 const PITCH = 7, PIER_W = 2, SHIP = 3;   // tiles
-export const PIER_ID = /^p\d/;           // pier berth ids; anything else is at anchor
+export const PIER_ID = /^p\d/;           // pier berth ids
+export const WHARF_ID = /^w\d/;          // wharf berth ids (tier 6+): one big ship each; anything else is at anchor
+/** Wharf berths lie WHARF_PITCH tiles apart along the wharf face: a brig's hull (4.5 tiles) fits one with room to spare. */
+export const WHARF_PITCH = 5;
+/** How far west of the main pier the tier-7 terminal reaches (its west face), and the site rect's west edge past it. */
+export const TERMINAL_WEST = 40, SITE_WEST = 46;
 // parity: har.ships-along-the-pier
 /** A moored ship lies along its pier, bow out to sea (+y): engine facing 1 (SW on screen, the art's 'S' heading), as
  *  classic dock-art moors every ship heading 'S'. Facing 2 (-x) laid every hull across its pier, so a brig sat on the
@@ -88,14 +102,108 @@ export function harbourGeom({ cx, foot, sea }, lv) {
     bw = { yb, xw, tip, xe, mouth: xmax + 5 };
   }
   const quay = hasQuay ? { x0: bw ? bw.xw - 1 : xmin - 4, x1: bw ? bw.xe + 1 : xmax + 4, y0: foot, y1: sea + 1 } : null;
-  return { tier, rank, cx, foot, sea, quay, y0, tail, per, piers, xmin, xmax, bw };
+  // tier 6+: the south arm of the breakwater is widened into a wharf (3 rows; the terminal's 4 at tier 7, run west to
+  // TERMINAL_WEST); its berths lie along the south face, WHARF_PITCH apart, and stop short of the lighthouse and the mouth.
+  // Tier 6 adds a pad reclaimed west of the basin (the tank farm), tier 7 the terminal's container yard there. Both start at
+  // row sea + 3: the island never reaches past sea + 2 beside the cove (land.js: the land is at most 8 rows past the town,
+  // the quay row is 5), so they never land on the island whatever the seed.
+  let wharf = null, yard = null;
+  if (tier >= 6 && bw) {
+    const x0 = tier >= 7 ? cx - TERMINAL_WEST : bw.xw, y1 = bw.yb + 3;   // four rows: sheds or gantry backs, the road, the crane rails
+    wharf = { x0, x1: bw.tip + 1, y0: bw.yb, y1 };
+    yard = tier >= 7 ? { x0, x1: bw.xw - 1, y0: sea + 3, y1: bw.yb - 1 } : { x0: bw.xw - 13, x1: bw.xw - 1, y0: sea + 3, y1: sea + 11 };
+  }
+  return { tier, rank, cx, foot, sea, quay, y0, tail, per, piers, xmin, xmax, bw, wharf, yard };
+}
+
+/** The wharf berths (tier 6+), in fill order: along the wharf's south face west to east (a hull ends 3.75 tiles past its
+ *  berth, short of the lighthouse at the tip), then (tier 7) the terminal's west face north to south. A hull lies alongside
+ *  the wharf (facing 0 along the south face, 1 along the west face). */
+export function wharfBerths(G) {
+  const { wharf, yard, bw, tier } = G, out = [];
+  if (!wharf) return out;
+  for (let x = wharf.x0 + 1; x + 4 <= bw.tip; x += WHARF_PITCH) out.push({ id: `w${out.length}`, tx: x, ty: wharf.y1 + 1, face: 0 });
+  if (tier >= 7) for (let y = yard.y0 + 1; y + 4 <= wharf.y0; y += WHARF_PITCH) out.push({ id: `w${out.length}`, tx: yard.x0 - 1, ty: y, face: 1 });
+  return out;
+}
+
+// parity: har.port-development
+/** Tier 5+: the port's own buildings and yards, a step of technology a tier.
+ *  - The back rows (the clearing between the town and the quay: rows foot-3..foot-1 over the cove's columns cx-20..cx+24,
+ *    land for every seed; the footpath is cx..cx+1, the crate yard cx+2..cx+7): the customs house and bonded warehouses
+ *    from tier 5 with a water tower and a coal heap; from tier 6 a rail siding with wagons along the back row, container
+ *    stacks and fuel tanks in place of the water tower and the coal.
+ *  - The wharf (tier 6: portal cranes and transit sheds; tier 7: a quay gantry over every south berth and floodlights).
+ *  - The land reclaimed west of the basin (tier 6: a tank farm with a coal heap, a shed and a siding; tier 7: the
+ *    terminal's container yard: a rail head with container wagons, eight container blocks, tanks, a freight shed and
+ *    floodlights, laid out with lanes between the blocks for the straddle carriers). */
+function develop(G, add) {
+  const { tier, cx, foot, wharf, yard } = G, R0 = foot - 3, R1 = foot - 2;
+  const put = (dx, ty, o) => add({ kind: 'prop', tx: cx + dx, ty, walk: 'block', ...o });
+  const wh = (x, ty, o) => add({ kind: 'prop', tx: x, ty, walk: 'block', ...o });
+  // ---- the back rows
+  put(-6, R1, { id: 'customs', model: 'customs', w: 4, h: 2, z: 48 });
+  put(-12, R1, { id: 'bond0', model: 'bondstore', w: 4, h: 2, z: 34, variant: 0 });
+  put(-18, R1, { id: 'bond1', model: 'bondstore', w: 4, h: 2, z: 34, variant: 1 });
+  if (tier === 5) {
+    put(9, R1, { id: 'watertower', model: 'watertower', w: 2, h: 2, z: 56 });
+    put(13, R1, { id: 'bond2', model: 'bondstore', w: 4, h: 2, z: 34, variant: 2 });
+    put(18, R1, { id: 'bond3', model: 'bondstore', w: 4, h: 2, z: 34, variant: 3 });
+    put(22, R1, { id: 'coal', model: 'coalheap', w: 3, h: 2, z: 10 });
+    [[-19, 3, 0], [-14, 4, 1], [-8, 5, 2], [11, 3, 1], [17, 4, 0], [23, 2, 2]].forEach(([dx, n, v], i) =>
+      put(dx, R0, { id: `stack${i}`, model: 'crates', z: 8 + 7 * Math.ceil(n / 3), variant: v, walk: 'floor' }));
+  } else {
+    put(-20, R0, { id: 'siding', model: 'rails', w: 45, h: 1, z: 2, walk: 'floor' });
+    put(-18, R0, { id: 'wagons0', model: 'wagons', w: 5, h: 1, z: 18, variant: 0 });
+    put(12, R0, { id: 'wagons1', model: 'wagons', w: 5, h: 1, z: 18, variant: tier >= 7 ? 1 : 0 });
+    put(8, R1, { id: 'boxes.b0', model: 'boxes', w: 3, h: 2, z: 26, variant: 0 });
+    if (tier >= 7) put(13, R1, { id: 'boxes.b1', model: 'boxes', w: 4, h: 2, z: 26, variant: 1 });
+    else put(13, R1, { id: 'bond2', model: 'bondstore', w: 4, h: 2, z: 34, variant: 2 });
+    put(18, R1, { id: 'tank.b0', model: 'tank', w: 2, h: 2, z: 30, variant: 0 });
+    put(21, R1, { id: 'tank.b1', model: 'tank', w: 2, h: 2, z: 30, variant: 1 });
+    put(23, R1, { id: 'boxes.b2', model: 'boxes', w: 2, h: 2, z: 26, variant: 2 });
+  }
+  if (!wharf) return;
+  // ---- the wharf, and the land reclaimed west of the basin: paved decks over the water (walkable)
+  add({ id: 'wharf', kind: 'venue', model: 'apron', tx: wharf.x0, ty: wharf.y0, w: wharf.x1 - wharf.x0 + 1, h: wharf.y1 - wharf.y0 + 1, z: 6, deck: true, variant: tier >= 7 ? 1 : 0 });
+  add({ id: 'yard', kind: 'venue', model: 'apron', tx: yard.x0, ty: yard.y0, w: yard.x1 - yard.x0 + 1, h: yard.y1 - yard.y0 + 1, z: 6, deck: true, variant: tier >= 7 ? 1 : 0 });
+  const south = wharfBerths(G).filter(b => b.face === 0);
+  if (tier === 6) {
+    south.forEach((b, i) => { if (i % 2 === 0) wh(b.tx + 1, wharf.y1, { id: `pcrane${i}`, model: 'portalcrane', w: 2, h: 1, z: 60 }); });
+    [cx - 15, cx + 3].forEach((x, i) => wh(x, wharf.y0, { id: `transit${i}`, model: 'bondstore', w: 4, h: 2, z: 34, variant: 3 + i }));
+    [cx - 18, cx - 6, cx + 9].forEach((x, i) => wh(x, wharf.y0, { id: `lamp.w${i}`, model: 'lamp', z: 20, walk: 'floor' }));
+    const { x0, x1, y0, y1 } = yard;
+    [[x0 + 1, y0 + 1], [x0 + 4, y0 + 1], [x0 + 1, y0 + 4], [x0 + 4, y0 + 4]].forEach(([x, y], i) => wh(x, y, { id: `tank${i}`, model: 'tank', w: 2, h: 2, z: 30, variant: i }));
+    wh(x0 + 8, y0 + 1, { id: 'coal.y', model: 'coalheap', w: 3, h: 2, z: 10 });
+    wh(x0 + 8, y0 + 4, { id: 'shed.y', model: 'bondstore', w: 4, h: 2, z: 34, variant: 4 });
+    wh(x0, y1 - 1, { id: 'siding.y', model: 'rails', w: x1 - x0 + 1, h: 1, z: 2, walk: 'floor' });
+    wh(x0 + 1, y1 - 1, { id: 'wagons.y', model: 'wagons', w: 5, h: 1, z: 18, variant: 0 });
+    [[x1, y0], [x0, y1]].forEach(([x, y], i) => wh(x, y, { id: `lamp.y${i}`, model: 'lamp', z: 20, walk: 'floor' }));
+    return;
+  }
+  // tier 7: the container terminal
+  south.forEach((b, i) => {
+    wh(b.tx + 1, wharf.y0 + 1, { id: `gantry${i}`, model: 'quaygantry', w: 2, h: 3, z: 90 });
+    if (i % 2 === 1) wh(b.tx + 4, wharf.y1, { id: `flood.w${i}`, model: 'floodmast', z: 70 });
+  });
+  const { x0, x1, y0 } = yard;
+  wh(x0, y0 + 1, { id: 'railhead', model: 'rails', w: x1 - x0 + 1, h: 1, z: 2, walk: 'floor' });
+  [x0 + 1, x0 + 10].forEach((x, i) => wh(x, y0 + 1, { id: `wagons.y${i}`, model: 'wagons', w: 6, h: 1, z: 18, variant: 1 }));
+  for (const [j, dy] of [4, 8, 12, 16].entries()) for (const [i, dx] of [2, 9].entries()) {
+    wh(x0 + dx, y0 + dy, { id: `block${j}.${i}`, model: 'boxes', w: 6, h: 2, z: 30, variant: 2 * j + i + 3 });
+  }
+  [[x1 - 3, y0 + 4], [x1 - 1, y0 + 4], [x1 - 3, y0 + 7], [x1 - 1, y0 + 7]].forEach(([x, y], i) => wh(x, y, { id: `tank.y${i}`, model: 'tank', w: 2, h: 2, z: 30, variant: i }));
+  wh(x1 - 3, y0 + 11, { id: 'cfs', model: 'bondstore', w: 4, h: 2, z: 34, variant: 4 });
+  wh(x1 - 3, y0 + 15, { id: 'boxes.y', model: 'boxes', w: 4, h: 2, z: 30, variant: 11 });
+  [[x0 + 8, y0 + 6], [x0 + 8, y0 + 14], [x1 - 4, y0 + 10], [x0 + 1, y0 + 10], [x0 + 1, y0 + 18]].forEach(([x, y], i) =>
+    wh(x, y, { id: `flood.y${i}`, model: 'floodmast', z: 70 }));
 }
 
 function plan({ site, level: lv }) {
   const d = site.data && typeof site.data === 'object' ? site.data : {};
   const cx = Number.isInteger(d.cx) ? d.cx : site.anchor.tx, foot = Number.isInteger(d.foot) ? d.foot : site.anchor.ty;
   const sea = Number.isInteger(d.sea) ? d.sea : foot + 1;
-  const G = harbourGeom({ cx, foot, sea }, lv), { tier, rank, quay, y0, tail, per, piers, xmin, xmax, bw } = G;
+  const G = harbourGeom({ cx, foot, sea }, lv), { tier, rank, quay, y0, tail, per, piers, xmin, xmax, bw, wharf, yard } = G;
   const objects = [], nodes = { foot: { tx: cx, ty: foot }, yard: quay ? { tx: cx + 3, ty: foot - 1 } : { tx: cx, ty: foot } };
   const add = o => objects.push({ z: 0, walk: 'floor', variant: 0, w: 1, h: 1, ...o });
 
@@ -112,8 +220,13 @@ function plan({ site, level: lv }) {
       nodes[`deck-${id}`] = { tx: side === 'w' ? x : x + 1, ty };   // where a porter stands to load this berth
     }
   }
+  // wharf berths (tier 6+): along the wharf's south face, then (tier 7) the terminal's west face; a hull lies alongside.
+  // No deck nodes for them: a porter finds the wharf beside the hull (ship.js berthSide), and the 60 pier deck nodes of
+  // tiers 6-7 already come near the engine's MAX_NODES (64).
+  for (const b of wharfBerths(G)) berths.push({ id: b.id, tx: b.tx, ty: b.ty, face: b.face });
   const anchors = [];
-  if (bw) for (let x = bw.xw + 2; x < bw.tip - 2; x += 3) anchors.push([x, bw.yb + 4]);
+  if (wharf) for (let x = wharf.x0 + 2; x < bw.tip - 2; x += 3) anchors.push([x, wharf.y1 + 6]);
+  else if (bw) for (let x = bw.xw + 2; x < bw.tip - 2; x += 3) anchors.push([x, bw.yb + 4]);
   else {
     const ay = tail + 4;
     anchors.push(...piers.map(p => [p.x + 1, ay]), [xmin - 6, ay], [xmax + 6, ay - 1], [xmin - 12, ay + 1], [xmax + 12, ay]);
@@ -124,14 +237,18 @@ function plan({ site, level: lv }) {
   const top = quay ? quay.y1 + 1 : sea;
   for (const { k, x } of piers) {
     for (let ty = top, n = 0; ty <= tail; ty += SHIP, n++) {
-      add({ id: `pier${k + 2}.${n}`, kind: 'venue', model: 'pier', tx: x, ty, w: PIER_W, h: Math.min(SHIP, tail - ty + 1), deck: true, variant: (k + 2 + n) & 3 });
+      // tier 5+: stone piers (variants 4..7 of the pier art)
+      add({ id: `pier${k + 2}.${n}`, kind: 'venue', model: 'pier', tx: x, ty, w: PIER_W, h: Math.min(SHIP, tail - ty + 1), deck: true, variant: ((k + 2 + n) & 3) + (tier >= 5 ? 4 : 0) });
     }
     for (let j = 0; j < per; j++) for (const bx of [x, x + PIER_W - 1]) {
       add({ id: `bol${k + 2}.${bx - x}.${j}`, kind: 'prop', model: 'bollard', tx: bx, ty: y0 + 1 + j * SHIP, z: 6, variant: (k + 2) & 3 });
     }
     if (rank >= 2) add({ id: `lamp.p${k + 2}w`, kind: 'prop', model: 'lamp', tx: x, ty: tail, z: 20 });
     if (rank >= 5) add({ id: `lamp.p${k + 2}e`, kind: 'prop', model: 'lamp', tx: x + 1, ty: tail, z: 20 });
-    if (tier >= 3 || (tier === 2 && k !== 0)) add({ id: `crane.p${k + 2}`, kind: 'prop', model: 'crane', tx: x, ty: y0, z: 46, walk: 'block' });
+    // the crane at the pier root: timber (tiers 2-4), a steam crane (5), a steel portal crane over the whole pier (6+)
+    if (tier >= 6) add({ id: `crane.p${k + 2}`, kind: 'prop', model: 'portalcrane', tx: x, ty: y0, w: PIER_W, z: 60, walk: 'block' });
+    else if (tier === 5) add({ id: `crane.p${k + 2}`, kind: 'prop', model: 'steamcrane', tx: x, ty: y0, z: 52, walk: 'block' });
+    else if (tier >= 3 || (tier === 2 && k !== 0)) add({ id: `crane.p${k + 2}`, kind: 'prop', model: 'crane', tx: x, ty: y0, z: 46, walk: 'block' });
   }
 
   if (!quay) {
@@ -153,7 +270,8 @@ function plan({ site, level: lv }) {
     { const b = xmin - 2, w = Math.min(4, b - quay.x0 + 1); if (w >= 2) gaps.push([b - w + 1, w]); }
     for (let i = 0; i + 1 < piers.length; i++) if (piers[i].k !== 0) gaps.push([piers[i].x + 3, 3]);
     const want = tier >= 3 ? gaps : rank >= 3 ? gaps.filter(g => g[0] > xmin).slice(-1) : [];
-    want.forEach(([tx, w], i) => add({ id: `shed${i}`, kind: 'prop', model: 'warehouse', tx, ty: foot, w, h: 2, z: 30, walk: 'block', variant: i % 5 }));
+    // tier 6+: the timber sheds are rebuilt in brick
+    want.forEach(([tx, w], i) => add({ id: `shed${i}`, kind: 'prop', model: tier >= 6 ? 'bondstore' : 'warehouse', tx, ty: foot, w, h: 2, z: 30, walk: 'block', variant: i % 5 }));
   }
 
   if (tier === 2) {
@@ -166,10 +284,11 @@ function plan({ site, level: lv }) {
   }
   if (bw) {
     // the breakwater: a west arm down from the quay and along the basin's south side to the lighthouse, an east mole
-    // with the beacon on its end; the mouth between them is marked with buoys
+    // with the beacon on its end; the mouth between them is marked with buoys. Tier 6+: the south side is the wharf and the
+    // west arm a paved causeway out to it (a walkable deck).
     const { yb, xw, tip, xe, mouth } = bw, from = quay.y1 + 1;
-    add({ id: 'bw.west', kind: 'prop', model: 'breakwater', tx: xw, ty: from, w: 1, h: yb - from, z: 8 });
-    add({ id: 'bw.south', kind: 'prop', model: 'breakwater', tx: xw, ty: yb, w: tip - xw, h: 1, z: 8 });
+    add({ id: 'bw.west', kind: 'prop', model: 'breakwater', tx: xw, ty: from, w: 1, h: yb - from, z: 8, ...(wharf ? { deck: true } : {}) });
+    if (!wharf) add({ id: 'bw.south', kind: 'prop', model: 'breakwater', tx: xw, ty: yb, w: tip - xw, h: 1, z: 8 });
     add({ id: 'bw.east', kind: 'prop', model: 'breakwater', tx: xe, ty: from, w: 1, h: yb - from + 1, z: 8 });
     add({ id: 'lighthouse', kind: 'prop', model: 'lighthouse', tx: tip, ty: yb, w: 2, h: 2, z: 68, walk: 'block' });
     add({ id: 'beacon', kind: 'prop', model: 'beacon', tx: xe, ty: yb + 1, z: 30, walk: 'block' });
@@ -177,11 +296,12 @@ function plan({ site, level: lv }) {
       add({ id: `buoy.m${i}`, kind: 'prop', model: 'buoy', tx, ty, z: 12, variant: v }));
     nodes.mouth = { tx: mouth, ty: yb };
     nodes.offing = { tx: mouth, ty: yb + 8 };
-    nodes.tug = { tx: tip - 5, ty: yb - 2 };
+    if (!wharf) nodes.tug = { tx: tip - 5, ty: yb - 2 };   // (not read; left out from tier 6, where it was the 65th node)
   } else {
     nodes.mouth = { tx: cx + 1, ty: tail + 2 };
     nodes.offing = { tx: cx + 1, ty: tail + 9 };
   }
+  if (tier >= 5) develop(G, add);
   return { objects, nodes, berths };
 }
 
@@ -194,46 +314,58 @@ export const BRIG_SPAN = 2;
 const innerOf = (pier, b) => pier.find(o => o.tx === b.tx && o.ty === b.ty - SHIP) ?? null;
 
 /** Which berth each harbour PR takes (VenueDef.assign; the 5th argument tells ship classes). Stable: a PR keeps the
- *  berth it had while that still fits. A brig on a pier takes a head (the outermost berth of a pier side) AND the berth
- *  inside it, which no other ship may take; a new brig takes a head whose inner berth is free, else any free pier berth
- *  with a free berth inside it (the long piers of tiers 5-7 have many; classic dock-art also lays a brig along any free
- *  run), else lies at anchor, and only when all are full squeezes onto any free pier berth. A smaller ship takes a plain berth first (neither a head
- *  nor the berth inside one), then the berths inside heads, then heads, so the heads stay free for brigs. The overflow
- *  lies at anchor. */
+ *  pier or wharf berth it had while that still fits. A brig on a pier takes a head (the outermost berth of a pier side)
+ *  AND the berth inside it, which no other ship may take; a new brig takes a wharf berth (tier 6+: one big ship each),
+ *  else a head whose inner berth is free, else any free pier berth with a free berth inside it (classic dock-art also lays
+ *  a brig along any free run), else lies at anchor, and only when all are full squeezes onto any free pier berth. A smaller
+ *  ship takes a plain berth first (neither a head nor the berth inside one), then the berths inside heads, then heads, so
+ *  the heads stay free for brigs, then the wharf. The overflow lies at anchor. A ship at anchor is never kept there while a
+ *  berth is free: it is placed afresh every time (it keeps its anchor berth only when there is still no berth for it), so
+ *  the ships that waited outside a small harbour come in as soon as it grows. */
 function assign(prIds, berths, prev, ctx, info = {}) {
   const ids = prIds.slice(0, berths.length), byId = new Map(berths.map(b => [b.id, b])), used = new Set(), out = {};
-  const pier = berths.filter(b => PIER_ID.test(b.id)), outer = new Map();
+  const pier = berths.filter(b => PIER_ID.test(b.id)), wharf = berths.filter(b => WHARF_ID.test(b.id)), outer = new Map();
   for (const b of pier) { const k = `${b.tx}`; if (!outer.has(k) || outer.get(k).ty < b.ty) outer.set(k, b); }
   const isHead = b => outer.get(`${b.tx}`) === b;
   const heads = pier.filter(isHead), inner = new Set(heads.map(h => innerOf(pier, h)).filter(Boolean));
   const plain = pier.filter(b => !isHead(b) && !inner.has(b)), insides = pier.filter(b => inner.has(b));
-  const atAnchor = berths.filter(b => !PIER_ID.test(b.id));
+  const atAnchor = berths.filter(b => !PIER_ID.test(b.id) && !WHARF_ID.test(b.id));
+  const alongside = b => !!b && (PIER_ID.test(b.id) || WHARF_ID.test(b.id));
   const big = id => info?.[id]?.model === 'brig';
   const free = b => b && !used.has(b.id);
-  // a brig on a pier also holds the berth inside it when that is free; at anchor (or squeezed in) just its own berth
+  // a brig on a pier also holds the berth inside it when that is free; at a wharf, at anchor (or squeezed in) just its own berth
   const take = (id, b) => {
     out[id] = b.id; used.add(b.id);
     if (big(id) && PIER_ID.test(b.id)) { const i = innerOf(pier, b); if (i && !used.has(i.id)) used.add(i.id); }
   };
   const prevOf = id => { const v = Object.prototype.hasOwnProperty.call(prev || {}, id) ? prev[id] : undefined; return typeof v === 'string' ? byId.get(v) : undefined; };
-  // kept berths: smaller ships first (they hold one berth each), then brigs, which keep a pier head only while the
-  // berth inside it is free too (an older assignment may have put a ship there); otherwise they are placed afresh
-  for (const id of ids) { const b = prevOf(id); if (!big(id) && free(b)) take(id, b); }
+  // kept berths (pier and wharf only): smaller ships first (they hold one berth each), then brigs, which keep a pier head
+  // only while the berth inside it is free too (an older assignment may have put a ship there); otherwise they are placed
+  // afresh
+  for (const id of ids) { const b = prevOf(id); if (!big(id) && alongside(b) && free(b)) take(id, b); }
   for (const id of ids) {
     const b = prevOf(id);
-    if (!big(id) || !free(b)) continue;
+    if (!big(id) || !alongside(b) || !free(b)) continue;
     const i = PIER_ID.test(b.id) ? innerOf(pier, b) : null;
     if (!i || free(i)) take(id, b);
   }
   const firstFree = list => list.find(free);
+  // the rest, in order: a pier or wharf berth that fits; those that must wait go to anchor after, each back to its own
+  // anchor berth when that is free (no shuffle among the waiting), then to the first free one; a brig with no anchor
+  // left squeezes onto any free pier berth
+  const waiting = [];
   for (const id of ids) {
     if (out[id]) continue;
     const b = big(id)
-      ? heads.find(h => free(h) && (!innerOf(pier, h) || free(innerOf(pier, h)))) ?? pier.find(b => free(b) && free(innerOf(pier, b)))
-        ?? firstFree(atAnchor) ?? firstFree(pier)
-      : firstFree(plain) ?? firstFree(insides) ?? firstFree(heads) ?? firstFree(atAnchor);
-    if (!b) break;
-    take(id, b);
+      ? firstFree(wharf) ?? heads.find(h => free(h) && (!innerOf(pier, h) || free(innerOf(pier, h)))) ?? pier.find(b => free(b) && free(innerOf(pier, b)))
+      : firstFree(plain) ?? firstFree(insides) ?? firstFree(heads) ?? firstFree(wharf);
+    if (b) take(id, b); else waiting.push(id);
+  }
+  for (const id of waiting) { const p = prevOf(id); if (p && !alongside(p) && free(p)) take(id, p); }
+  for (const id of waiting) {
+    if (out[id]) continue;
+    const b = firstFree(atAnchor) ?? (big(id) ? firstFree(pier) : undefined);
+    if (b) take(id, b);
   }
   return out;
 }

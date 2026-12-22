@@ -3,7 +3,7 @@
 // { r, warm, flicker, dx, dy } or a list of them, or null to keep the engine default (lamps). `extraLights` covers the
 // sources that are not objects (plazas, the central square, villagers); its entries are engine light records.
 // Radii follow classic world.js drawNight: door 26, work lamp 40, plaza 64, central square 96, villager 20 (unwarmed).
-// Pure; imports nothing. The harbour's beacon and buoy pools are here; its lamps and lighthouse use the engine defaults.
+// Pure; imports nothing. The harbour's beacon, buoy and port pools are here; its lamps and lighthouse use the engine defaults.
 // parity: night.veil-light-pools
 export const POOL_R = Object.freeze({ door: 26, site: 40, plaza: 64, square: 96, villager: 20 });
 const HALF_W = 16, HALF_H = 8;   // tile diamond 32x16 (screen = (tx - ty) * 16, (tx + ty) * 8)
@@ -17,6 +17,11 @@ export function lightsFor(o) {
   // lamps and the lighthouse keep the engine's default pools
   if (o?.model === 'beacon') return [{ r: 60, warm: 1, flicker: 0.05, dx: 0, dy: 36 }];
   if (o?.model === 'buoy') return [{ r: 18, warm: 0, flicker: 0.1, dx: 0, dy: 14 }];
+  // the port's (venues.js, tiers 5-7): a floodlight mast throws a wide cold pool on the yard round it and burns bright at its
+  // head; a quay gantry shows a small lamp up on its apex; the customs house a warm pool at its porch
+  if (o?.model === 'floodmast') return [{ r: 120, warm: 0, flicker: 0, dx: 0, dy: 6 }, { r: 20, warm: 0.3, flicker: 0, dx: 0, dy: 66 }];
+  if (o?.model === 'quaygantry') return [{ r: 34, warm: 0, flicker: 0, dx: 0, dy: 40 }];
+  if (o?.model === 'customs') return [{ r: POOL_R.door + 6, warm: 1, flicker: 0.05, dx: 0, dy: 2 }];
   if (!o || o.kind !== 'building') return null;
   const out = [], c = centre(o);
   if (o.data?.owner === 'pr' && o.data.building) out.push({ r: POOL_R.site, warm: 1, flicker: 0.25, dx: 0, dy: Math.round((o.z || 24) * 0.6) });

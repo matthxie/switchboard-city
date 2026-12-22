@@ -9,7 +9,7 @@ import fs from 'node:fs';
 
 const { dockPrs, prNumberOf, projectOf } = await import('../../contract/dock.js');
 const { buildVenues, venueSig, venueAssignments, assignBerths, loadOf, historyOf, LEVEL_MAX } = await import('../world/venue.js');
-const { VENUES, levelOf, decodeLevel, harbourGeom, SHRINK_MS, PIER_ID } = await import('../../worlds/agentville.fantasy/venues.js');
+const { VENUES, levelOf, decodeLevel, harbourGeom, SHRINK_MS, PIER_ID, WHARF_ID } = await import('../../worlds/agentville.fantasy/venues.js');
 const { shipClass } = await import('../../worlds/agentville.fantasy/represent-pr.js');
 const { DOCK_REACH } = await import('../../worlds/agentville.fantasy/layout/dock.js');
 const { resolveMod, modCtx } = await import('../mod/registry.js');
@@ -299,19 +299,20 @@ test('fixtures: loading PRs berth at the harbour, sailed ones do not', () => {
   assert.ok(Object.values(a.prs).some(x => x.model === 'brig'), 'the 1270-line PR is a brig');
 });
 
-test('tiers 5-7: the five piers lengthen so a busy fleet berths on the piers (30, 50, 60, 80 pier berths for tiers 4-7)', () => {
-  const pierBerths = t => planAt(t).berths.filter(b => PIER_ID.test(b.id)).length;
-  assert.deepEqual([4, 5, 6, 7].map(pierBerths), [30, 50, 60, 80]);
+test('tiers 5-7: the piers lengthen to 6 berths a side, then the wharf takes the big ships (30, 50, 60, 60 pier berths and 0, 0, 7, 15 wharf berths for tiers 4-7)', () => {
+  const count = (t, re) => planAt(t).berths.filter(b => re.test(b.id)).length;
+  assert.deepEqual([4, 5, 6, 7].map(t => count(t, PIER_ID)), [30, 50, 60, 60]);
+  assert.deepEqual([4, 5, 6, 7].map(t => count(t, WHARF_ID)), [0, 0, 7, 15]);
   for (const t of [5, 6, 7]) {
     const G = harbourGeom(SITE.data, levelOf(t)), F = harbourGeom(SITE.data, levelOf(t - 1));
     assert.deepEqual(G.piers.map(p => p.k), [-2, -1, 0, 1, 2], `tier ${t}: the same five piers`);
-    assert.ok(G.tail > F.tail && G.bw.yb > F.bw.yb, `tier ${t}: longer piers, breakwater further out`);
-    assert.equal(G.xmin, F.xmin); assert.equal(G.bw.xe, F.bw.xe, `tier ${t}: no wider than tier 4 (the cove is not widened)`);
+    assert.ok(G.tail >= F.tail && G.bw.yb >= F.bw.yb, `tier ${t}: piers no shorter, breakwater no nearer`);
+    assert.equal(G.xmin, F.xmin); assert.equal(G.bw.xe, F.bw.xe, `tier ${t}: the cove is not widened`);
   }
 });
 
-test('assign: with every pier head taken, a brig lies along any free pair of pier berths before it goes to anchor', () => {
-  const mod = fantasy(), berths = planAt(6).berths, pier = berths.filter(b => PIER_ID.test(b.id));
+test('assign: with every pier head taken, a brig lies along any free pair of pier berths before it goes to anchor (tier 5); from tier 6 brigs take the wharf first', () => {
+  const mod = fantasy(), berths = planAt(5).berths, pier = berths.filter(b => PIER_ID.test(b.id));
   const heads = pier.filter(b => !pier.some(o => o.tx === b.tx && o.ty > b.ty)).length;   // 10: five piers, two sides
   const specs = Array.from({ length: heads + 6 }, (_, i) => ({ id: `b#${i}`, state: 'loading', spec: { as: 'venue', venue: 'harbour', model: 'brig' } }));
   const a = assignBerths({ id: 'dock', kind: 'harbour', berths }, specs, {}, { mod });
@@ -323,4 +324,9 @@ test('assign: with every pier head taken, a brig lies along any free pair of pie
     for (const x of [b.id, inner.id]) { assert.ok(!held.has(x), `${x} is held once`); held.add(x); }
   }
   assert.deepEqual(assignBerths({ id: 'dock', kind: 'harbour', berths }, specs, a, { mod }), a, 'stable across polls');
+  const b6 = planAt(6).berths, nW = b6.filter(b => WHARF_ID.test(b.id)).length;
+  const a6 = assignBerths({ id: 'dock', kind: 'harbour', berths: b6 }, specs, {}, { mod });
+  const vals = specs.map(s => a6[s.id]);
+  assert.deepEqual(vals.slice(0, nW).map(v => WHARF_ID.test(v)), Array(nW).fill(true), 'the first brigs take the wharf');
+  assert.ok(vals.slice(nW).every(v => PIER_ID.test(v)), 'the rest lie along the piers');
 });

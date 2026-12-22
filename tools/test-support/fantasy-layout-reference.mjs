@@ -167,7 +167,7 @@ function dockShore(W) {
   for (const [x, y] of route(W, from, (x, y) => W.path.has(key(x, y)), [D.cx - 14, W.town[1], D.cx + 15, top], [D.cx, W.town[3]], W.inBlock)) foot(key(x, y));
   for (let y = top; y <= D.foot; y++) { foot(key(D.cx, y)); foot(key(D.cx + 1, y)); }
   const b = W.bounds;
-  W.bounds = [Math.min(b[0], D.x0 - 4), b[1], Math.max(b[2], D.x1 + 5), Math.max(b[3], D.sea + 43)];
+  W.bounds = [Math.min(b[0], D.cx - 50), b[1], Math.max(b[2], D.x1 + 5), Math.max(b[3], D.sea + 43)];   // west: the tier-7 terminal (venues.js SITE_WEST 46 + 4)
 }
 
 // classic draw rule (the engine's stamp before MOD-READY): land → GRASS, or SHORE where it touches water (8-way) and is
@@ -210,7 +210,7 @@ export function referenceLayout(input, { paths } = {}) {
     focus: { ox: tx0 - 1, oy: ty0 - 1, w: tx1 - tx0 + 3, h: ty1 - ty0 + 3 },
     tiles: { ox, oy, w, h, terrain, ground, road, lot },
     outside: TERRAIN.SEA_DEEP,
-    venues: { dock: { kind: 'harbour', rect: { x: D.x0 - 2, y: D.foot - 3, w: D.x1 - D.x0 + 5, h: D.sea + 39 - (D.foot - 3) + 1 }, anchor: { tx: D.cx, ty: D.foot }, data: { ...D } },
+    venues: { dock: { kind: 'harbour', rect: { x: D.cx - 46, y: D.foot - 3, w: D.x1 + 2 - (D.cx - 46) + 1, h: D.sea + 39 - (D.foot - 3) + 1 }, anchor: { tx: D.cx, ty: D.foot }, data: { ...D } },
       square: { kind: 'square', rect: { x: SQ.x, y: SQ.y, w: SQ.w, h: SQ.h }, anchor: { tx: SQ.x + (SQ.w >> 1), ty: SQ.y + (SQ.h >> 1) + 1 } } },
     data: { dock: { ...D }, town: [...W.town], waves: W.waves },
   };

@@ -4,6 +4,7 @@
 // (classic world.js dockSite / dockShore) unchanged, so the world is byte-identical.
 import { routeOnRaster } from '#agentville/mod';
 import { PATH, FOOT, LAND, DOCKC, ROUTE } from './roads.js';
+import { SITE_WEST } from '../venues.js';
 
 /** classic dockSite: { cx, foot, sea, x0, x1 } in tiles (cx: the square's centre column; foot: where the footpath
  *  meets the harbour; sea: the first water row; x0..x1: the cove). Needs G.town. */
@@ -24,22 +25,23 @@ export function dockShore(G) {
   for (const [x, y] of routeOnRaster(R, from, (x, y) => { const i = at(x, y); return i >= 0 && (F[i] & PATH) !== 0; }, [D.cx - 14, town[1], D.cx + 15, top], [D.cx, town[3]], ROUTE)) foot(at(x, y));
   for (let y = top; y <= D.foot; y++) { foot(at(D.cx, y)); foot(at(D.cx + 1, y)); }
   const b = G.bounds;
-  G.bounds = [Math.min(b[0], D.x0 - 4), b[1], Math.max(b[2], D.x1 + 5), Math.max(b[3], D.sea + DOCK_REACH + 4)];
+  G.bounds = [Math.min(b[0], D.cx - SITE_WEST - 4), b[1], Math.max(b[2], D.x1 + 5), Math.max(b[3], D.sea + DOCK_REACH + 4)];
 }
 
-/** How far south of the first water row the harbour site reaches: the biggest harbour's (tier 7, venues.js) breakwater
- *  (sea + 30), its anchorage (sea + 34), the outer channel buoys (sea + 36) and the offing (sea + 38) fit, inside the
- *  bounds dockShore grows to (sea + DOCK_REACH + 4). */
+/** How far south of the first water row the harbour site reaches: the biggest harbour's (tier 7, venues.js) terminal
+ *  (sea + 24..27), its berths (sea + 28) and anchorage (sea + 33), the outer channel buoys (sea + 30) and the offing
+ *  (sea + 32) fit, inside the bounds dockShore grows to (sea + DOCK_REACH + 4). */
 export const DOCK_REACH = 39;
 
 // parity: har.cove-reserved-tier4
-/** The harbour as a VenueSite (api.js): its rect is the cove (where harbour objects may go: the clearing's width, from
- *  the clearing's top down to DOCK_REACH rows into the water), its anchor the footpath's foot. `data` is the classic dock
- *  record. */
+/** The harbour as a VenueSite (api.js): its rect is where harbour objects may go: from the clearing's top down to
+ *  DOCK_REACH rows into the water, from the clearing's east edge west to SITE_WEST columns past the main pier (the tier-7
+ *  terminal, venues.js, is built out over the open water there; below the island, so the village never moves). It does
+ *  not depend on the level. Its anchor is the footpath's foot. `data` is the classic dock record. */
 export function dockVenue(D) {
   return {
     kind: 'harbour',
-    rect: { x: D.x0 - 2, y: D.foot - 3, w: D.x1 - D.x0 + 5, h: D.sea + DOCK_REACH - (D.foot - 3) + 1 },
+    rect: { x: D.cx - SITE_WEST, y: D.foot - 3, w: D.x1 + 2 - (D.cx - SITE_WEST) + 1, h: D.sea + DOCK_REACH - (D.foot - 3) + 1 },
     anchor: { tx: D.cx, ty: D.foot },
     data: { ...D },
   };

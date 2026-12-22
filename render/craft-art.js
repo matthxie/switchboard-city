@@ -8,6 +8,7 @@ import { createCanvas as rasterCanvas } from './art/raster.js';
 import * as vessel from './art/props/vessel.js';
 import * as tug from './art/props/tug.js';
 import * as rowboat from './art/props/rowboat.js';
+import * as feeder from './art/props/feeder.js';
 import { hash } from '../engine/index.js';
 import { VESSEL_CLASSES } from './art-classic/engine-art-bridge.js';
 import { tintCanvas } from './skin-tint.js';
@@ -61,6 +62,12 @@ export function createCraftArt({ createCanvas = rasterCanvas } = {}) {
     tints = t?.length ? t : null; tag = tints ? String(g || '') : '';
     switch (a.kind) {
       case 'token': {
+        // a world may moor a big hull as a container feeder (its `hull`): same keel length as the brig, so berths still fit
+        if (a.hull === 'feeder' && a.model === 'brig') {
+          const accent = typeof a.tint === 'string' && HEX.test(a.tint) ? a.tint : undefined, flag = typeof a.flag === 'string' && HEX.test(a.flag) ? a.flag : null;
+          const spots = SPOTS.brig ?? 1, load = Number.isFinite(a.load) ? Math.round(Math.min(1, Math.max(0, a.load)) * 6) / 6 : 1;
+          return paint(feeder, { head: h, accent, flag, load, v: hash(String(a.item ?? a.id)) % 7 }, lit, `f|${h}|${accent ?? ''}|${flag ?? ''}|${load}|${hash(String(a.item ?? a.id)) % 7}|${spots}`, HULL_LEN.brig);
+        }
         const cls = a.model === 'brig' || a.model === 'dinghy' ? a.model : 'cutter';
         const accent = typeof a.tint === 'string' && HEX.test(a.tint) ? a.tint : undefined;
         // the PR's progress (PrSpec flag / load via the berth): the pennant colour and the crates stowed

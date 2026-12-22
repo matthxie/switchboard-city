@@ -1,6 +1,7 @@
 // Engine prop art: pier (wooden plank deck over water, original pixel art). Seam: name, frames, extent, draw.
 // Two tiles wide, `len` tiles long, running along `dir` ('y' = toward the sea, default). The foot point is
-// the footprint's north corner (the engine puts the sprite pivot there: render/slice.js); the deck top sits DECK px above the water, on pilings that dip below. v: 0..3 weathering of the boards.
+// the footprint's north corner (the engine puts the sprite pivot there: render/slice.js); the deck top sits DECK px above the water, on pilings that dip below. v: 0..3 weathering of the boards;
+// v 4..7: a masonry pier instead (dressed stone blocks on a coursed stone face, granite kerbs), the same footprint.
 import { ramp, canvasOf, hash, view, boxExtent } from './_quay-kit.js';
 
 export const name = 'pier';
@@ -15,7 +16,38 @@ const box = p => {
 };
 export function extent(p) { return boxExtent([box(p)]); }
 
+const STONES = [ramp('#a49d90'), ramp('#9b968b'), ramp('#aca596'), ramp('#968f85')];
+function drawStone(g, p, fx, fy) {
+  const v = Math.abs(p && p.v | 0), R = STONES[v & 3], B = box(p), [x0, y0, x1, y1] = B, alongX = p && p.dir === 'x';
+  const c = canvasOf(...extent(p));
+  const set = (wx, wy, z, col) => { const [x, y] = view(wx, wy, z); c.set(x, y, col); };
+  // the faces: courses every 3 px with staggered joints, darker and wet below the waterline
+  for (let wx = x0; wx <= x1; wx += 0.5) for (let z = B[4]; z < DECK; z++) {
+    const row = Math.floor((z + 6) / 3), joint = Math.floor(wx + row * 5) % 10 === 0 || (z + 6) % 3 === 0;
+    set(wx, y1, z, z < -1 ? (joint ? R[0] : R[1]) : joint ? R[1] : R[2]);
+  }
+  for (let wy = y0; wy <= y1; wy += 0.5) for (let z = B[4]; z < DECK; z++) {
+    const row = Math.floor((z + 6) / 3), joint = Math.floor(wy + row * 5) % 10 === 0 || (z + 6) % 3 === 0;
+    set(x1, wy, z, z < -1 ? R[0] : joint ? R[0] : R[1]);
+  }
+  // the top: blocks 8 px along the run, the joints staggered; kerb stones along both edges
+  const [ex0, ey0, ex1, ey1] = extent(p), a0 = alongX ? x0 : y0, b0 = alongX ? y0 : x0, bw = PIER_W * 16;
+  for (let y = Math.floor(ey0); y < ey1; y++) for (let x = Math.floor(ex0); x < ex1; x++) {
+    const m = y + DECK, wx = x / 2 + m, wy = m - x / 2;
+    if (wx < x0 || wx > x1 || wy < y0 || wy > y1) continue;
+    const a = (alongX ? wx : wy) - a0, b = (alongX ? wy : wx) - b0, lane = Math.floor(b / 8), k = Math.floor((a + (lane & 1) * 4) / 8);
+    const hh = hash(k, lane, v);
+    let col = R[2 + ((hh & 3) === 0 ? 1 : (hh & 3) === 1 ? -1 : 0)];
+    if ((a + (lane & 1) * 4) % 8 < 0.6 || b % 8 < 0.6) col = R[1];
+    if (b < 2 || b > bw - 2) col = R[3];
+    c.set(x, y, col);
+  }
+  c.outline();
+  c.flush(g, fx, fy);
+}
+
 export function draw(g, p, fx, fy, t, lit) {
+  if (Math.abs(p && p.v | 0) >= 4) return drawStone(g, p, fx, fy);
   const R = WOODS[Math.abs((p && p.v | 0) % 4)], B = box(p), [x0, y0, x1, y1] = B, alongX = p && p.dir === 'x';
   const c = canvasOf(...extent(p));
   const set = (wx, wy, z, col) => { const [x, y] = view(wx, wy, z); c.set(x, y, col); };

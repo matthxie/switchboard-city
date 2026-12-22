@@ -87,6 +87,8 @@ const MAP_SIG_MS = 2;
 // The sort depth of what flies over everything (gulls): past any world's depth (depth.js keys stay exact to ~2^31).
 const AIR_DEPTH = 1 << 24;
 const WATERSIDE = new Set([...CRAFT.CRAFT_KINDS, CARRIER_KIND]);
+/** The vehicles a 'cart' actor may be drawn as (its `model`; anything else is the hand cart). */
+const CART_MODELS = new Set(['cart', 'lorry', 'straddle']);
 const SWEEP_FROM = 0.4;   // night amount from which a lighthouse sweeps
 const ck = (cx, cy) => cx + ',' + cy;
 const chunkIdx = (tx, ty) => [Math.floor(tx / CHUNK), Math.floor(ty / CHUNK)];
@@ -424,10 +426,11 @@ export function createRenderer({ canvas, gfx, mod, deps, debug = false, art = {}
     const f = actorArt?.frame?.(who, { selected: hasFlag(a, 'SELECTED') || !!a.selected });
     if (f) return f;
     if (a.kind === 'cart' && artReady) {
-      const dir = (a.face | 0) % 2 ? 'y' : 'x';
-      const key = D.spriteKey({ model: 'cart', styleKey: null, variant: 0, w: 1, h: 1, dir, len: 1 });
+      // a cart may name a vehicle of the engine's props (CART_MODELS), drawn per heading (its variant is the facing)
+      const model = CART_MODELS.has(a.model) ? a.model : 'cart', dir = (a.face | 0) % 2 ? 'y' : 'x', variant = model === 'cart' ? 0 : (a.face | 0) & 3;
+      const key = D.spriteKey({ model, styleKey: null, variant, w: 1, h: 1, dir, len: 1 });
       // an actor's sprite is never deferred, not even by a moving view's zero budget: built now, at full quality
-      const e = cache.get(key, () => D.rasterize('cart', null, { kind: 'prop', variant: 0, w: 1, h: 1, dir, len: 1, scale: 1, anim: 0 }), Infinity);
+      const e = cache.get(key, () => D.rasterize(model, null, { kind: 'prop', variant, w: 1, h: 1, dir, len: 1, scale: 1, anim: 0 }), Infinity);
       if (e) return e;
     }
     return placeholderOf({ id: a.id, kind: 'prop', model: 'actor:' + a.kind, tx: Math.floor(x), ty: Math.floor(y), w: 1, h: 1, z: 14, styleKey: '', variant: 0, walk: 'floor' });

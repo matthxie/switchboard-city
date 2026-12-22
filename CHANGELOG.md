@@ -2,6 +2,30 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.11
+
+The harbour grows into a port: each tier from 5 is a step of technology and density, not only a bigger harbour. Goldens:
+none re-pinned (layout pins, world fingerprints and skin digests are unchanged; the fixtures' bounds already reach past
+the new site). The harbour site rect now starts 46 tiles west of the cove's pier column so the tier-7 terminal fits; it
+still does not depend on the level, so the village never moves. The classic layout reference (test support) follows that
+rect. Tiers 1-4 plan exactly as before.
+
+- Tier 5 (21-30 loading, agentville.fantasy `venues.js` `develop`): stone piers, steam cranes, a customs house, bonded
+  warehouses, a water tower, a coal heap and crate stacks in the cove clearing behind the quay; hand carts on the quay.
+- Tier 6 (31-45): steel portal cranes, a rail siding with wagons, container stacks and fuel tanks behind the quay; the
+  south breakwater becomes a paved wharf (wharf berths `w<n>`, one big ship each) with transit sheds and portal cranes;
+  a tank farm, coal yard and siding on a pad reclaimed west of the basin; lorries out along the causeway.
+- Tier 7 (46+): a container terminal over open water: quay gantries along a long straight wharf, a container yard with
+  railhead and container wagons, floodlight masts (white pools at night), straddle carriers between the blocks and the
+  gantries. Brigs at a wharf berth are drawn as container feeders. Berths: 50 pier at tier 5; 60 pier + 7 wharf at 6;
+  60 pier + 15 wharf at 7 (south and west faces).
+- New engine props (every world can draw them): apron, rails, wagons, boxes, tank, bondstore, customs, watertower,
+  coalheap, floodmast, steamcrane, portalcrane, quaygantry, lorry, straddle, feeder; `pier` variants 4-7 are stone.
+  The renderer draws a `cart` actor as its `model` when that is one of cart, lorry, straddle (per heading).
+- Fix: ships at anchor stayed there when the harbour grew, leaving new pier berths empty (`assign` kept anchor berths).
+  Now only pier and wharf berths are kept; a ship at anchor comes in as soon as a berth it fits is free, and a ship that
+  still has to wait keeps its own anchor berth.
+
 ## 0.1.10
 
 Bigger harbours for a busy fleet. Goldens: the fantasy layout pins and world fingerprints change on purpose (the harbour
