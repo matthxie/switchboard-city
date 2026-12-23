@@ -2,6 +2,15 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.13
+
+No rail-like lines in the harbour. Goldens: none re-pinned.
+
+- `track` is now a cobbled cart lane (staggered cobbles and edge stones, no wheel ruts). Its `v` parameter is gone.
+- Tier 7: the cargo yard has the cart lane with horse-drawn `drays` in place of the mine-cart line.
+- The shipyard `slipway` is a solid planked ramp: its sleepers and paired launching ways read as a track.
+- Removed engine prop `minecarts` (not used elsewhere).
+
 ## 0.1.12
 
 The port of 0.1.11 re-themed for the fantasy world: the same layout, site rect, berth counts, berth assignment and

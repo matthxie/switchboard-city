@@ -27,9 +27,9 @@ test('each tier from 5 is a step of technology: what it builds and what it retir
   has(5, 'treadcrane', 'customs', 'bondstore', 'cistern', 'goodsheap'); not(5, 'crane', 'jibcrane', 'track', 'apron');
   has(6, 'jibcrane', 'track', 'drays', 'cargolot', 'cask', 'apron', 'slipway', 'ropewalk', 'timberstack', 'sawpit');
   not(6, 'treadcrane', 'cistern', 'runecrane', 'warehouse', 'exchange');
-  has(7, 'runecrane', 'lightorb', 'cargolot', 'minecarts', 'exchange', 'apron'); not(7, 'treadcrane', 'slipway', 'bw.south');
+  has(7, 'runecrane', 'lightorb', 'cargolot', 'track', 'drays', 'exchange', 'apron'); not(7, 'treadcrane', 'slipway', 'bw.south');
   // a fantasy port: nothing of the industrial age at any tier
-  const MODERN = /steam|portal|gantry|flood|tank|boxes|rails|wagons|container|lorry|straddle|feeder|watertower|coal/;
+  const MODERN = /steam|portal|gantry|flood|tank|boxes|rails|wagons|container|lorry|straddle|feeder|watertower|coal|minecart/;
   for (let t = 1; t <= 7; t++) for (const m of models(t)) assert.ok(!MODERN.test(m), `tier ${t}: ${m} is not of the setting`);
   for (const t of [5, 6, 7]) assert.ok(planAt(t).objects.filter(o => o.model === 'pier').every(o => o.variant >= 4), `tier ${t}: stone piers`);
   assert.ok(planAt(4).objects.filter(o => o.model === 'pier').every(o => o.variant < 4), 'tier 4: timber piers');

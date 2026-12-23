@@ -1,4 +1,4 @@
-// Engine prop art: slipway (timber launching ways sloping down toward +y, a cradle, and a big wooden hull on the stocks:
+// Engine prop art: slipway (a planked slip sloping down toward +y, a cradle, and a big wooden hull on the stocks:
 // keel along y, planked toward the stern, bare frames toward the bow at +y; scaffold, ladder, loose timbers).
 // p: { w, h tiles (default 5x7) }. Foot = the footprint's north corner. anchors.bow: the stem post's head.
 import { Surf, ramp, rgbOf, V, dimsOf, footExtent, line } from './_yard-kit.js';
@@ -25,14 +25,15 @@ function geometry(w, h) {
 
 export function draw(g, p, fx, fy) {
   const [w, h] = dimsOf(p, 5, 7), G = geometry(w, h), { X, Y, cx, ya, yb, ground, keel, at } = G, s = new Surf(extent(p));
-  const beam = (xa, xb, R, z = 0, th = 2) => {
-    s.wpoly([[xa, 2, ground(2) + z], [xb, 2, ground(2) + z], [xb, Y - 1, ground(Y - 1) + z], [xa, Y - 1, ground(Y - 1) + z]], R[3]);
-    s.wpoly([[xb, 2, ground(2) + z], [xb, Y - 1, ground(Y - 1) + z], [xb, Y - 1, ground(Y - 1) + z - th], [xb, 2, ground(2) + z - th]], R[1]);
-    s.wpoly([[xa, Y - 1, ground(Y - 1) + z], [xb, Y - 1, ground(Y - 1) + z], [xb, Y - 1, ground(Y - 1) + z - th], [xa, Y - 1, ground(Y - 1) + z - th]], R[2]);
-  };
-  // the bed: sleepers across the slope, then the two launching ways on them
-  for (let y = 5; y < Y - 3; y += 10) s.box(8, y, X - 8, y + 4, Math.max(0, ground(y) - 3), ground(y) - 1, BED);
-  for (const x of [cx - 17, cx + 13]) beam(x, x + 4, WAY, 1, 3);
+  // the slip: one solid ramp of planks laid across the slope, butt joints staggered (no paired bearers: they read as rails)
+  const X0 = 8, X1 = X - 8;
+  for (let y = 3, i = 0; y < Y - 1; y += 4, i++) {
+    const y1 = Math.min(y + 4, Y - 1), mid = X0 + 10 + (i * 13) % (X1 - X0 - 20);
+    for (const [a, b, k] of [[X0, mid, i % 3 ? 2 : 3], [mid, X1, (i + 1) % 3 ? 2 : 1]])
+      s.wpoly([[a, y, ground(y)], [b, y, ground(y)], [b, y1, ground(y1)], [a, y1, ground(y1)]], BED[k]);
+  }
+  s.wpoly([[X1, 3, ground(3)], [X1, Y - 1, ground(Y - 1)], [X1, Y - 1, ground(Y - 1) - 2], [X1, 3, ground(3) - 2]], BED[0]);
+  s.wpoly([[X0, Y - 1, ground(Y - 1)], [X1, Y - 1, ground(Y - 1)], [X1, Y - 1, ground(Y - 1) - 2], [X0, Y - 1, ground(Y - 1) - 2]], BED[1]);
   // keel blocks
   for (let y = ya + 6; y < yb; y += 13) s.box(cx - 3, y - 2, cx + 3, y + 2, ground(y), keel(y) - 1, WAY);
   const quad = (t0, t1, side, k0, k1, c) => s.wpoly([at(t0, side, k0), at(t1, side, k0), at(t1, side, k1), at(t0, side, k1)], c);

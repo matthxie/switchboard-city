@@ -9,9 +9,9 @@
 // after ten minutes of needing less (shrinkAfterMs: the engine holds the level). Tiers 5-7 come from the load alone and
 // turn the harbour into a fantasy trading port, a step of craft each (develop below): tier 5 stone piers, treadwheel
 // cranes and a customs house, bonded warehouses, a cistern and a heap of goods in the clearing behind the quay; tier 6 a
-// wagon road with drays, stone jib cranes, the south breakwater widened into a wharf for the big ships with timber guild
+// cobbled cart lane with drays, stone jib cranes, the south breakwater widened into a wharf for the big ships with timber guild
 // warehouses, and a shipyard (slipway, rope walk, timber, saw pit) on land reclaimed west of the basin; tier 7 a grand
-// merchant port: rune cranes along the wharf, a cargo yard of coloured lots, a mine-cart line, great casks, the guild
+// merchant port: rune cranes along the wharf, a cargo yard of coloured lots, a cobbled cart lane with drays, great casks, the guild
 // exchange with its tower, light orbs, and berths along both faces. The piers stop at 6 berths a side (tier 6); the
 // wharf berths take the rest. The cove is not widened and the site rect does not change with the level, so the village
 // never moves: the port is built out over open water (rows sea + 3 on, where no seed ever has land) and inside the
@@ -26,7 +26,7 @@
 // w<n>, tier 6+: one big ship each, along the wharf) then berths at anchor (ids a<n>) for the overflow.
 // Models are engine-scale props (web/src/engine/art/props): pier, bollard, skiff, lamp, banner, crates, quay, crane,
 // warehouse, buoy, breakwater, lighthouse, beacon; from tier 5 also treadcrane, jibcrane, runecrane, customs, bondstore,
-// cistern, goodsheap, cask, cargolot, track, drays, minecarts, slipway, ropewalk, timberstack, sawpit, exchange, apron,
+// cistern, goodsheap, cask, cargolot, track, drays, slipway, ropewalk, timberstack, sawpit, exchange, apron,
 // lightorb. The port's vehicles (hand carts, ox carts, cargo golems) are ambient actors (ambient/yard.js), and a brig at a
 // wharf berth is a galleon there (ambient/ship.js).
 
@@ -134,12 +134,12 @@ export function wharfBerths(G) {
  *  touch of magic).
  *  - The back rows (the clearing between the town and the quay: rows foot-3..foot-1 over the cove's columns cx-20..cx+24,
  *    land for every seed; the footpath is cx..cx+1, the crate yard cx+2..cx+7): the customs house and bonded warehouses
- *    from tier 5 with a cistern and a heap of goods; from tier 6 a wagon road with drays along the back row, cargo lots
+ *    from tier 5 with a cistern and a heap of goods; from tier 6 a cobbled cart lane with drays along the back row, cargo lots
  *    and great casks in place of the cistern and the heap.
  *  - The wharf (tier 6: stone jib cranes and timber guild warehouses; tier 7: a rune crane over every other south berth,
  *    wharf lanterns between).
  *  - The land reclaimed west of the basin (tier 6: a shipyard: a slipway with a hull on the stocks, a rope walk, timber
- *    stacks and a saw pit; tier 7: the merchant port's cargo yard: a mine-cart line with its carts, eight cargo lots,
+ *    stacks and a saw pit; tier 7: the merchant port's cargo yard: a cobbled cart lane with its drays, eight cargo lots,
  *    great casks, the guild exchange and light orbs, laid out with lanes between the lots for the cargo golems). */
 function develop(G, add) {
   const { tier, cx, foot, wharf, yard } = G, R0 = foot - 3, R1 = foot - 2;
@@ -157,7 +157,7 @@ function develop(G, add) {
     [[-19, 3, 0], [-14, 4, 1], [-8, 5, 2], [11, 3, 1], [17, 4, 0], [23, 2, 2]].forEach(([dx, n, v], i) =>
       put(dx, R0, { id: `stack${i}`, model: 'crates', z: 8 + 7 * Math.ceil(n / 3), variant: v, walk: 'floor' }));
   } else {
-    put(-20, R0, { id: 'road', model: 'track', w: 45, h: 1, z: 2, walk: 'floor', variant: 0 });
+    put(-20, R0, { id: 'road', model: 'track', w: 45, h: 1, z: 2, walk: 'floor' });
     put(-18, R0, { id: 'drays0', model: 'drays', w: 5, h: 1, z: 20 });
     put(12, R0, { id: 'drays1', model: 'drays', w: 5, h: 1, z: 20, variant: 1 });
     put(8, R1, { id: 'lot.b0', model: 'cargolot', w: 3, h: 2, z: 26, variant: 0 });
@@ -177,7 +177,7 @@ function develop(G, add) {
     [cx - 15, cx + 3].forEach((x, i) => wh(x, wharf.y0, { id: `guild${i}`, model: 'bondstore', w: 4, h: 2, z: 34, variant: 3 + i }));
     [cx - 18, cx - 6, cx + 9].forEach((x, i) => wh(x, wharf.y0, { id: `lamp.w${i}`, model: 'lamp', z: 20, walk: 'floor' }));
     // the shipyard: the rope walk along the north row, a lane (row y0 + 1) for the carts, the slipway down to the water at
-    // the south edge with its timber stacks and saw pit beside it, the wagon road along the south row
+    // the south edge with its timber stacks and saw pit beside it, the cart lane along the south row
     const { x0, x1, y0, y1 } = yard;
     wh(x0, y0, { id: 'ropewalk', model: 'ropewalk', w: 8, h: 1, z: 18 });
     wh(x0, y0 + 2, { id: 'slipway', model: 'slipway', w: 5, h: 7, z: 40 });
@@ -185,7 +185,7 @@ function develop(G, add) {
     wh(x0 + 6, y0 + 5, { id: 'timber1', model: 'timberstack', w: 3, h: 2, z: 20, variant: 1 });
     wh(x0 + 10, y0 + 2, { id: 'sawpit', model: 'sawpit', w: 2, h: 2, z: 24 });
     wh(x0 + 10, y0 + 5, { id: 'goods.y', model: 'goodsheap', w: 3, h: 2, z: 16 });
-    wh(x0 + 5, y1, { id: 'road.y', model: 'track', w: x1 - x0 - 4, h: 1, z: 2, walk: 'floor', variant: 0 });
+    wh(x0 + 5, y1, { id: 'road.y', model: 'track', w: x1 - x0 - 4, h: 1, z: 2, walk: 'floor' });
     wh(x0 + 7, y1, { id: 'drays.y', model: 'drays', w: 4, h: 1, z: 20 });
     [[x1, y0], [x1, y0 + 7]].forEach(([x, y], i) => wh(x, y, { id: `lamp.y${i}`, model: 'lamp', z: 20, walk: 'floor' }));
     return;
@@ -198,8 +198,8 @@ function develop(G, add) {
     else wh(b.tx + 2, wharf.y1, { id: `orb.w${i}`, model: 'lightorb', z: 70, variant: 1 });
   });
   const { x0, x1, y0 } = yard;
-  wh(x0, y0 + 1, { id: 'minecart.line', model: 'track', w: x1 - x0 + 1, h: 1, z: 2, walk: 'floor', variant: 1 });
-  [x0 + 1, x0 + 10].forEach((x, i) => wh(x, y0 + 1, { id: `minecarts${i}`, model: 'minecarts', w: 6, h: 1, z: 16, variant: i }));
+  wh(x0, y0 + 1, { id: 'road.y', model: 'track', w: x1 - x0 + 1, h: 1, z: 2, walk: 'floor' });
+  [x0 + 1, x0 + 10].forEach((x, i) => wh(x, y0 + 1, { id: `drays.y${i}`, model: 'drays', w: 6, h: 1, z: 20, variant: i }));
   for (const [j, dy] of [4, 8, 12, 16].entries()) for (const [i, dx] of [2, 9].entries()) {
     wh(x0 + dx, y0 + dy, { id: `lot${j}.${i}`, model: 'cargolot', w: 6, h: 2, z: 30, variant: 2 * j + i + 3 });
   }
