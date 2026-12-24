@@ -2,6 +2,16 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.15
+
+Two fingers on a touchscreen zoom the village, and Frost has one sea. Goldens: none re-pinned.
+
+- Two fingers zoom round their middle and pan with it: one level for every 1.5 times on the classic steps, smoothly on a
+  `zooms` ladder. A pinch selects nothing and opens no menu. What Safari and a trackpad send for a pinch is not counted a
+  second time. The host's canvas needs `touch-action: none`, as for a drag with one finger.
+- World `agentville.frost`: the sea round the map has the colour of the island's own water. It was darker, so the edge of
+  the map showed as a large pale diamond.
+
 ## 0.1.14
 
 A village no longer stays without its pictures after one lost request. Goldens: none re-pinned.

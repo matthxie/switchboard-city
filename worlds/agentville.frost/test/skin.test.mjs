@@ -5,6 +5,11 @@ import { resolveMod } from '../../../engine/index.js';
 import { buildWorldFor } from '../../../tools/test-support/plugin-harness.mjs';
 import { layoutOf } from '../../../tools/test-support/skin-sig.mjs';
 
+test('agentville.frost: the sea round the map has the colour of the island\'s own water, so no edge shows between them', () => {
+  const { sea, ground } = resolveMod('agentville.frost').skin;
+  assert.equal(sea, ground.water.deep);
+});
+
 test('agentville.frost: the skin has no lint, and the world lays out exactly like agentville.fantasy', async () => {
   const mod = resolveMod('agentville.frost'), parent = resolveMod('agentville.fantasy');
   assert.equal(mod.id, 'agentville.frost', 'the world is not registered: run npm run plugins');

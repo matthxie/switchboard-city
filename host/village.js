@@ -72,8 +72,9 @@ const MEMORY_SALT = '5eed0000000000000000000000000000';
  *   prefetch?: boolean, tileStore?: boolean }} [memory]   render cache budgets (render/memory.js); default: the full
  *   budgets. 'low': smaller caches, no idle prefetch, no Map tiles stored across sessions.
  * @property {'fine' | number[]} [zooms]   a zoom ladder: 'fine' is render's FINE_ZOOMS (1/64 to 6x, every classic level
- *   in it). With one, the zoom buttons and keys step through it, wheel and trackpad pinch zoom smoothly round the pointer
- *   and settle on the nearest level, and every zoom pans freely. Default: the classic levels (ZOOMS) and steps.
+ *   in it). With one, the zoom buttons and keys step through it, wheel, trackpad pinch and two fingers on a touchscreen zoom
+ *   smoothly round the pointer and settle on the nearest level, and every zoom pans freely. Default: the classic levels
+ *   (ZOOMS) and steps.
  * @property {(message: string) => void} [onWarning]   a world warning for the host to show (a town clamped to its island's
  *   plot), once each time it starts
  *

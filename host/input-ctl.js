@@ -2,6 +2,8 @@
 // Pure of DOM globals except what `cv`/`host` expose (addEventListener, getBoundingClientRect, classList, setPointerCapture),
 // all optional-chained so a tiny fake EventTarget drives it in node.
 const LONG_PRESS_MS = 500;
+const DRAG_PX = 4;          // a touch that moves less is a tap or a long press
+const PINCH_STEP = 1.5;     // classic levels: one level each time the fingers are this much further apart, or closer
 
 /** Classic neighbourhood hit: a tile inside a village block grown by `pad` tiles. Returns the village or null. */
 export function villageAtTile(villages, tx, ty, pad = 1) {
@@ -28,6 +30,8 @@ export function attachInput({ cv, host, camera, getHits, pick, alphaAt, resolve,
   const st = { hover: null, hoverVil: null, hoverPanel: null, cursor: null, cursorKind: '' };
   const api = { get hover() { return st.hover; }, get hoverVil() { return st.hoverVil; }, get hoverPanel() { return st.hoverPanel; }, get cursor() { return st.cursor; }, get cursorStyle() { return st.cursorKind; }, detach };
   let drag = null, press = null;
+  const touches = new Map();   // the fingers on the canvas: pointerId -> { x, y }, in the order they came
+  let two = null;              // a two-finger pinch: { ids, x, y, d, moved }, its middle and how far apart the fingers were last
 
   const changed = () => onChange?.({ hover: st.hover, hoverVil: st.hoverVil, hoverPanel: st.hoverPanel, cursor: st.cursor, cursorStyle: st.cursorKind });
   const css = e => { const r = cv.getBoundingClientRect?.() || { left: 0, top: 0 }; return { x: e.clientX - r.left, y: e.clientY - r.top }; };
@@ -49,10 +53,44 @@ export function attachInput({ cv, host, camera, getHits, pick, alphaAt, resolve,
 
   // parity: inp.hover-cursor-state
   function setCursorStyle(k) { st.cursorKind = k; host?.classList?.toggle?.('hovering', k === 'pointer'); host?.classList?.toggle?.('dragging', k === 'grabbing'); }
+  /** Hold the first two fingers from where they are now. */
+  function grip() {
+    const ids = [...touches.keys()].slice(0, 2);
+    two = { ids, ...between(ids), moved: false };
+  }
+  const between = ids => {
+    const [a, b] = ids.map(id => touches.get(id));
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
+  };
+  // The view follows the fingers' middle and zooms round it: smoothly on a zoom ladder, by whole levels on the classic ones.
+  function pinchMove() {
+    const n = between(two.ids);
+    if (!two.moved && Math.hypot(n.x - two.x, n.y - two.y) <= DRAG_PX && Math.abs(n.d - two.d) <= DRAG_PX) return;
+    two.moved = true;
+    const at = css({ clientX: n.x, clientY: n.y });
+    camera.panBy(n.x - two.x, n.y - two.y);
+    two.x = n.x; two.y = n.y;
+    if (camera.zooms) { camera.pinch(n.d / two.d, at); two.d = n.d; }
+    else {
+      while (n.d >= two.d * PINCH_STEP) { two.d *= PINCH_STEP; camera.zoomStep(1, at); }
+      while (n.d <= two.d / PINCH_STEP) { two.d /= PINCH_STEP; camera.zoomStep(-1, at); }
+    }
+    changed();
+  }
+  /** A finger went. The two that remain pinch on, a single one pans on, and none of them selects anything. */
+  function letGo() {
+    if (two.moved) camera.endDrag();
+    two = null;
+    if (touches.size > 1) grip();
+    else for (const t of touches.values()) drag = { x: t.x, y: t.y, lx: t.x, ly: t.y, moved: false, afterPinch: true };
+    changed();
+  }
   const onMove = e => {
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (two) { if (two.ids.includes(e.pointerId)) pinchMove(); return; }
     if (drag) {
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      if (!drag.moved && Math.hypot(dx, dy) > 4) { drag.moved = true; clearT(press); setCursorStyle('grabbing'); }   // parity: camera.drag-pan-threshold
+      if (!drag.moved && Math.hypot(dx, dy) > DRAG_PX) { drag.moved = true; clearT(press); setCursorStyle('grabbing'); }   // parity: camera.drag-pan-threshold
       if (drag.moved) { camera.panBy(e.clientX - drag.lx, e.clientY - drag.ly); drag.lx = e.clientX; drag.ly = e.clientY; changed(); }
       return;
     }
@@ -64,6 +102,19 @@ export function attachInput({ cv, host, camera, getHits, pick, alphaAt, resolve,
   };
   const onDown = e => {
     if (e.button !== 0) return;
+    if (e.pointerType === 'touch') {
+      // the first finger of a touch: whatever is still noted here ended without the browser saying so
+      if (e.isPrimary !== false) { touches.clear(); two = null; }
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size > 1) {
+        clearT(press);
+        try { cv.setPointerCapture?.(e.pointerId); } catch { /* synthetic pointer */ }
+        if (drag?.moved) camera.endDrag();
+        drag = null; setCursorStyle('');
+        if (!two) grip();
+        return;
+      }
+    }
     drag = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
     try { cv.setPointerCapture?.(e.pointerId); } catch { /* synthetic pointer */ }
     clearT(press);
@@ -81,10 +132,13 @@ export function attachInput({ cv, host, camera, getHits, pick, alphaAt, resolve,
   };
   const onUp = e => {
     clearT(press);
+    touches.delete(e.pointerId);
+    if (two) { if (two.ids.includes(e.pointerId)) letGo(); return; }
     const d = drag; drag = null;
     setCursorStyle('');
     if (!d) return;
     if (d.moved) { camera.endDrag(); changed(); return; }
+    if (d.afterPinch) return;
     const p = what(e);
     // parity: inp.map-click-zooms-village
     if (p?.village) {
@@ -100,7 +154,12 @@ export function attachInput({ cv, host, camera, getHits, pick, alphaAt, resolve,
     if (p?.panel) { const k = String(p.panel); (openPanel || (h => fire('va:panel', { href: h })))(k.startsWith('link:') ? k.slice(5) : null, k); return; }
     app.select(p ? p.id : null, { fromVillage: true, pan: false });   // parity: inp.click-select
   };
-  const onCancel = () => { clearT(press); if (drag?.moved) camera.endDrag(); drag = null; setCursorStyle(''); };
+  const onCancel = e => {
+    clearT(press);
+    touches.delete(e.pointerId);
+    if (two) { if (two.ids.includes(e.pointerId)) letGo(); return; }
+    if (drag?.moved) camera.endDrag(); drag = null; setCursorStyle('');
+  };
   const onLeave = () => { if (st.hover || st.hoverPanel || st.hoverVil) { st.hover = st.hoverPanel = st.hoverVil = null; changed(); } if (!drag) setCursorStyle(''); };
   // parity: inp.double-click-terminal
   // a double click on an island's ground (no agent there) flies to that island, at any zoom (a zoom ladder only)
@@ -123,10 +182,12 @@ export function attachInput({ cv, host, camera, getHits, pick, alphaAt, resolve,
   // parity: camera.wheel-anchor. A camera with a zoom ladder zooms smoothly: wheel and trackpad pinch (wheel + ctrlKey), and
   // WebKit's gesture events (Safari, WKWebView), whose scale counts from the gesture's start. While a gesture event
   // sequence runs, the pinch's ctrl-wheel events (if the engine also sends them) are left out so it does not count twice.
+  // Two fingers on a touchscreen are pinchMove's: what the browser also sends for them (iOS Safari: gestures) is left out.
   let pinch0 = null;   // { scale } at the last gesture event
-  const onWheel = e => { e.preventDefault(); if (pinch0 && e.ctrlKey) return; camera.wheel(e.deltaY, css(e), e); };
+  const onWheel = e => { e.preventDefault(); if ((pinch0 || touches.size) && e.ctrlKey) return; camera.wheel(e.deltaY, css(e), e); };
   const onGesture = e => {
     e.preventDefault?.();
+    if (touches.size) return;
     if (e.type === 'gestureend') { pinch0 = null; return; }
     const s = Number(e.scale) > 0 ? Number(e.scale) : 1;
     if (e.type === 'gesturestart' || !pinch0) { pinch0 = { scale: s }; return; }

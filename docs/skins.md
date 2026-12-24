@@ -67,6 +67,9 @@ export const SKIN = {
 };
 ```
 
+`sea` meets the island's own water at the edge of the map (`ground.water.deep` in `agentville.fantasy`), and only an equal
+colour hides that edge. A tint gives both the same colour. A child that sets one of them sets the other too.
+
 The registry lints a world's own skin: a key the parent's skin does not have (a typo), a colour that is not
 `'#rrggbb'`, a list of another length, a function. Each message says what to fix. `npm run plugin -- check world <id>` prints them.
 
