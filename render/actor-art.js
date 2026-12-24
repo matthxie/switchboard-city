@@ -71,14 +71,27 @@ export const BOSS = DEFAULT_FALLBACK.boss;
 const COL = [0, 2, 1, 3];
 
 const defaultBase = () => `${(typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/'}assets/ninja-adventure/`;
-function defaultLoad(src) {
-  return new Promise((ok, no) => {
-    if (typeof Image === 'undefined') { no(new Error('no Image')); return; }
-    const im = new Image();
-    im.onload = () => ok(im);
-    im.onerror = () => no(new Error(`actor sheet ${src} failed`));
+/** Waits before the second and the third try at a sheet, and how long one try may take. */
+export const RETRY_MS = [1000, 4000], SHEET_MS = 10000;
+/**
+ * Loads one sheet. A try that fails, or gets no answer in SHEET_MS, is made again after each RETRY_MS wait, then rejects.
+ * A try given up is cancelled: a browser opens only a few connections to a host, and hanging ones hold up all the rest.
+ */
+export async function loadSheet(src, { image = () => new Image(), setTimeout: later = setTimeout, clearTimeout: unlater = clearTimeout } = {}) {
+  const once = () => new Promise((ok, no) => {
+    const im = image();
+    const limit = later(() => { im.onload = im.onerror = null; im.src = ''; no(new Error(`actor sheet ${src} got no answer`)); }, SHEET_MS);
+    im.onload = () => { unlater(limit); ok(im); };
+    im.onerror = () => { unlater(limit); no(new Error(`actor sheet ${src} failed`)); };
     im.src = src;
   });
+  for (const wait of RETRY_MS) {
+    try { return await once(); } catch { await new Promise(r => { later(r, wait); }); }
+  }
+  return once();
+}
+function defaultLoad(src) {
+  return typeof Image === 'undefined' ? Promise.reject(new Error('no Image')) : loadSheet(src);
 }
 /** localStorage as a JSON store; every access guarded (private windows, node). */
 export const localStore = {

@@ -2,6 +2,18 @@
 
 Semver. Hosts pin a tag. Contract and mod API changes name their version bump and compat test.
 
+## 0.1.14
+
+A village no longer stays without its pictures after one lost request. Goldens: none re-pinned.
+
+- The building art (`render/art-classic`) comes with the package's own code. It was asked for by a late `import()`, once
+  and without a limit: when that request hung, failed, or met a host updated since the page opened, no building was ever
+  drawn. A bundler now puts it in the chunk that holds the village.
+- A people or animal sheet gets three tries, 1 and 4 seconds apart, of at most 10 seconds each. A try given up is
+  cancelled, so hanging sheets no longer hold the browser's few connections to the host.
+- Known: three goldens (`busy-map`, `harbour-6-map`, `harbour-6-town`) are out of date since the harbour changed. This
+  release draws all 26 pictures byte for byte as 0.1.13 does.
+
 ## 0.1.13
 
 No rail-like lines in the harbour. Goldens: none re-pinned.

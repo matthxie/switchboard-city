@@ -6,8 +6,9 @@
 //   rasterize(model, style, opts) -> { img, bounds:{x,y,w,h}, pivot:{x,y}, anchors, classic }
 //   measureBounds(imageData) -> {x,y,w,h}          (alpha > 0; an empty image gives w = h = 0)
 //   setCanvasFactory(fn)   fn(w, h) -> canvas-like with getContext('2d'). Default: OffscreenCanvas, else a DOM canvas.
-//   useClassicArt(art)     inject { isoBuilding, isoExtent, createPropArt } (tests, workers); loadClassicArt() imports
-//                          the real modules lazily (they need a DOM, so this file stays importable from node).
+//   useClassicArt(art)     inject { isoBuilding, isoExtent, createPropArt } (tests, workers); loadClassicArt() takes the
+//                          real ones. They come with this file: they need a DOM only to draw, and asked for later their
+//                          request could hang or meet a host updated since, and the village stayed without its buildings.
 //
 // opts: { variant, w, h, door, lit, crown, scale, anim, site, kind, dir, len, accent }
 //   w, h    footprint in tiles (buildings; props take dir/len). door: world px along the south wall from the footprint's
@@ -20,6 +21,8 @@
 
 import { PROPS as ENGINE_PROPS } from './props/index.js';
 import { READ } from './alpha.js';
+import { isoBuilding, isoExtent } from '../art-classic/iso.js';
+import { createPropArt } from '../art-classic/props-art.js';
 
 export const T = 16;           // classic world px per tile (world.js T)
 export const PAD = 2;          // transparent margin around the classic image, px
@@ -41,11 +44,9 @@ export function createCanvas(w, h) {
 
 export function useClassicArt(a) { art = a || null; propArt = null; }
 
-/** Import the real classic art (browser). Resolves when rasterize() can run. */
+/** Take the real classic art, unless other art was injected. Resolves when rasterize() can run. */
 export async function loadClassicArt() {
-  if (art) return art;
-  const [iso, props] = await Promise.all([import('../art-classic/iso.js'), import('../art-classic/props-art.js')]);
-  useClassicArt({ isoBuilding: iso.isoBuilding, isoExtent: iso.isoExtent, createPropArt: props.createPropArt });
+  if (!art) useClassicArt({ isoBuilding, isoExtent, createPropArt });
   return art;
 }
 
