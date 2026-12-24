@@ -27,13 +27,15 @@ export const ZOOMS = [{ name: 'map', zoom: 0.25 }, { name: 'town', zoom: 1 }];
 export const SEED = 1;
 export const T = 20;
 export const PIXEL_THRESHOLD = 0.1;
+/** Tiles from the middle of the harbour's area to its piers. The area is kept free for the largest harbour, far out to sea. */
+export const HARBOUR_OFFSET = [12, -7.5];
 export const goldenDir = (platform = process.platform) => path.join(ROOT, 'tools/visual/goldens', platform);
 const RESULTS = path.join(ROOT, 'test-results/visual');
 
 /** The fixed scenes. The Switchboard roster scene exists only when adapters/switchboard/fixtures/fake-roster.json does;
  *  the island scenes (the adapter's `islands` option, snapshot `layout: 'apart'`) only when their fixtures/islands/islands-*.json do. */
 export function scenes(root = ROOT) {
-  const list = ['busy', 'citydemo', 'harbour-6', 'six-styles', 'two-skins'].map(name => ({ name, file: path.join(root, 'fixtures/engine', `${name}.json`), ...(name.startsWith('harbour') ? { focus: 'dock' } : {}) }));
+  const list = ['busy', 'citydemo', 'harbour-6', 'six-styles', 'two-skins'].map(name => ({ name, file: path.join(root, 'fixtures/engine', `${name}.json`), ...(name.startsWith('harbour') ? { focus: 'dock', offset: HARBOUR_OFFSET } : {}) }));
   const roster = path.join(root, 'adapters/switchboard/fixtures/fake-roster.json');
   if (fs.existsSync(roster)) list.push({ name: 'switchboard-roster', file: roster, adapter: 'switchboard' });
   for (const n of ['1', '3', '8', '20', 'join', 'ships', 'skins']) {
@@ -95,7 +97,7 @@ async function main(argv) {
       const snapshot = await loadScene(scene);
       for (const z of ZOOMS) {
         const id = `${scene.name}-${z.name}`;
-        const png = await renderer.render(snapshot, { zoom: z.zoom, t: T, seed: SEED, focus: scene.focus });
+        const png = await renderer.render(snapshot, { zoom: z.zoom, t: T, seed: SEED, focus: scene.focus, offset: scene.offset });
         const goldenFile = path.join(dir, `${id}.png`);
         if (update) { fs.writeFileSync(goldenFile, png); console.log(`updated ${path.relative(ROOT, goldenFile)}  ${png.length} bytes`); continue; }
         fs.mkdirSync(path.join(RESULTS, 'actual'), { recursive: true });

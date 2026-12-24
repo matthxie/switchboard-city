@@ -35,8 +35,9 @@ async function settle(v, { need = 6, timeoutMs = 120000 } = {}) {
 }
 
 /**
- * Mounts a village on a SnapshotSource and draws it once. opts: { world, zoom, t, seed, night, focus }. focus 'dock' centres the
+ * Mounts a village on a SnapshotSource and draws it once. opts: { world, zoom, t, seed, night, focus, offset }. focus 'dock' centres the
  * camera on the harbour (when the town has one); focus 'island' centres the first settlement by name; the default centres the town.
+ * offset [x, y] moves the centre by that many tiles.
  * Returns { zoom, cam, world, villages, timing } once the canvas is settled.
  */
 window.renderVillage = async (snapshot, opts = {}) => {
@@ -81,7 +82,8 @@ window.renderVillage = async (snapshot, opts = {}) => {
     const v0 = opts.focus === 'island' ? [...dbg.villages].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))[0] : null;
     const r = opts.focus === 'dock' && dbg.dock ? { ox: dbg.dock.rect.x, oy: dbg.dock.rect.y, w: dbg.dock.rect.w, h: dbg.dock.rect.h }
       : v0 ? { ox: v0.block.x, oy: v0.block.y, w: v0.block.w, h: v0.block.h } : f;
-    village.setCamera({ v: 2, x: r.ox + r.w / 2, y: r.oy + r.h / 2, z: opts.zoom });
+    const [dx, dy] = opts.offset ?? [0, 0];
+    village.setCamera({ v: 2, x: r.ox + r.w / 2 + dx, y: r.oy + r.h / 2 + dy, z: opts.zoom });
     await settle(village);
   }
   const d = village.debug();

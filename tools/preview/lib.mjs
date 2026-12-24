@@ -165,7 +165,7 @@ export async function renderBatch({ variants, scenes, zoom, size, onCell }) {
         if (!error) {
           try {
             const info = {};
-            png = await renderer.render(snapshot, { ...v.render, zoom, t: T, seed: SEED, focus: scene.focus, info });
+            png = await renderer.render(snapshot, { ...v.render, zoom, t: T, seed: SEED, focus: scene.focus, offset: scene.offset, info });
             if (!applied(v.render, info)) { png = null; error = RENDER_OVERLAYS_MISSING; }
           } catch (e) { error = firstLine(e); }
         }

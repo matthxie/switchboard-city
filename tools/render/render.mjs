@@ -44,7 +44,7 @@ export async function openRenderer({ size = DEFAULT_SIZE, root = PACKAGE_ROOT } 
     return {
       /** Renders one snapshot in a fresh page (sprite and tile caches live in the page, so no render depends on an earlier one);
        *  returns the PNG bytes of the canvas. opts.info receives the page's summary. */
-      async render(snapshot, { world, zoom, t, seed, night, focus, overlays, info } = {}) {
+      async render(snapshot, { world, zoom, t, seed, night, focus, offset, overlays, info } = {}) {
         const context = await browser.newContext({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
         try {
           const page = await context.newPage();
@@ -54,7 +54,7 @@ export async function openRenderer({ size = DEFAULT_SIZE, root = PACKAGE_ROOT } 
           await page.goto(`${server.url}tools/render/page.html`);
           await page.waitForFunction(() => window.renderReady === true, null, { timeout: 30000 });
           const limit = new Promise((_, no) => setTimeout(() => no(new Error(`render: the page did not finish in ${RENDER_TIMEOUT_MS / 1000} s`)), RENDER_TIMEOUT_MS).unref());
-          const summary = await Promise.race([page.evaluate(([s, o]) => window.renderVillage(s, o), [snapshot, { world, zoom, t, seed, night, focus, overlays }]), limit]);
+          const summary = await Promise.race([page.evaluate(([s, o]) => window.renderVillage(s, o), [snapshot, { world, zoom, t, seed, night, focus, offset, overlays }]), limit]);
           if (problems.length) throw new Error(`render: the page reported ${problems.join('; ')}`);
           if (info) Object.assign(info, summary);
           return await page.locator('#cv').screenshot({ type: 'png', animations: 'disabled' });
